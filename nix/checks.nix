@@ -16,6 +16,9 @@
   src,
   # The flake's formatter, from `formatter.nix`.
   formatter,
+  # `packages.demo`, from `demo.nix`.
+  demo,
+  ...
 }: let
   root = ../.;
 
@@ -106,6 +109,10 @@ in {
       cargoArtifacts = craneLibMsrv.buildDepsOnly msrvArgs;
     }
   );
+
+  # The demo site builds, and its wasm bindings run under Node.
+  inherit demo;
+  demo-test = import ./demo-test.nix {inherit pkgs demo;};
 
   # livre and its wasm glue compile for the browser.
   livre-wasm32 = craneLib.mkCargoDerivation (

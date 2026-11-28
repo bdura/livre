@@ -63,24 +63,7 @@
     forAllSystems = f: builtins.mapAttrs (_: f) bySystem;
   in {
     # `nix flake check` runs these; so does CI.
-    checks = forAllSystems ({
-      pkgs,
-      fixtures,
-      corpus,
-      craneLib,
-      craneLibMsrv,
-      src,
-      demo,
-      formatter,
-      ...
-    }:
-      import ./nix/checks.nix {
-        inherit pkgs fixtures corpus craneLib craneLibMsrv src formatter;
-      }
-      // {
-        inherit demo;
-        demo-test = import ./nix/demo-test.nix {inherit pkgs demo;};
-      });
+    checks = forAllSystems (import ./nix/checks.nix);
 
     packages = forAllSystems ({
       demo,
@@ -94,50 +77,7 @@
       bench-corpus = corpus;
     });
 
-    apps = forAllSystems ({
-      pkgs,
-      demo,
-      fixtures,
-      ...
-    }: {
-      # Serves the built demo locally; extra arguments go to static-web-server.
-      demo = {
-        type = "app";
-        program = pkgs.lib.getExe (pkgs.writeShellApplication {
-          name = "demo";
-          runtimeInputs = [pkgs.static-web-server];
-          text = ''
-            port=''${PORT:-8000}
-            echo "Serving the livre demo on http://localhost:$port"
-            # Without `--cache-control-headers false`, the browser keeps `app.js` and the
-            # wasm bindings for up to a year: their names do not change between builds.
-            exec static-web-server --root ${demo} --host 127.0.0.1 --port "$port" \
-              --cache-control-headers false "$@"
-          '';
-        });
-      };
-
-      # Writes the generated fixtures into the tree; run from the repository root.
-      fixtures = {
-        type = "app";
-        program = pkgs.lib.getExe (pkgs.writeShellApplication {
-          name = "fixtures";
-          text = ''
-            dest=crates/livre/tests/resources
-            if [ ! -d "$dest" ]; then
-              echo "fixtures: $dest not found; run from the repository root" >&2
-              exit 1
-            fi
-            for pdf in ${fixtures}/*.pdf; do
-              name=$(basename "$pdf")
-              cp "$pdf" "$dest/$name"
-              # Copies of store paths are read-only.
-              chmod u+w "$dest/$name"
-            done
-          '';
-        });
-      };
-    });
+    apps = forAllSystems (import ./nix/apps.nix);
 
     formatter = forAllSystems ({formatter, ...}: formatter);
 
