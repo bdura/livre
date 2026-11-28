@@ -56,8 +56,8 @@ use crate::extraction::{
 ///   their operands.
 ///
 /// Finally, the `Operator` enum is not exhaustive, since it does not (yet!) cover all operators
-/// defined by the PDF specification: text operators and the special graphics state operators
-/// (`q`, `Q`, `cm`) are modelled, everything else is [`NotImplemented`](Operator::NotImplemented).
+/// defined by the PDF specification: text operators and the graphics state operators `q`, `Q`
+/// and `cm` (ISO 32000-2, 8.4.4) are modelled, everything else is [`NotImplemented`](Operator::NotImplemented).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Operator {
@@ -186,7 +186,7 @@ fn parse_operator(input: &mut &BStr) -> ModalResult<Operator> {
         b"'" => extract_operator::<MoveToNextLineAndShowText>(&mut cursor)?,
         b"\"" => extract_operator::<MoveToNextLineAndShowTextWithSpacing>(&mut cursor)?,
         b"TJ" => extract_operator::<ShowTextArray>(&mut cursor)?,
-        // Special graphics state operators
+        // Graphics state operators
         b"q" => SaveGraphicsState.into(),
         b"Q" => RestoreGraphicsState.into(),
         b"cm" => extract_operator::<ConcatenateMatrix>(&mut cursor)?,

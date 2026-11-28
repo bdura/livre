@@ -97,7 +97,7 @@ impl InheritablePageProperties {
 /// Intermediate page nodes, and the type of the `Pages` element in the document's
 /// [`Catalog`](super::Catalog).
 ///
-/// From the PDF specification:
+/// From the specification (ISO 32000-2, 7.7.3.1, NOTE):
 ///
 /// > The simplest structure can consist of a single page tree node that references
 /// > all of the document’s page objects directly. However, to optimise application performance,
@@ -169,22 +169,21 @@ impl PageTreeNode {
 pub struct Page {
     #[livre(flatten)]
     pub inheritable_props: InheritablePageProperties,
-    /// From the specification:
+    /// From the specification (ISO 32000-2, 7.7.3.3, Table 31):
     ///
-    /// > A content stream that shall describe the contents of this page. If this entry is absent,
-    /// > the page shall be empty. The value shall be either a single stream or an array
-    /// > of streams. If the value is an array, the effect shall be as if all of the streams
-    /// > in the array were concatenated with at least one white-space character added between
-    /// > the streams’ data, in order, to form a single stream. PDF writers can create image
-    /// > objects and other resources as they occur, even though they interrupt the content
-    /// > stream.
+    /// > A content stream (see 7.8.2, "Content streams") that shall describe the contents of
+    /// > this page. If this entry is absent, the page shall be empty.
     /// >
-    /// > The division between streams may occur only at the boundaries between lexical tokens
-    /// > but shall be unrelated to the page’s logical content or organisation. Applications
-    /// > that consume or produce PDF files need not preserve the existing structure of the
-    /// > Contents array.
-    /// >
-    /// > PDF writers shall not create a Contents array containing no elements.
+    /// > The value shall be either a single stream or an array of streams. If the value is an
+    /// > array, the effect shall be as if all of the streams in the array were concatenated
+    /// > with at least one white-space character added between the streams’ data, in order,
+    /// > to form a single stream. PDF writers can create image objects and other resources as
+    /// > they occur, even though they interrupt the content stream. The division between
+    /// > streams may occur only at the boundaries between lexical tokens (see 7.2, "Lexical
+    /// > conventions") but shall be unrelated to the page’s logical content or organisation.
+    /// > Applications that consume or produce PDF files need not preserve the existing
+    /// > structure of the Contents array. PDF writers shall not create a Contents array
+    /// > containing no elements.
     #[livre(default, from = MaybeArray<Reference<Stream<()>>>)]
     pub contents: Vec<Reference<Stream<()>>>,
     /// A positive number that shall give the size of default user space units, in multiples

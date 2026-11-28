@@ -7,7 +7,8 @@
 pub(crate) type Table = [Option<&'static str>; 256];
 
 /// `StandardEncoding`, the `STD` column of Table D.2: the built-in encoding of
-/// non-symbolic Type 1 fonts and the default base.
+/// Type 1 Latin-text font programs (ISO 32000-2, D.1), and the default base of a
+/// nonsymbolic font that is not embedded (Table 112).
 #[rustfmt::skip]
 pub(crate) static STANDARD: Table = [
     None, // 0x00

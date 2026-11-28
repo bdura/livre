@@ -16,9 +16,9 @@ use crate::{
 /// written there is an error. `/Root` is the opposite case, it shall be an indirect reference.
 #[derive(Debug, Clone, PartialEq, FromRawDict)]
 pub struct Trailer {
-    /// From the specs:
+    /// From the specification (ISO 32000-2, 7.5.5, Table 15):
     ///
-    /// > The total number of entries in the PDF file's cross-ref table,
+    /// > The total number of entries in the PDF file’s cross-reference table,
     /// > as defined by the combination of the original section and all
     /// > update sections. Equivalently, this value shall be 1 greater
     /// > than the highest object number defined in the PDF file.
@@ -44,8 +44,8 @@ pub struct Trailer {
     // pub info: Option<Reference<Info>>,
     /// The PDF identifier.
     ///
-    /// Interestingly, the specification gives a few clarifications on the exact format of the PDF
-    /// ID that are not present in the specific section:
+    /// The trailer's `ID` entry (ISO 32000-2, 7.5.5, Table 15) adds constraints on the format of
+    /// the identifier that its own clause, 14.4, leaves out:
     ///
     /// > Each PDF file identifier byte-string shall have a minimum length of 16 bytes.
     /// > If there is an Encrypt entry, this array and the two byte-strings shall be

@@ -101,7 +101,7 @@ mod tests {
 
         assert_eq!(decode(&font, 97).as_deref(), Some("□"));
         assert_eq!(decode(&font, 98), None);
-        // A Type3 font has no base encoding (9.6.5): codes outside `/Differences` have no name.
+        // A Type3 font has no built-in encoding (ISO 32000-2, 9.6.5.3): codes outside `/Differences` have no name.
         assert_eq!(decode(&font, 65), None);
     }
 

@@ -1,4 +1,4 @@
-//! Text-showing operators. See section 9.4.3 of the PDF specification.
+//! Text-showing operators (ISO 32000-2, 9.4.3).
 
 use std::fmt::Display;
 
@@ -12,8 +12,7 @@ use crate::{
 
 use super::TextShowingOperation;
 
-/// Abstraction over any text-showing operator, as defined in section 9.4.3 of the PDF
-/// specification.
+/// Abstraction over any text-showing operator (ISO 32000-2, 9.4.3, Table 107).
 #[derive(Debug, Clone, PartialEq)]
 #[enum_dispatch(TextShowingOperation)]
 pub enum TextShowingOperator {

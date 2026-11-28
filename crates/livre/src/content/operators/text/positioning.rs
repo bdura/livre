@@ -7,8 +7,7 @@ use crate::{
 
 use super::TextPositioningOperation;
 
-/// Abstraction over text positioning operators, as defined in section 9.4.2 of the PDF
-/// specification.
+/// Abstraction over text positioning operators (ISO 32000-2, 9.4.2, Table 106).
 #[derive(Debug, Clone, PartialEq)]
 #[enum_dispatch(TextPositioningOperation)]
 pub enum TextPositioningOperator {
@@ -27,7 +26,7 @@ pub enum TextPositioningOperator {
 ///
 /// Move to the start of the next line, offset from the start of the current line
 /// by `(tx, ty)`. `tx` and `ty` shall denote numbers expressed in unscaled
-/// text space units
+/// text space units.
 ///
 /// ```raw
 /// 0 -13.2773438 Td
@@ -81,13 +80,14 @@ impl TextPositioningOperation for SetTextMatrix {
 
 /// `T*` operator
 ///
-/// Move to the start of the next line. Equivalent to:
+/// Move to the start of the next line. Same effect as (ISO 32000-2, Table 106):
 ///
 /// ```raw
-/// 0 -T_l Td
+/// 0 -T_l TD
 /// ```
 ///
-/// where `T_l` denotes the current leading parameter in the text state.
+/// where `T_l` denotes the current leading parameter in the text state. Since `TD` would set
+/// the leading to `T_l`, which it already is, this is also `0 -T_l Td`.
 /// The negative of $T_l$ is used here because $T_l$ is the text leading expressed
 /// as a positive number. Going to the next line entails decreasing the y coordinate.
 #[derive(Debug, Clone, Copy, PartialEq, Extract)]

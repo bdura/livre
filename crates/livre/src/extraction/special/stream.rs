@@ -140,7 +140,8 @@ struct StreamDict<T> {
 /// PDF streams can be used to:
 ///
 /// - store page content (any dictionary field may contain point to an indirect object)
-/// - store cross-references (no references)
+/// - store cross-references (the entries of ISO 32000-2, Table 17, are direct objects; trailer
+///   entries such as `/Root` are references)
 ///
 /// In Livre, PDF-specific structured properties are considered implementation details, and an
 /// extracted stream only contains what you need, that is:

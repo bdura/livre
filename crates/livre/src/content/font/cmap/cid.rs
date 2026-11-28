@@ -43,7 +43,7 @@ impl Destination for Cid {
 pub static IDENTITY_CODESPACE: [CodespaceRange; 1] = [CodespaceRange::new(2, 0, 0xFFFF)];
 
 /// How a `Type0` font's `/Encoding` splits strings into codes and maps them to CIDs
-/// (ISO 32000-2, 9.7.5).
+/// (ISO 32000-2, 9.7.5 and 9.7.6.2).
 #[derive(Debug, Clone, PartialEq)]
 pub enum EncodingCMap {
     /// `Identity-H` or `Identity-V`: two-byte codes, CID equal to code.
@@ -57,7 +57,7 @@ pub enum EncodingCMap {
 }
 
 impl EncodingCMap {
-    /// The predefined CMap `name` (ISO 32000-2, Table 118).
+    /// The predefined CMap `name` (ISO 32000-2, 9.7.5.2, Table 116).
     ///
     /// Only the identities are shipped: any other name, such as `UniGB-UCS2-H`, warns and
     /// is read as `Identity-H`.

@@ -15,17 +15,12 @@ use crate::extraction::{utilities::escaped_sequence, Extract};
 /// a NUMBER SIGN (`#`) as the escape key.
 ///
 /// The specification defines it as "an atomic symbol uniquely defined
-/// by a sequence of any characters (8-bit values)". However, the
-/// specification immediately amends that definition by:
-///
-/// > No token delimiter (such as white-space) occurs between the SOLIDUS
-/// > and the encoded name. White-space used as part of a name shall
-/// > always be coded using the 2-digit hexadecimal notation.
-///
-/// In practice, it looks like the characters ` \r\n\t/<>[]>` must be
-/// escaped within a name (or at least the opening delimiters), since
-/// there would be no way of knowing whether `<` denotes the start of
-/// a hex string/dictionary or the continuation of the name object.
+/// by a sequence of any characters (8-bit values) except null (character
+/// code 0)" (ISO 32000-2, 7.3.5). When written, a `#` and every character
+/// that is not regular, that is white-space (NUL, HT, LF, FF, CR, SP) and
+/// the delimiters `( ) < > [ ] { } / %`, shall be written as `#` followed
+/// by its 2-digit hexadecimal code. Otherwise a `<` could not be told
+/// apart from the start of a hex string or dictionary.
 #[derive(PartialEq, Hash, Eq, Clone)]
 pub struct Name(pub Vec<u8>);
 

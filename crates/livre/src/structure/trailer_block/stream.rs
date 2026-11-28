@@ -109,7 +109,7 @@ impl Parser<&BStr, Option<RefLocation>, ContextError> for FieldSize {
 struct XRefStreamConfig {
     /// Array containing sub-section info (id of first object, # objects)
     index: Option<Vec<SubSection>>,
-    /// The size in bytes of each field of an entry
+    /// The byte widths of the fields of a cross-reference entry (ISO 32000-2, Table 17).
     w: FieldSize,
     #[livre(flatten)]
     trailer: Trailer,

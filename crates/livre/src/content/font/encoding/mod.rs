@@ -78,9 +78,13 @@ pub(crate) enum Base {
 /// Which names the font's codes start from, before `/Differences`.
 ///
 /// In order: the predefined encoding `spec` names, directly or as `/BaseEncoding`; the Symbol
-/// or ZapfDingbats table for those fonts; for a font flagged symbolic, the built-in encoding
-/// `program` reads from its font program, else nothing; else `StandardEncoding`. `program` is
-/// only called for a symbolic font. An unknown encoding name, and a symbolic font whose
+/// or ZapfDingbats table for those fonts; for a font flagged symbolic and not nonsymbolic, the
+/// built-in encoding `program` reads from its font program, else nothing; else
+/// `StandardEncoding`. `program` is only called for a symbolic font.
+///
+/// Two departures from ISO 32000-2: 9.8.2 advises checking the Symbolic flag alone, and
+/// Table 112 makes the built-in encoding the default base of every embedded font, not only of
+/// symbolic ones. An unknown encoding name, and a symbolic font whose
 /// program gives no encoding, both warn.
 pub(crate) fn base_table(
     spec: Option<&EncodingSpec>,

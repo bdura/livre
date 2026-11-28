@@ -12,7 +12,8 @@ use crate::extraction::Name;
 pub struct GlyphName(pub(super) Cow<'static, str>);
 
 impl GlyphName {
-    /// The text the name stands for: the glyph list, then the AGL rules (ISO 32000-2, 9.10.2).
+    /// The text the name stands for: the glyph list, then the AGL rules. The lookup is
+    /// ISO 32000-2, 9.10.2; the naming rules come from Adobe's AGL specification.
     ///
     /// A name in the list is looked up whole. Otherwise everything from the first `.` is
     /// dropped, and each `_`-separated component must be in the list, or be `uniXXXX` (one or

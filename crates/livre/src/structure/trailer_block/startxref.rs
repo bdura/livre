@@ -20,8 +20,9 @@ impl Extract<'_> for StartXRef {
 
 impl StartXRef {
     pub fn find(input: &BStr) -> ModalResult<Self> {
-        // The PDF spec requires `%%EOF` to appear within the last 1024 bytes,
-        // so `startxref` is always within this window.
+        // The spec puts `%%EOF` on the last line and `startxref` two lines above it
+        // (ISO 32000-2, 7.5.5). Readers such as Acrobat accept `%%EOF` anywhere in the
+        // last 1024 bytes; searching that window assumes `startxref` lies in it too.
         const SEARCH_WINDOW: usize = 1024;
 
         const TAG: &[u8] = b"startxref";

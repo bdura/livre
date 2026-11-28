@@ -25,7 +25,8 @@ pub trait Builder: Sized {
     /// Follow a reference and extract it directly.
     ///
     /// This method checks that the reference is known to the builder, and returns a parsing error
-    /// if that is not the case. It includes the mechanism to extract a *indirect object*.
+    /// if that is not the case, where ISO 32000-2, 7.3.10, treats a reference to an undefined
+    /// object as `null`. It includes the mechanism to extract a *indirect object*.
     ///
     /// This method is usually the one that is used in practice.
     fn build_reference<T>(&self, reference: Reference<T>) -> ModalResult<T>

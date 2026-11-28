@@ -1,8 +1,10 @@
-//! Special graphics state operators: `q`, `Q` and `cm`. See section 8.4.4 of the PDF
-//! specification.
+//! Graphics state operators `q`, `Q` and `cm` (ISO 32000-2, 8.4.4, Table 56).
 //!
-//! These operators are only allowed at the page description level, outside text objects,
-//! so the current transformation matrix is constant within a text object.
+//! `cm` is a special graphics state operator, allowed only at the content stream level,
+//! outside text objects (ISO 32000-2, 8.2, Table 50), so the current transformation matrix
+//! is constant within a text object. `q` and `Q` are general graphics state operators: they
+//! may appear inside a text object if properly nested (ISO 32000-2, 9.4.1), which livre does
+//! not handle yet.
 
 use enum_dispatch::enum_dispatch;
 
@@ -13,8 +15,7 @@ use crate::{
 
 use super::Operator;
 
-/// Abstraction over the special graphics state operators, as defined in section 8.4.4 of
-/// the PDF specification.
+/// Abstraction over the graphics state operators `q`, `Q` and `cm` (ISO 32000-2, 8.4.4).
 /// Defines operations that act on the graphics state, which only
 /// [`TextObjects`](crate::content::TextObjects) holds.
 #[enum_dispatch]

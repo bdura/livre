@@ -1,5 +1,5 @@
 //! Font data for Livre: the [Adobe Glyph List] and the metrics of the
-//! fourteen standard Type 1 fonts (ISO 32000-1:2008, §9.6.2.2).
+//! fourteen standard Type 1 fonts (ISO 32000-2, 9.6.2.2).
 //!
 //! The upstream files are vendored unmodified under `data/`; the lookup
 //! tables in `tables/` are derived from those files by this crate's tests and

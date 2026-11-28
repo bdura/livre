@@ -92,7 +92,7 @@ impl Font {
     ///
     /// For a composite font, the width of the CID the encoding maps `code` to, through the
     /// descendant's `/W` and `/DW`; a code the encoding does not map takes CID 0's
-    /// (ISO 32000-2, 9.7.6.3).
+    /// (ISO 32000-2, 9.7.6.3, whose notdef mappings livre does not read).
     pub fn width(&self, code: Code) -> GlyphWidth {
         match self {
             Font::Simple(font) => font.width(code),
@@ -126,7 +126,8 @@ impl Font {
     }
 
     /// How far `code`'s glyph moves the current point, in text space units for a font size
-    /// of 1, before spacing and scaling (ISO 32000-2, 9.7.4.3).
+    /// of 1, before spacing and scaling (ISO 32000-2, 9.2.4 and 9.4.4; vertical metrics
+    /// 9.7.4.3).
     ///
     /// Horizontally `(w0, 0)`, the width through [`Font::glyph_to_text`]; vertically
     /// `(0, w1)`, with `w1` the descendant's `/W2` or `/DW2` advance over 1000, negative

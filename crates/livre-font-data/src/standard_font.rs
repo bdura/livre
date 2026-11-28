@@ -1,10 +1,10 @@
-//! The fourteen standard Type 1 fonts (ISO 32000-1:2008, §9.6.2.2), with the
+//! The fourteen standard Type 1 fonts (ISO 32000-2, 9.6.2.2), with the
 //! glyph widths of Adobe's Core 14 AFM files in `data/afm/`.
 
 use crate::table::Table;
 
-/// The fourteen fonts a conforming reader must know (ISO 32000-1:2008,
-/// §9.6.2.2), with Adobe's Core 14 metrics.
+/// The fourteen fonts whose metrics a PDF processor shall have available
+/// (ISO 32000-2, 9.6.2.2), with Adobe's Core 14 metrics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StandardFont {
     /// `Courier`, fixed-pitch.
@@ -172,7 +172,7 @@ impl StandardFont {
 }
 
 /// `name` without its subset tag, six ASCII uppercase letters and a `+`
-/// (ISO 32000-1:2008, §9.6.4).
+/// (ISO 32000-2, 9.9.2).
 fn strip_subset_prefix(name: &str) -> &str {
     match name.split_once('+') {
         Some((tag, rest)) if tag.len() == 6 && tag.bytes().all(|b| b.is_ascii_uppercase()) => rest,
