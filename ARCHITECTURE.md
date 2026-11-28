@@ -306,7 +306,9 @@ the page tree.
 references by looking up byte offsets in the cross-reference table and parsing
 the referenced objects from the raw input. An object compressed in an object
 stream is read from that stream, decoded once and kept in the builder's
-`ObjectStreamCache` for the other objects it holds.
+`ObjectStreamCache` for the other objects it holds. A stream whose dictionary
+refers to one of its own objects is an error: the cache records the streams
+being decoded, per thread, and refuses to start one twice.
 
 **`Extract` trait** (extraction/mod.rs): Defines how to parse a type from a byte
 stream. Implemented for all primitive PDF types and can be derived for custom types.

@@ -2,15 +2,15 @@
 //! descendant CIDFont whose metrics are keyed by them.
 
 use winnow::{
-    combinator::{alt, opt, trace},
+    combinator::{alt, trace},
     error::{ContextError, ErrMode, StrContext},
     BStr, ModalResult, Parser,
 };
 
 use super::{decoder::pop_to_unicode, Cid, CidFont, Code, EncodingCMap, ToUnicode};
 use crate::{
-    extraction::{extract, Extract, Name, RawDict, Reference, Stream},
-    follow_refs::{Build, BuildFromRawDict, Builder, Built},
+    extraction::{extract, Name, RawDict, Stream},
+    follow_refs::{Build, BuildFromRawDict, Builder},
 };
 
 /// A `Type0` font (ISO 32000-2, 9.7): a CMap from codes to CIDs, and a CIDFont keyed by them.
@@ -55,9 +55,6 @@ impl Build for NameOrStream {
     where
         B: Builder,
     {
-        if let Some(reference) = opt(Reference::<Self>::extract).parse_next(input)? {
-            return builder.build_reference(reference);
-        }
         trace(
             "livre-name-or-stream",
             alt((extract.map(Self::Name), |i: &mut &BStr| {
@@ -74,7 +71,7 @@ impl Build for NameOrStream {
 struct CompositeFontDict {
     base_font: Name,
     encoding: NameOrStream,
-    descendant_fonts: Built<Vec<CidFont>>,
+    descendant_fonts: Vec<CidFont>,
 }
 
 /// Reads `/BaseFont`, `/Encoding`, `/DescendantFonts` and `/ToUnicode`.
@@ -91,7 +88,7 @@ impl BuildFromRawDict for CompositeFont {
         let CompositeFontDict {
             base_font,
             encoding,
-            descendant_fonts: Built(descendant_fonts),
+            descendant_fonts,
         } = CompositeFontDict::build_from_raw_dict(dict, builder)?;
         let font_name = String::from_utf8_lossy(&base_font).into_owned();
 
@@ -371,6 +368,23 @@ end";
         assert_eq!(codes, [Code::two_bytes(0x4142)]);
         // CID 0x4142 = 16706.
         assert_eq!(font.width(Code::two_bytes(0x4142)), GlyphWidth(333.0));
+    }
+
+    /// An object that is only a reference to itself: following it must end.
+    #[test]
+    fn encoding_referring_to_itself_is_an_error() {
+        let (id, body) = object(5, b"5 0 R");
+        let objects: HashMap<ReferenceId, &BStr> =
+            [((id, 0).into(), body.as_slice().as_ref())].into();
+
+        let result = Font::build(
+            &mut b"<</Type/Font/Subtype/Type0/BaseFont/F/Encoding 5 0 R/DescendantFonts[]>>"
+                .as_slice()
+                .as_ref(),
+            &objects,
+        );
+
+        assert!(result.is_err());
     }
 
     #[test]

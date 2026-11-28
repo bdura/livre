@@ -2,6 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     fmt,
     sync::{Arc, Mutex, MutexGuard},
+    thread::{self, ThreadId},
 };
 
 use winnow::{
@@ -47,15 +48,49 @@ impl Builder for HashMap<ReferenceId, &BStr> {
 /// returns an empty cache and `PartialEq` is always true, which lets [`InMemoryBuilder`] keep
 /// its derives and two builders over the same bytes compare equal.
 #[derive(Default)]
-struct ObjectStreamCache(Mutex<HashMap<usize, Arc<ObjectStream>>>);
+struct ObjectStreamCache {
+    streams: Mutex<HashMap<usize, Arc<ObjectStream>>>,
+    /// The streams being decoded, each with the thread decoding it.
+    building: Mutex<HashSet<(usize, ThreadId)>>,
+}
+
+/// Marks an object stream as being decoded by the current thread, until dropped.
+struct Building<'a> {
+    cache: &'a ObjectStreamCache,
+    key: (usize, ThreadId),
+}
+
+impl Drop for Building<'_> {
+    fn drop(&mut self) {
+        self.cache.building().remove(&self.key);
+    }
+}
 
 impl ObjectStreamCache {
     /// Locks the map. A poisoned lock is recovered: the map only ever holds finished streams,
     /// so a panic elsewhere cannot leave it half-written.
     fn lock(&self) -> MutexGuard<'_, HashMap<usize, Arc<ObjectStream>>> {
-        self.0
+        self.streams
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn building(&self) -> MutexGuard<'_, HashSet<(usize, ThreadId)>> {
+        self.building
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Starts decoding a stream, or returns `None` if the current thread is already
+    /// decoding it: its dictionary then depends on one of its own objects.
+    ///
+    /// Another thread decoding the same stream is not a cycle, and is let through.
+    fn start_building(&self, stream_id: usize) -> Option<Building<'_>> {
+        let key = (stream_id, thread::current().id());
+        // The marker is only made once the key is new and the lock released: dropping one
+        // takes the lock, and removes the key.
+        let is_new = self.building().insert(key);
+        is_new.then(|| Building { cache: self, key })
     }
 
     fn get(&self, stream_id: usize) -> Option<Arc<ObjectStream>> {
@@ -148,7 +183,12 @@ impl Builder for InMemoryBuilder {
                     Some(stream) => stream,
                     None => {
                         // No lock is held while building: the stream's dictionary may hold
-                        // references, which re-enter this method.
+                        // references, which re-enter this method. One that leads back
+                        // to this stream would never end.
+                        let _building = self
+                            .object_streams
+                            .start_building(stream_id)
+                            .ok_or(ErrMode::Cut(ContextError::new()))?;
                         let stream: ObjectStream =
                             self.build_reference(ReferenceId::first(stream_id).into())?;
                         self.object_streams.insert(stream_id, Arc::new(stream))
@@ -366,6 +406,38 @@ mod tests {
         for _ in 0..2 {
             let result: ModalResult<bool> =
                 builder.build_reference(ReferenceId::from((1, 0)).into());
+            assert!(result.is_err());
+        }
+        assert_eq!(builder.object_streams.len(), 0);
+    }
+
+    /// An object stream whose dictionary needs one of its own objects can never be decoded.
+    #[rstest::rstest]
+    #[case::length("/N 1/First 4/Length 8 0 R")]
+    #[case::n("/N 8 0 R/First 4/Length 6")]
+    #[case::filter("/N 1/First 4/Length 6/Filter 8 0 R")]
+    fn object_stream_depending_on_its_own_object_is_an_error(#[case] entries: &str) {
+        let input =
+            format!("7 0 obj\n<</Type/ObjStm{entries}>>stream\n8 0 42\nendstream\nendobj\n");
+        let builder = InMemoryBuilder {
+            input: input.into_bytes(),
+            xrefs: [
+                ((7, 0).into(), RefLocation::Plain(0)),
+                (
+                    (8, 0).into(),
+                    RefLocation::Compressed {
+                        stream_id: 7,
+                        index: 0,
+                    },
+                ),
+            ]
+            .into(),
+            object_streams: ObjectStreamCache::default(),
+        };
+
+        for _ in 0..2 {
+            let result: ModalResult<usize> =
+                builder.build_reference(ReferenceId::from((8, 0)).into());
             assert!(result.is_err());
         }
         assert_eq!(builder.object_streams.len(), 0);
