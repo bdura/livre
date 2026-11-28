@@ -29,7 +29,8 @@ pub struct CompositeFont {
 
 impl CompositeFont {
     /// The CID `code` selects: the encoding's, else CID 0, the `.notdef` of every CIDFont
-    /// (ISO 32000-2, 9.7.6.3).
+    /// (ISO 32000-2, 9.7.4.2 and 9.7.6.3). The notdef mappings 9.7.6.3 consults first are
+    /// not read.
     pub fn cid(&self, code: Code) -> Cid {
         self.encoding.cid(code).unwrap_or(Cid(0))
     }

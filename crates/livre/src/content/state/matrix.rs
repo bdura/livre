@@ -1,4 +1,4 @@
-//! Transformation matrices, as defined in section 8.3.3 of the PDF specification.
+//! Transformation matrices (ISO 32000-2, 8.3.4).
 
 use std::{fmt, marker::PhantomData};
 
@@ -81,8 +81,8 @@ impl<A> Matrix<A, A> {
 }
 
 impl<From, To> Matrix<From, To> {
-    /// The matrix `[a b c d e f]`, in the row-vector convention of section 8.3.4 of the
-    /// PDF specification: `(x, y)` maps to `(a·x + c·y + e, b·x + d·y + f)`.
+    /// The matrix `[a b c d e f]`, in the row-vector convention of ISO 32000-2, 8.3.4:
+    /// `(x, y)` maps to `(a·x + c·y + e, b·x + d·y + f)`.
     ///
     /// The spaces are not checked: the caller asserts that the six numbers map `From` into
     /// `To`. This is the one place a space pair is minted: every other constructor goes

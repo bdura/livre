@@ -26,8 +26,8 @@
 //!
 //! ## Indirect objects
 //!
-//! The PDF specification allows references to *indirect objects* (see section 7.3.10 from
-//! the specification). Thus, Livre needs to defines a way for the parsing logic to follow
+//! The PDF specification allows references to *indirect objects* (ISO 32000-2, 7.3.10).
+//! Thus, Livre needs to defines a way for the parsing logic to follow
 //! these references in order to allow the reconstruction of any PDF object.
 //!
 //! Livre defines two special types to represent references:

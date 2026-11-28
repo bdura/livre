@@ -8,8 +8,8 @@ use super::Extract;
 /// Note: this conflicts with the definition of the unit type, and may be removed
 /// at some point.
 ///
-/// In effect, it looks like PDFs use absence of key to denote the `None` variant
-/// (using abusive denomination).
+/// `null` reads as `None`: a dictionary entry whose value is `null` is equivalent to an absent
+/// entry (ISO 32000-2, 7.3.7 and 7.3.9).
 impl<'de, T> Extract<'de> for Option<T>
 where
     T: Extract<'de>,

@@ -1,5 +1,4 @@
-//! The graphics state tracked between text objects. See section 8.4 of the PDF
-//! specification.
+//! The graphics state tracked between text objects (ISO 32000-2, 8.4).
 
 use super::{
     space::{DefaultUser, User},
@@ -61,7 +60,8 @@ impl<'f> GraphicsState<'f> {
         });
     }
 
-    /// The `Q` operator. A `Q` without a matching `q` is an error in the specification;
+    /// The `Q` operator. `q` and `Q` shall be balanced (ISO 32000-2, 8.4.2);
+    /// for a `Q` without a matching `q`,
     /// livre ignores it and keeps the current state.
     pub fn restore(&mut self) {
         match self.stack.pop() {

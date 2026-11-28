@@ -24,13 +24,12 @@ use crate::{
 ///
 /// ## Notes
 ///
-/// The PDF specification uses an `Extends` key to generate a linked collection of compressed
-/// objects. However, it is unclear whether a compressed object _could_ be referenced indirectly,
-/// that is, through a separate `ObjectStream` that extends the one that contains it.
+/// The `Extends` key groups object streams into a collection whose `Extends` links form a
+/// directed acyclic graph (ISO 32000-2, 7.5.7, Table 16).
 ///
-/// We are making the assumption that a cross-reference stream always points to the
-/// `ObjectStream` that holds the object, so an object is only looked up in the stream it is
-/// asked from. The reference is kept ([`extends`](Self::extends)) but the extended stream is
+/// It never needs following to find an object: a compressed entry of a cross-reference stream
+/// names the object stream in which the object is stored (ISO 32000-2, 7.5.8.3, Table 18), so
+/// an object is only looked up in the stream it is asked from. The reference is kept ([`extends`](Self::extends)) but the extended stream is
 /// never read.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct ObjectStream {

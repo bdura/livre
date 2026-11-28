@@ -69,7 +69,11 @@ impl PDFString {
     ///    `char::decode_utf16`; unpaired surrogates are replaced with U+FFFD.
     /// 2. **Otherwise**: bytes are interpreted as ISO 8859-1 (Latin-1). Every byte value maps
     ///    directly to the Unicode codepoint of the same value — always lossless.
-    ///    Covers ASCII-range PDFs and WinAnsi-encoded strings.
+    ///    Covers ASCII-range strings; WinAnsi and PDFDocEncoding differ from Latin-1 in places,
+    ///    such as 0x80 to 0x9F.
+    ///
+    /// The specification's text strings are UTF-16BE, UTF-8 with a byte order mark (PDF 2.0) or
+    /// PDFDocEncoding (ISO 32000-2, 7.9.2.2); the UTF-8 and PDFDocEncoding cases are not handled.
     pub fn decode(&self) -> String {
         let bytes = &self.0;
 

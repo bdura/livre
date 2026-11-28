@@ -78,7 +78,8 @@ impl CodespaceRange {
     }
 }
 
-/// The direction a CMap lays its glyphs out in, from its `/WMode` entry (ISO 32000-2, 9.7.5.3).
+/// The direction a CMap lays its glyphs out in, from its `/WMode` entry (ISO 32000-2, 9.7.5.3,
+/// Table 118).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum WritingMode {
     /// `/WMode 0`, or no `/WMode`.

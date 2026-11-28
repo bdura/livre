@@ -73,8 +73,10 @@ impl Destination for UnicodeText {
         }
     }
 
-    /// Adds `offset` to the last UTF-16 unit, as `bfrange` does (ISO 32000-2, 9.10.3). A
-    /// step that overflows the unit or lands on a lone surrogate has no text.
+    /// Adds `offset` to the last UTF-16 unit, for a `bfrange`. ISO 32000-2, 9.10.3, increments
+    /// the last byte instead, and leaves a byte stepped past 255 undefined; the two agree
+    /// wherever the spec defines the result. A step that overflows the unit or lands on a lone
+    /// surrogate has no text.
     fn stepped(&self, offset: u32) -> Option<Self> {
         if offset == 0 {
             return Some(self.clone());

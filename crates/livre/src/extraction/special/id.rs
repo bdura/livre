@@ -2,7 +2,7 @@ use crate::extraction::{extract, Extract, HexadecimalString};
 
 /// PDF ID.
 ///
-/// From the specification:
+/// From the specification (ISO 32000-2, 14.4):
 ///
 /// > PDF file identifiers shall be defined by the ID entry in a PDF file’s trailer dictionary
 /// > (see 7.5.5, "File trailer"). The value of this entry shall be an array of two byte strings.
@@ -24,9 +24,9 @@ pub struct Id {
 impl Id {
     /// Check whether the document has been modified.
     ///
-    /// Note that using the [`Id`] for that is not sufficient, since it relies on a hashing
-    /// algorithm - what is more, that algorithm is chosen by the PDF creation software and even
-    /// the hash length is unspecified.
+    /// Note that using the [`Id`] for that is not sufficient: how it is computed is up to the
+    /// PDF creation software. ISO 32000-2, 14.4, only suggests a message digest such as MD5,
+    /// and Table 15 only requires each identifier to be at least 16 bytes long.
     ///
     /// Hence, although you can be certain that the document was in fact modified if the return
     /// value is `true`, the converse does not hold. In this context, `false` means: "probably

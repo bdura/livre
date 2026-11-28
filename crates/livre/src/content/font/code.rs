@@ -70,7 +70,7 @@ pub struct Codes<'s> {
 enum CodesKind<'s> {
     /// One code per byte, as simple and `Type3` fonts read strings.
     OneByte,
-    /// Codes of the lengths a CMap's codespace ranges define (ISO 32000-2, 9.7.6.3).
+    /// Codes of the lengths a CMap's codespace ranges define (ISO 32000-2, 9.7.6.2).
     Codespace(&'s [CodespaceRange]),
 }
 
@@ -83,9 +83,13 @@ impl<'s> Codes<'s> {
         }
     }
 
-    /// Read `bytes` by the codespace `ranges`, with the partial-match fallback of
-    /// ISO 32000-2, 9.7.6.3: a sequence no range contains still yields a code, of the
-    /// length of the shortest range whose first byte matches, or of one byte.
+    /// Read `bytes` by the codespace `ranges` (ISO 32000-2, 9.7.6.2). A sequence no range
+    /// contains still yields a code, of the length of the shortest range whose first byte
+    /// matches, or of one byte.
+    ///
+    /// That fallback simplifies ISO 32000-2, 9.7.6.3, which takes the longest partial match
+    /// over all bytes, not the first byte only, and falls back to the length of the shortest
+    /// range, not to one byte, when no range matches the first byte.
     ///
     /// A code cut short by the end of the string is dropped with a `truncated code` warning.
     pub(crate) fn codespace(bytes: &'s [u8], ranges: &'s [CodespaceRange]) -> Self {
@@ -152,9 +156,11 @@ impl Font {
     /// Split a shown string into the font's character codes.
     ///
     /// Simple and `Type3` fonts read one code per byte. Composite fonts read codes of the
-    /// lengths their encoding CMap's codespace defines, with the partial-match fallback of
-    /// ISO 32000-2, 9.7.6.3, for a sequence no range contains; a
-    /// code cut short by the end of the string is dropped with a warning.
+    /// lengths their encoding CMap's codespace defines. A sequence no range contains takes
+    /// the length of the shortest range whose first byte matches, or one byte: a
+    /// simplification of ISO 32000-2, 9.7.6.3, which takes the longest partial match and
+    /// falls back to the shortest range. A code cut short by the end of the string is
+    /// dropped with a warning.
     pub fn codes<'s>(&'s self, string: &'s PDFString) -> Codes<'s> {
         match self {
             Font::Composite(font) => Codes::codespace(&string.0, font.encoding.codespace()),

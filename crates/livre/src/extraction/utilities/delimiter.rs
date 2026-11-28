@@ -195,6 +195,8 @@ fn take_measured<'de>(
 
 /// The bytes that end a bare token: the PDF delimiters (ISO 32000-2, 7.2.3) and the usual
 /// whitespace. NUL and form feed, whitespace too according to the specification, are missing.
+/// `{` and `}` are delimiters only within Type 4 PostScript calculator functions (7.2.3); they
+/// are kept here as a superset.
 static DELIMITERS: &[u8] = b"()<>[]{}/% \t\r\n";
 
 /// Take a bare token, such as a number or a keyword: the bytes up to the first of

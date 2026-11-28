@@ -1,4 +1,4 @@
-//! Coordinate spaces, as defined in section 8.3 of the PDF specification, carried as type
+//! Coordinate spaces (ISO 32000-2, 8.3.2), carried as type
 //! parameters so that a value expressed in one space cannot be used in another.
 //!
 //! The markers carry no data. A [`Matrix<From, To>`](super::Matrix) maps points of `From`
@@ -13,8 +13,9 @@ use std::{fmt, marker::PhantomData, ops::Add};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Glyph;
 
-/// Text space: the space of the text matrix's source, in which `Td`, `TJ` offsets and glyph
-/// advances are expressed.
+/// Unscaled text space: the space of the text matrix's source, in which `Td`, `TJ` offsets
+/// and glyph advances are expressed. It is defined by the text matrix but not scaled by the
+/// font size (ISO 32000-2, 9.3.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Text;
 

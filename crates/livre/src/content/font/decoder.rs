@@ -27,7 +27,8 @@ impl Decoder {
     /// `/Flags` and the decoded content of its `/ToUnicode` stream.
     ///
     /// `base_table_applies` is `false` for a `Type3` font, whose encoding is its
-    /// `/Differences` alone. `program` reads the built-in encoding of the font program, and is
+    /// `/Encoding` alone (ISO 32000-2, 9.6.5.3); livre reads its `/Differences` and ignores a
+    /// `/BaseEncoding`. `program` reads the built-in encoding of the font program, and is
     /// only called for a symbolic font without a predefined encoding. A `/ToUnicode` that maps
     /// no code warns and is ignored, as do the unknown encoding names and symbolic fonts
     /// [`base_table`] warns about.

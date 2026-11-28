@@ -1,5 +1,7 @@
 //! Definition of a [text object](TextObject), and its state parameters.
 //!
+//! From the specification (ISO 32000-2, 9.4.2):
+//!
 //! > At the beginning of a text object, $T_m$ shall be the identity matrix;
 //! > therefore, the origin of text space shall be initially the same as that of
 //! > user space. The text-positioning operators, described in
@@ -52,7 +54,7 @@ pub struct SelectedFont<'f> {
     pub size: FontSize,
 }
 
-/// Text state parameters, as defined in section 9.3 of the PDF specification.
+/// Text state parameters (ISO 32000-2, 9.3).
 ///
 /// The selected font is borrowed from the page's [`Fonts`] for `'f`.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,30 +67,32 @@ pub struct TextStateParameters<'f> {
     /// The actual spacing may be subject to the [horizontal scaling](Self::horizontal_scaling)
     /// should the writing mode be horizontal.
     ///
-    /// Note that since the origin is located in the lower-left corner of the glyph, positive
-    /// values move the glyph **up** in vertical writing mode..
+    /// Vertical coordinates increase upwards, so in vertical writing a positive value moves
+    /// the following glyphs **up**, tightening the text; a negative value spreads it
+    /// (ISO 32000-2, 9.3.2).
     pub character_spacing: f32,
     /// Spacing between words, in unscaled text space units. Works the same way as
     /// [character spacing](Self::character_spacing).
     ///
-    /// From the specification:
+    /// From the specification (ISO 32000-2, 9.3.3):
     ///
     /// > Word spacing shall be applied to every occurrence of the single-byte character code 32
     /// > in a string when using a simple font (including Type 3) or a composite font that defines
     /// > code 32 as a single-byte code. It shall not apply to occurrences of the byte value 32
-    /// > in multiple-byte codes
+    /// > in multiple-byte codes.
     pub word_spacing: f32,
     /// Horizontal scaling: adjusts the width of glyphs by stretching or compressing them in the
     /// horizontal direction. Specified as a percentage of the normal width of the glyph, 100
     /// being the normal width.
     pub horizontal_scaling: f32,
     /// Vertical distance between the baselines of two consecutive lines of text, in unscaled text
-    /// units.
+    /// space units (ISO 32000-2, 9.3.5).
     pub leading: f32,
     /// Text rendering mode.
     pub rendering_mode: RenderingMode,
-    /// Distance to move the baseline up or down from its default location. Contrary to character
-    /// spacing, positive values move the baseline up, negative values move it down.
+    /// Distance to move the baseline up or down from its default location, in unscaled text
+    /// space units: positive values move the baseline up, negative values move it down
+    /// (ISO 32000-2, 9.3.7).
     pub rise: f32,
 }
 
@@ -108,7 +112,8 @@ impl Default for TextStateParameters<'_> {
 
 impl<'f> TextStateParameters<'f> {
     /// The displacement of the current point after the glyph of `code`, in text space
-    /// (ISO 32000-2, 9.4.4). `Tw` applies to the one-byte code 32 only. Zero with no font
+    /// (ISO 32000-2, 9.4.4). `Tw` applies to the one-byte code 32 only (ISO 32000-2, 9.3.3).
+    /// Zero with no font
     /// selected.
     pub(crate) fn advance(&self, code: Code) -> Displacement<Text> {
         let Some(SelectedFont { font, size, .. }) = &self.font else {
@@ -206,7 +211,8 @@ impl Extract<'_> for RenderingMode {
 /// One character code of a shown string: the glyph it selected, where that glyph starts and
 /// ends in default user space, and the text it stands for.
 ///
-/// Named after the specification's word for what a code stands for (ISO 32000-2, 9.2.2);
+/// Named after the specification's "character", a numeric code representing an abstract
+/// symbol (ISO 32000-2, 3.10);
 /// [`Glyph`](super::space::Glyph) is the glyph space marker.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Character {
@@ -266,8 +272,9 @@ impl TextObjectState {
 pub struct TextObject<'a, 'f> {
     state: TextObjectState,
     /// The current transformation matrix in force at `BT`. Governs the transformation of
-    /// user space to default user space. Constant for the whole text object, since `cm`,
-    /// `q` and `Q` are not allowed inside one.
+    /// user space to default user space. Constant for the whole text object, since `cm` is
+    /// not allowed inside one, and a `q` … `Q` pair inside one must close before `ET`
+    /// (ISO 32000-2, 8.2, 9.4.1). livre does not apply `q` and `Q` met inside a text object.
     pub ctm: Matrix<User, DefaultUser>,
     /// All text state parameters: font, leading, character spacing, word spacing, etc.
     ///
@@ -357,7 +364,7 @@ impl<'a, 'f> TextObject<'a, 'f> {
     /// by the displacement of ISO 32000-2, 9.4.4, along its font's
     /// [writing mode](Font::writing_mode), from the code's
     /// [glyph displacement](Font::glyph_displacement); `Tw` applies to the one-byte code 32
-    /// only. With no font selected, nothing advances and the run has no
+    /// only (ISO 32000-2, 9.3.3). With no font selected, nothing advances and the run has no
     /// characters.
     pub fn show(&mut self, string: &PDFString) -> Run {
         let start = self.origin();

@@ -17,12 +17,15 @@ use crate::extraction::Extract;
 /// and [`LiteralString`](super::LiteralString)s are not necessarily valid UTF-8 and, as such,
 /// not represetable by a Rust [`String`].
 ///
-/// Quoting the specs:
+/// Quoting the specification (ISO 32000-2, 7.3.4.3):
 ///
 /// > Strings may also be written in hexadecimal form, which is useful for including
-/// > arbitrary binary data in a PDF file.
-/// > A hexadecimal string shall be written as a sequence of hexadecimal digits
-/// > encoded as ASCII characters and enclosed within angle brackets.
+/// > arbitrary binary data in a PDF file. A hexadecimal string shall be written as a
+/// > sequence of hexadecimal digits (0–9 and A–F or a–f) encoded as ASCII characters and
+/// > enclosed within angle brackets (using LESS-THAN SIGN (3Ch) and GREATER-THAN SIGN (3Eh)).
+///
+/// The same clause allows the empty string `<>` and white-space between digits; livre's
+/// extraction rejects both.
 #[derive(PartialEq, Eq, Clone)]
 pub struct HexadecimalString(pub Vec<u8>);
 
@@ -62,7 +65,7 @@ where
 
 /// Parse up to two bytes to get the number represented by the hexadecimal code.
 ///
-/// The PDF specs mention the case of odd-number characters:
+/// The specification mentions the case of odd-number characters (ISO 32000-2, 7.3.4.3):
 ///
 /// > If the final digit of a hexadecimal string is missing — that is, if there
 /// > is an odd number of digits — the final digit shall be assumed to be 0.
