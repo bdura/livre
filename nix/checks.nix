@@ -51,13 +51,17 @@
       doCheck = false;
     };
 in {
-  # The Nix and Rust files are as `nix fmt` leaves them. treefmt walks the file
-  # system: the copy has no `.git`.
+  # The files `formatter.nix` covers are as `nix fmt` leaves them. treefmt walks
+  # the file system: the copy has no `.git`.
   formatting = let
     fs = pkgs.lib.fileset;
+    formatted = ["nix" "rs" "toml" "md" "ts" "mjs" "json" "html" "css" "yml"];
     source = fs.toSource {
       inherit root;
-      fileset = fs.fileFilter (file: pkgs.lib.any file.hasExt ["nix" "rs"]) root;
+      fileset = fs.unions [
+        (fs.fileFilter (file: pkgs.lib.any file.hasExt formatted) root)
+        (root + "/.prettierrc.toml")
+      ];
     };
   in
     pkgs.runCommand "livre-formatting" {} ''
