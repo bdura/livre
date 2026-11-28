@@ -29,7 +29,11 @@ type Corners = [Point, Point, Point, Point];
  * `page.text_objects` and in that object's `runs`; each hull carries `data-object`.
  * The page reads them to show a run in its inspector and to highlight a hull.
  */
-export function drawLivreLayer(svg: SVGSVGElement, page: Page, viewport: PageViewport): SVGGElement {
+export function drawLivreLayer(
+  svg: SVGSVGElement,
+  page: Page,
+  viewport: PageViewport,
+): SVGGElement {
   svg.querySelector(":scope > g.livre")?.remove();
   const layer = element("g", { class: "livre" });
 
@@ -38,7 +42,9 @@ export function drawLivreLayer(svg: SVGSVGElement, page: Page, viewport: PageVie
     const box = new Bounds();
     object.runs.forEach((run, runIndex) => {
       const corners = runCorners(run);
-      const viewportCorners = corners.map(([x, y]) => viewport.convertToViewportPoint(x, y)) as Corners;
+      const viewportCorners = corners.map(([x, y]) =>
+        viewport.convertToViewportPoint(x, y),
+      ) as Corners;
       for (const corner of viewportCorners) box.add(...corner);
       // A quarter of the font size marks each start without hiding the glyphs, across the
       // direction of advance: up for a horizontal run, right for a vertical one.

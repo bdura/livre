@@ -54,7 +54,10 @@
       <input id="file" type="file" accept="application/pdf,.pdf" class="sr-only" tabindex="-1" />
 
       <!-- The browser fetches the link itself: it works only if the host allows cross-origin requests. -->
-      <form id="url-form" class="chip flex items-center has-focus-visible:ring-zinc-400 dark:has-focus-visible:ring-white/30">
+      <form
+        id="url-form"
+        class="chip flex items-center has-focus-visible:ring-zinc-400 dark:has-focus-visible:ring-white/30"
+      >
         <label for="url" class="sr-only">PDF link</label>
         <input
           id="url"
@@ -73,7 +76,9 @@
       </form>
 
       <nav class="chip flex items-center xl:mx-auto" aria-label="Pages">
-        <button id="prev" type="button" class="pager-button" aria-label="Previous page" disabled>‹</button>
+        <button id="prev" type="button" class="pager-button" aria-label="Previous page" disabled>
+          ‹
+        </button>
         <label class="flex items-center gap-1.5 px-1 tabular-nums">
           Page
           <input
@@ -87,7 +92,9 @@
           />
           of <output id="total">0</output>
         </label>
-        <button id="next" type="button" class="pager-button" aria-label="Next page" disabled>›</button>
+        <button id="next" type="button" class="pager-button" aria-label="Next page" disabled>
+          ›
+        </button>
       </nav>
 
       <div class="chip flex items-center" role="group" aria-label="Zoom">
@@ -111,7 +118,10 @@
           title="livre: where each string starts and ends"
         >
           <input id="layer-livre" type="checkbox" class="peer sr-only" checked />
-          <span class="size-2 rounded-full ring-1 ring-livre peer-checked:bg-livre" aria-hidden="true"></span>
+          <span
+            class="size-2 rounded-full ring-1 ring-livre peer-checked:bg-livre"
+            aria-hidden="true"
+          ></span>
           livre
         </label>
         <label
@@ -119,7 +129,10 @@
           title="pdf.js: where the text really is"
         >
           <input id="layer-pdfjs" type="checkbox" class="peer sr-only" />
-          <span class="size-2 rounded-full ring-1 ring-pdfjs peer-checked:bg-pdfjs" aria-hidden="true"></span>
+          <span
+            class="size-2 rounded-full ring-1 ring-pdfjs peer-checked:bg-pdfjs"
+            aria-hidden="true"
+          ></span>
           pdf.js
         </label>
       </fieldset>
@@ -139,8 +152,13 @@
         class="relative flex min-w-0 flex-1 flex-col outline-2 -outline-offset-8 outline-transparent transition-colors data-dragging:bg-livre/5 data-dragging:outline-dashed data-dragging:outline-livre lg:min-h-0"
       >
         <!-- Scrolls a zoomed page; bounded below 1024px so the inspector stays a scroll away. -->
-        <div id="viewer" class="max-h-[70vh] overflow-auto p-4 sm:p-8 lg:max-h-none lg:min-h-0 lg:flex-1">
-          <div class="sheet relative mx-auto w-fit bg-white shadow-2xl shadow-black/20 ring-1 ring-black/5 dark:shadow-black/50">
+        <div
+          id="viewer"
+          class="max-h-[70vh] overflow-auto p-4 sm:p-8 lg:max-h-none lg:min-h-0 lg:flex-1"
+        >
+          <div
+            class="sheet relative mx-auto w-fit bg-white shadow-2xl shadow-black/20 ring-1 ring-black/5 dark:shadow-black/50"
+          >
             <canvas id="canvas" class="block"></canvas>
             <svg id="overlay" class="overlay" xmlns="http://www.w3.org/2000/svg"></svg>
           </div>
@@ -155,23 +173,49 @@
         aria-label="Inspector"
       >
         <div role="tablist" class="flex gap-4 border-b border-zinc-200 px-4 dark:border-white/5">
-          <button type="button" role="tab" id="tab-run" aria-controls="panel-run" aria-selected="true" class="tab">
+          <button
+            type="button"
+            role="tab"
+            id="tab-run"
+            aria-controls="panel-run"
+            aria-selected="true"
+            class="tab"
+          >
             Run
           </button>
-          <button type="button" role="tab" id="tab-objects" aria-controls="panel-objects" aria-selected="false" class="tab">
+          <button
+            type="button"
+            role="tab"
+            id="tab-objects"
+            aria-controls="panel-objects"
+            aria-selected="false"
+            class="tab"
+          >
             Text objects <span id="objects-count" class="text-zinc-400 dark:text-zinc-600"></span>
           </button>
-          <button type="button" role="tab" id="tab-json" aria-controls="panel-json" aria-selected="false" class="tab">
+          <button
+            type="button"
+            role="tab"
+            id="tab-json"
+            aria-controls="panel-json"
+            aria-selected="false"
+            class="tab"
+          >
             JSON
           </button>
         </div>
 
         <div class="min-h-0 flex-1 overflow-auto p-4">
           <section id="panel-run" role="tabpanel" aria-labelledby="tab-run" class="space-y-3">
-            <p id="run-empty" class="py-6 text-center text-zinc-400 dark:text-zinc-500">Hover a marker on the page</p>
+            <p id="run-empty" class="py-6 text-center text-zinc-400 dark:text-zinc-500">
+              Hover a marker on the page
+            </p>
             <div id="run-details" class="card space-y-3 p-4" hidden>
               <div class="flex items-start justify-between gap-2">
-                <div id="run-text" class="font-mono text-base break-all text-zinc-950 dark:text-white"></div>
+                <div
+                  id="run-text"
+                  class="font-mono text-base break-all text-zinc-950 dark:text-white"
+                ></div>
                 <span
                   id="run-pinned"
                   class="shrink-0 rounded-md bg-livre/10 px-1.5 py-0.5 text-[11px] font-medium text-pink-700 dark:text-pink-300"
@@ -196,10 +240,15 @@
                 <dt class="text-zinc-500">End</dt>
                 <dd id="run-end" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
                 <dt class="text-zinc-500">Bytes</dt>
-                <dd id="run-bytes" class="font-mono break-all text-zinc-800 dark:text-zinc-200"></dd>
+                <dd
+                  id="run-bytes"
+                  class="font-mono break-all text-zinc-800 dark:text-zinc-200"
+                ></dd>
               </dl>
             </div>
-            <p class="text-xs text-zinc-400 dark:text-zinc-500">Click a marker to pin it, again to release it.</p>
+            <p class="text-xs text-zinc-400 dark:text-zinc-500">
+              Click a marker to pin it, again to release it.
+            </p>
           </section>
 
           <section id="panel-objects" role="tabpanel" aria-labelledby="tab-objects" hidden>
@@ -207,26 +256,48 @@
           </section>
 
           <section id="panel-json" role="tabpanel" aria-labelledby="tab-json" hidden>
-            <pre id="json" class="card overflow-auto p-3 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200"></pre>
+            <pre
+              id="json"
+              class="card overflow-auto p-3 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200"
+            ></pre>
           </section>
         </div>
 
-        <div class="grid grid-cols-3 gap-2 border-t border-zinc-200 p-4 text-center dark:border-white/5">
+        <div
+          class="grid grid-cols-3 gap-2 border-t border-zinc-200 p-4 text-center dark:border-white/5"
+        >
           <div class="card py-2">
-            <div id="count-runs" class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white">–</div>
+            <div
+              id="count-runs"
+              class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white"
+            >
+              –
+            </div>
             <div class="text-[11px] text-zinc-500">runs</div>
           </div>
           <div class="card py-2">
-            <div id="count-objects" class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white">–</div>
+            <div
+              id="count-objects"
+              class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white"
+            >
+              –
+            </div>
             <div class="text-[11px] text-zinc-500">text objects</div>
           </div>
           <div class="card py-2">
-            <div id="count-items" class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white">–</div>
+            <div
+              id="count-items"
+              class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white"
+            >
+              –
+            </div>
             <div class="text-[11px] text-zinc-500">pdf.js items</div>
           </div>
         </div>
 
-        <footer class="border-t border-zinc-200 px-4 py-3 font-mono text-[11px] text-zinc-400 dark:border-white/5 dark:text-zinc-600">
+        <footer
+          class="border-t border-zinc-200 px-4 py-3 font-mono text-[11px] text-zinc-400 dark:border-white/5 dark:text-zinc-600"
+        >
           <span id="version">livre</span>
         </footer>
       </aside>

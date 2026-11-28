@@ -54,7 +54,10 @@ for (const name of samples) {
 }
 
 test("the xref stream sample reads like the plain one", () => {
-  assert.deepEqual(runs(analyze("text-xref-stream.pdf").pages[0]), runs(analyze("text.pdf").pages[0]));
+  assert.deepEqual(
+    runs(analyze("text-xref-stream.pdf").pages[0]),
+    runs(analyze("text.pdf").pages[0]),
+  );
 });
 
 test("garbage is a document-stage error, not a throw", () => {
