@@ -9,6 +9,11 @@ use crate::{
 /// table and certain special objects. In the case of an updated PDF, the full trailer is
 /// repeated (be it modified or not), hence only the last trailer of the document is necessary
 /// for comprehension.
+///
+/// The trailer is read before any object can be located, so it derives `FromRawDict` alone
+/// and no reference is followed. The specification agrees (ISO 32000-2, Table 15): `/Size`
+/// shall not be an indirect reference and `/Prev` shall be a direct object, so a reference
+/// written there is an error. `/Root` is the opposite case, it shall be an indirect reference.
 #[derive(Debug, Clone, PartialEq, FromRawDict)]
 pub struct Trailer {
     /// From the specs:
@@ -20,13 +25,17 @@ pub struct Trailer {
     /// >
     /// > Any object in a cross-reference section whose number is greater than
     /// > this value shall be ignored and defined to be missing by a PDF reader.
+    ///
+    /// Shall not be an indirect reference.
     pub size: usize,
 
     /// The byte offset from the beginning of the PDF file to the beginning
     /// of the previous cross-reference stream.
+    ///
+    /// Shall be a direct object.
     pub prev: Option<usize>,
 
-    /// Reference to the PDF catalog.
+    /// Reference to the PDF catalog. Shall be an indirect reference.
     pub root: Reference<Catalog>,
 
     // pub encrypt: Encrypt,

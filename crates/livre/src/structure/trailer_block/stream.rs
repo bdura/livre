@@ -98,11 +98,18 @@ impl Parser<&BStr, Option<RefLocation>, ContextError> for FieldSize {
     }
 }
 
+/// The entries specific to a cross-reference stream dictionary, with the trailer's.
+///
+/// Per the specification (ISO 32000-2, 7.5.8.2), the values of the entries of Table 17
+/// (`/Size`, `/Index`, `/Prev` and `/W`) shall be direct objects, as shall the elements of
+/// `/Index` and `/W`, and the stream's `/Filter` and `/DecodeParms` if it is encoded. The
+/// other entries may be indirect, and `/Root` shall be. Hence `FromRawDict` alone: nothing
+/// is followed, and a reference written where a value is expected is an error.
 #[derive(Debug, PartialEq, Clone, FromRawDict)]
 struct XRefStreamConfig {
     /// Array containing sub-section info (id of first object, # objects)
     index: Option<Vec<SubSection>>,
-    /// byte offset of the previous section
+    /// The size in bytes of each field of an entry
     w: FieldSize,
     #[livre(flatten)]
     trailer: Trailer,
