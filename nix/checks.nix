@@ -14,6 +14,8 @@
   craneLibMsrv,
   # The cargo sources, from `source.nix`.
   src,
+  # The flake's formatter, from `formatter.nix`.
+  formatter,
 }: let
   root = ../.;
 
@@ -46,7 +48,22 @@
       doCheck = false;
     };
 in {
-  fmt = craneLib.cargoFmt {inherit (commonArgs) src pname version;};
+  # The Nix and Rust files are as `nix fmt` leaves them. treefmt walks the file
+  # system: the copy has no `.git`.
+  formatting = let
+    fs = pkgs.lib.fileset;
+    source = fs.toSource {
+      inherit root;
+      fileset = fs.fileFilter (file: pkgs.lib.any file.hasExt ["nix" "rs"]) root;
+    };
+  in
+    pkgs.runCommand "livre-formatting" {} ''
+      cp -r ${source} source
+      chmod -R u+w source
+      cd source
+      ${pkgs.lib.getExe formatter} --ci --walk filesystem
+      touch $out
+    '';
 
   clippy = craneLib.cargoClippy (
     commonArgs

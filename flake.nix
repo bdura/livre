@@ -46,6 +46,11 @@
 
       corpus = import ./nix/corpus.nix pkgs;
 
+      formatter = import ./nix/formatter.nix {
+        inherit pkgs;
+        toolchain = toolchain.stable;
+      };
+
       demo = import ./nix/demo.nix {
         inherit pkgs craneLib src;
         rev = self.rev or self.dirtyRev or "unknown";
@@ -66,10 +71,11 @@
       craneLibMsrv,
       src,
       demo,
+      formatter,
       ...
     }:
       import ./nix/checks.nix {
-        inherit pkgs fixtures corpus craneLib craneLibMsrv src;
+        inherit pkgs fixtures corpus craneLib craneLibMsrv src formatter;
       }
       // {
         inherit demo;
@@ -133,6 +139,8 @@
       };
     });
 
+    formatter = forAllSystems ({formatter, ...}: formatter);
+
     devShells = forAllSystems ({
       pkgs,
       toolchain,
@@ -149,6 +157,8 @@
           pkgs.tailwindcss_4
           # Compiles the demo page's `.ts` files, run as `tsc -p demo`.
           pkgs.typescript
+          pkgs.alejandra
+          pkgs.nixd
         ];
 
         RUST_BACKTRACE = "1";
