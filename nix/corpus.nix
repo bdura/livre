@@ -4,7 +4,7 @@
 #
 # `$out` holds `<name>.pdf` for each entry; the dev shell exports it as
 # `LIVRE_BENCH_CORPUS`.
-pkgs: let
+{pkgs}: let
   inherit (pkgs) lib;
 
   manifest = builtins.fromTOML (builtins.readFile ./corpus.toml);

@@ -3,7 +3,7 @@
 # `$out` holds the generated PDFs: the `fixtures` app copies them into
 # `crates/livre/tests/resources/`, the `fixtures` check compares them against
 # the committed files.
-pkgs:
+{pkgs}:
 pkgs.runCommand "livre-fixtures" {nativeBuildInputs = [pkgs.qpdf];} ''
   mkdir -p $out
   # qpdf writes cross-reference streams with a PNG predictor; `--deterministic-id`

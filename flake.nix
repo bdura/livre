@@ -29,7 +29,7 @@
         overlays = [(import rust-overlay)];
       };
 
-      toolchain = import ./nix/toolchain.nix pkgs;
+      toolchain = import ./nix/toolchain.nix {inherit pkgs;};
 
       craneLib = (crane.mkLib pkgs).overrideToolchain (_: toolchain.stable);
 
@@ -42,9 +42,9 @@
 
       craneLibMsrv = (crane.mkLib pkgs).overrideToolchain (_: toolchain.msrv);
 
-      fixtures = import ./nix/fixtures.nix pkgs;
+      fixtures = import ./nix/fixtures.nix {inherit pkgs;};
 
-      corpus = import ./nix/corpus.nix pkgs;
+      corpus = import ./nix/corpus.nix {inherit pkgs;};
 
       formatter = import ./nix/formatter.nix {
         inherit pkgs;
