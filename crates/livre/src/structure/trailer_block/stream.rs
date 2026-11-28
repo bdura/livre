@@ -98,6 +98,12 @@ impl Parser<&BStr, Option<RefLocation>, ContextError> for FieldSize {
     }
 }
 
+/// The entries specific to a cross-reference stream dictionary, with the trailer's.
+///
+/// None of them is a reference. Per the specification (ISO 32000-1, 7.5.8.2), the values
+/// of these entries shall be direct objects, as shall the elements of `/Index` and `/W`,
+/// and the stream's `/Filter` and `/DecodeParms`. Hence `FromRawDict` alone: nothing is
+/// followed, and a reference written there is an error.
 #[derive(Debug, PartialEq, Clone, FromRawDict)]
 struct XRefStreamConfig {
     /// Array containing sub-section info (id of first object, # objects)
