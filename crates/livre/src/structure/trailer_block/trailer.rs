@@ -11,9 +11,9 @@ use crate::{
 /// for comprehension.
 ///
 /// The trailer is read before any object can be located, so it derives `FromRawDict` alone
-/// and no reference is followed. The specification agrees (ISO 32000-1, Table 15): `/Size`
-/// and `/Prev` shall not be indirect references, and a reference written there is an error.
-/// `/Root` is the opposite case, it shall be an indirect reference.
+/// and no reference is followed. The specification agrees (ISO 32000-2, Table 15): `/Size`
+/// shall not be an indirect reference and `/Prev` shall be a direct object, so a reference
+/// written there is an error. `/Root` is the opposite case, it shall be an indirect reference.
 #[derive(Debug, Clone, PartialEq, FromRawDict)]
 pub struct Trailer {
     /// From the specs:
@@ -32,7 +32,7 @@ pub struct Trailer {
     /// The byte offset from the beginning of the PDF file to the beginning
     /// of the previous cross-reference stream.
     ///
-    /// Shall not be an indirect reference.
+    /// Shall be a direct object.
     pub prev: Option<usize>,
 
     /// Reference to the PDF catalog. Shall be an indirect reference.
