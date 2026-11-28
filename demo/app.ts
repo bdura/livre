@@ -2,7 +2,13 @@
 // the current page underneath, and the overlay <svg> sits on top of the canvas.
 
 import init, { analyze_pdf, type Analysis, type Page, type StageError } from "./pkg/livre_wasm.js";
-import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PdfJs, RenderTask } from "./pdfjs.js";
+import type {
+  PageViewport,
+  PDFDocumentLoadingTask,
+  PDFDocumentProxy,
+  PdfJs,
+  RenderTask,
+} from "./pdfjs.js";
 import { drawLivreLayer } from "./overlay-livre.js";
 import { drawGroundTruthLayer } from "./overlay-pdfjs.js";
 
@@ -247,7 +253,10 @@ async function loadFile(file: File): Promise<void> {
     if (opened.delete(key)) renderOpened();
     if (token !== loadToken) return;
     selectShown();
-    showBanners(null, `could not read ${file.name}: it moved or changed since it was opened. Open it again.`);
+    showBanners(
+      null,
+      `could not read ${file.name}: it moved or changed since it was opened. Open it again.`,
+    );
     return;
   }
   if (token !== loadToken) return;
@@ -350,7 +359,7 @@ function downloadUrl(url: string): string {
   }
   const [, owner, repo, kind, ...rest] = link.pathname.split("/");
   const github = link.hostname === "github.com" || link.hostname === "www.github.com";
-  if (!github ||(kind !== "blob" && kind !== "raw") || rest.length < 2) return url;
+  if (!github || (kind !== "blob" && kind !== "raw") || rest.length < 2) return url;
   return `https://raw.githubusercontent.com/${owner}/${repo}/${rest.join("/")}`;
 }
 
@@ -382,7 +391,10 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
   highlightedObject = null;
   updatePager();
   ui.viewer.scrollTo(0, 0);
-  showBanners(livrePage(), pdfError === null ? null : `pdf.js could not open this file: ${message(pdfError)}`);
+  showBanners(
+    livrePage(),
+    pdfError === null ? null : `pdf.js could not open this file: ${message(pdfError)}`,
+  );
   showJson();
   showInspector();
   await render();
@@ -495,7 +507,8 @@ async function render(): Promise<void> {
 /** The scale of a page `width` units wide: the viewer's width, at most `FIT_MAX_WIDTH`, times the zoom. */
 function sheetScale(width: number): number {
   const style = getComputedStyle(ui.viewer);
-  const room = ui.viewer.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const room =
+    ui.viewer.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   return (Math.min(room, FIT_MAX_WIDTH) / width) * state.zoom;
 }
 
@@ -531,7 +544,10 @@ function zoomTo(target: number, anchor?: { x: number; y: number }): void {
 
   const after = ui.canvas.getBoundingClientRect();
   const ratio = after.width / before.width;
-  ui.viewer.scrollBy(after.left + (x - before.left) * ratio - x, after.top + (y - before.top) * ratio - y);
+  ui.viewer.scrollBy(
+    after.left + (x - before.left) * ratio - x,
+    after.top + (y - before.top) * ratio - y,
+  );
   scheduleRender();
 }
 
@@ -615,7 +631,8 @@ function stageBanner({ stage, message }: StageError, page: Page | null): HTMLEle
   title.append("livre failed at the ", code, ` stage${where}.`);
 
   const pre = document.createElement("pre");
-  pre.className = "mt-1 max-h-24 overflow-auto font-mono text-xs break-all whitespace-pre-wrap text-amber-900/70 dark:text-amber-200/60";
+  pre.className =
+    "mt-1 max-h-24 overflow-auto font-mono text-xs break-all whitespace-pre-wrap text-amber-900/70 dark:text-amber-200/60";
   pre.textContent = message;
 
   return strip([title, pre], [copy, issue]);
@@ -676,7 +693,9 @@ function showInspector(): void {
       item.dataset.object = String(index);
 
       // Runs are joined as shown: no gap threshold decides yet where a space falls between them.
-      const text = object.runs.length ? JSON.stringify(object.runs.map((run) => run.text).join("")) : "(no runs)";
+      const text = object.runs.length
+        ? JSON.stringify(object.runs.map((run) => run.text).join(""))
+        : "(no runs)";
       const count = `${object.runs.length} run${object.runs.length === 1 ? "" : "s"}`;
       const row = listRow(String(index + 1), text, count);
       if (object.runs.length === 0) {
@@ -690,7 +709,8 @@ function showInspector(): void {
       const summary = document.createElement("summary");
       summary.className = "cursor-pointer list-none [&::-webkit-details-marker]:hidden";
       const chevron = document.createElement("span");
-      chevron.className = "w-3 shrink-0 text-zinc-400 transition-transform group-open:rotate-90 dark:text-zinc-600";
+      chevron.className =
+        "w-3 shrink-0 text-zinc-400 transition-transform group-open:rotate-90 dark:text-zinc-600";
       chevron.textContent = "›";
       row.prepend(chevron);
       summary.append(row);
@@ -705,7 +725,9 @@ function showInspector(): void {
           button.className = "block w-full text-left";
           button.dataset.object = String(index);
           button.dataset.run = String(runIndex);
-          button.append(listRow(String(runIndex + 1), JSON.stringify(run.text), String(round(run.size))));
+          button.append(
+            listRow(String(runIndex + 1), JSON.stringify(run.text), String(round(run.size))),
+          );
           line.append(button);
           return line;
         }),
@@ -727,7 +749,8 @@ function listRow(number: string, text: string, note: string): HTMLDivElement {
     "flex items-baseline gap-3 rounded-lg px-2.5 py-1.5 hover:bg-zinc-100 dark:hover:bg-white/5 [[data-active]_&]:bg-livre/10";
 
   const index = document.createElement("span");
-  index.className = "w-8 shrink-0 text-right font-mono text-xs text-zinc-400 tabular-nums dark:text-zinc-600";
+  index.className =
+    "w-8 shrink-0 text-right font-mono text-xs text-zinc-400 tabular-nums dark:text-zinc-600";
   index.textContent = number;
 
   const content = document.createElement("span");
@@ -768,8 +791,10 @@ function showRun(indices: RunIndices | null): void {
 
 /** Mark the run at `indices` both on the page and in the text object list. */
 function markActiveRun(indices: RunIndices | null): void {
-  for (const marker of ui.overlay.querySelectorAll("g.livre .run.active")) marker.classList.remove("active");
-  for (const line of ui.objects.querySelectorAll<HTMLElement>("[data-active]")) delete line.dataset.active;
+  for (const marker of ui.overlay.querySelectorAll("g.livre .run.active"))
+    marker.classList.remove("active");
+  for (const line of ui.objects.querySelectorAll<HTMLElement>("[data-active]"))
+    delete line.dataset.active;
   if (!indices) return;
   const place = `[data-object="${indices.object}"][data-run="${indices.run}"]`;
   ui.overlay.querySelector(`g.livre .run${place}`)?.classList.add("active");
@@ -780,7 +805,8 @@ function markActiveRun(indices: RunIndices | null): void {
 /** Highlight the hull and runs of `object` and dim the rest of livre's layer, or undo it. */
 function highlightHull(object: number | null): void {
   highlightedObject = object;
-  for (const shape of ui.overlay.querySelectorAll("g.livre .highlight")) shape.classList.remove("highlight");
+  for (const shape of ui.overlay.querySelectorAll("g.livre .highlight"))
+    shape.classList.remove("highlight");
   ui.overlay.classList.toggle("focus-object", object !== null);
   if (object === null) return;
   for (const shape of ui.overlay.querySelectorAll(`g.livre [data-object="${object}"]`)) {
@@ -965,7 +991,9 @@ ui.dropzone.addEventListener("drop", (event) => {
 
 window.addEventListener("resize", scheduleRender);
 
-ui.zoomIn.addEventListener("click", () => zoomTo(ZOOM_STEPS.find((step) => step > state.zoom + 0.001) ?? MAX_ZOOM));
+ui.zoomIn.addEventListener("click", () =>
+  zoomTo(ZOOM_STEPS.find((step) => step > state.zoom + 0.001) ?? MAX_ZOOM),
+);
 ui.zoomOut.addEventListener("click", () =>
   zoomTo(ZOOM_STEPS.findLast((step) => step < state.zoom - 0.001) ?? MIN_ZOOM),
 );
@@ -991,5 +1019,4 @@ if (linked) {
   // Shown while it downloads, and left there to correct if it fails.
   ui.url.value = linked;
   await loadUrl(linked);
-}
-else await loadFixture(ui.fixture.value);
+} else await loadFixture(ui.fixture.value);

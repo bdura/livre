@@ -7,7 +7,6 @@ on:
       - main
 
 jobs:
-
   # Release unpublished packages.
   # If you want release-plz to only update your packages,
   # and you want to handle `cargo publish` and git tag push by yourself,

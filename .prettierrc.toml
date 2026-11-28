@@ -1,0 +1,2 @@
+# Matches rustfmt's default width.
+printWidth = 100

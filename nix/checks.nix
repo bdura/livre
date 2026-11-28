@@ -14,6 +14,11 @@
   craneLibMsrv,
   # The cargo sources, from `source.nix`.
   src,
+  # The flake's formatter, from `formatter.nix`.
+  formatter,
+  # `packages.demo`, from `demo.nix`.
+  demo,
+  ...
 }: let
   root = ../.;
 
@@ -46,7 +51,26 @@
       doCheck = false;
     };
 in {
-  fmt = craneLib.cargoFmt {inherit (commonArgs) src pname version;};
+  # The files `formatter.nix` covers are as `nix fmt` leaves them. treefmt walks
+  # the file system: the copy has no `.git`.
+  formatting = let
+    fs = pkgs.lib.fileset;
+    formatted = ["nix" "rs" "toml" "md" "ts" "mjs" "json" "html" "css" "yml"];
+    source = fs.toSource {
+      inherit root;
+      fileset = fs.unions [
+        (fs.fileFilter (file: pkgs.lib.any file.hasExt formatted) root)
+        (root + "/.prettierrc.toml")
+      ];
+    };
+  in
+    pkgs.runCommand "livre-formatting" {} ''
+      cp -r ${source} source
+      chmod -R u+w source
+      cd source
+      ${pkgs.lib.getExe formatter} --ci --walk filesystem
+      touch $out
+    '';
 
   clippy = craneLib.cargoClippy (
     commonArgs
@@ -89,6 +113,10 @@ in {
       cargoArtifacts = craneLibMsrv.buildDepsOnly msrvArgs;
     }
   );
+
+  # The demo site builds, and its wasm bindings run under Node.
+  inherit demo;
+  demo-test = import ./demo-test.nix {inherit pkgs demo;};
 
   # livre and its wasm glue compile for the browser.
   livre-wasm32 = craneLib.mkCargoDerivation (

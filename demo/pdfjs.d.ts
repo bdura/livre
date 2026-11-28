@@ -26,7 +26,11 @@ export interface PDFDocumentProxy {
 
 export interface PDFPageProxy {
   getViewport(parameters: { scale: number }): PageViewport;
-  render(parameters: { canvas: HTMLCanvasElement; viewport: PageViewport; transform?: Matrix }): RenderTask;
+  render(parameters: {
+    canvas: HTMLCanvasElement;
+    viewport: PageViewport;
+    transform?: Matrix;
+  }): RenderTask;
   getTextContent(): Promise<TextContent>;
 }
 

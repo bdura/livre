@@ -117,12 +117,14 @@ and the root manifest only lists the members and their shared package metadata.
 ├── demo/                      # Static page of the browser demo (TypeScript, no bundler)
 └── nix/                       # Flake checks (crane), toolchains, generated fixtures, demo site
     ├── source.nix             # The cargo source fileset shared by checks and the demo
-    ├── checks.nix             # Crane checks, including `livre-wasm32` (the crates on wasm32)
+    ├── checks.nix             # Every flake check: crane, `livre-wasm32`, formatting, fixtures, demo
+    ├── formatter.nix          # `nix fmt`: treefmt over Nix, Rust, TOML, Markdown, web files, YAML
+    ├── apps.nix               # `nix run .#demo` serves the site, `nix run .#fixtures` writes fixtures
     ├── corpus.toml            # The benchmark's real-world PDFs: URL and hash of each
     ├── corpus.nix             # `packages.bench-corpus`: fetches them, adds a qpdf object-stream rewrite
     ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures
-    │                          # (`nix run .#demo`, defined in flake.nix, serves it locally)
-    ├── fixtures.nix           # Generated test fixtures and their drift check
+    ├── demo-test.nix          # Runs the built site's wasm bindings under Node
+    ├── fixtures.nix           # Generated test fixtures, written by the app and compared by a check
     └── toolchain.nix          # rust-overlay toolchains, with the wasm32 target
 ```
 
@@ -475,6 +477,18 @@ target once, which checks every document's expected outcome, but no timing or
 count is asserted: the benchmark informs optimisation work, it is not a
 regression guard. The expected character counts include U+FFFD, one per code
 without text, so they do not detect a decoding regression.
+
+**Nix**: The flake builds everything for x86_64-linux, aarch64-linux and
+aarch64-darwin with `nixpkgs.lib.genAttrs`. `perSystem` in `flake.nix` builds
+what the outputs share once per system (pkgs with rust-overlay, toolchains,
+crane, sources, fixtures, corpus, demo, formatter); `nix/checks.nix` and
+`nix/apps.nix` take that set whole. `nix flake check` is the single quality
+gate: CI runs it, and so does a prek `pre-push` hook, which takes about a
+minute after a Rust edit and a few seconds otherwise, since Nix reuses every
+check whose inputs did not change. `nix fmt` formats every source file type;
+the changelogs (written by release-plz) and data files (PDFs, AFM, glyph list,
+tables, `.stderr` snapshots, `Cargo.lock`) are left alone. Prettier reads
+`.prettierrc.toml` (100 columns, as rustfmt).
 
 **Invariants**:
 
