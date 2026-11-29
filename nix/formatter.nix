@@ -1,8 +1,9 @@
 # The flake's formatter: treefmt running alejandra on Nix, rustfmt on Rust,
-# taplo on TOML, rumdl on Markdown, and prettier on the demo's TypeScript,
-# JavaScript, JSON, HTML and CSS and on the YAML workflows. treefmt walks only
-# the files git knows about, so `nix fmt` formats the whole repository and
-# leaves `.worktrees` alone. The `formatting` check runs the same configuration.
+# taplo on TOML, rumdl then reflow on Markdown, and prettier on the demo's
+# TypeScript, JavaScript, JSON, HTML and CSS and on the YAML workflows. treefmt
+# walks only the files git knows about, so `nix fmt` formats the whole
+# repository and leaves `.worktrees` alone. The `formatting` check runs the
+# same configuration.
 #
 # Left alone: the changelogs, which release-plz writes, and the files that are
 # data rather than source (PDFs, AFM metrics, the glyph list and the tables
@@ -14,9 +15,11 @@
 }: let
   # Plain rustfmt does not read the edition from the manifest.
   inherit ((pkgs.lib.importTOML ../Cargo.toml).workspace.package) edition;
+
+  reflow = import ./tools/reflow.nix {inherit pkgs;};
 in
   pkgs.treefmt.withConfig {
-    runtimeInputs = [pkgs.alejandra toolchain pkgs.taplo pkgs.rumdl pkgs.prettier];
+    runtimeInputs = [pkgs.alejandra toolchain pkgs.taplo pkgs.rumdl reflow pkgs.prettier];
     settings = {
       on-unmatched = "debug";
       tree-root-file = "flake.nix";
@@ -36,10 +39,17 @@ in
         options = ["fmt"];
         includes = ["*.toml"];
       };
+      # On Markdown, rumdl applies its fixes before reflow rewraps the prose.
       formatter.rumdl = {
         command = "rumdl";
         options = ["fmt" "--silent"];
         includes = ["*.md"];
+        priority = 1;
+      };
+      formatter.reflow = {
+        command = "reflow";
+        includes = ["*.md"];
+        priority = 2;
       };
       # Reads `.prettierrc.toml`.
       formatter.prettier = {
