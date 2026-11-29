@@ -119,6 +119,7 @@ and the root manifest only lists the members and their shared package metadata.
 
 ```text
 ├── Cargo.toml                 # Virtual workspace: members, shared package metadata
+├── assets/                    # The logo, its badge and the banner, as SVG
 ├── crates/
 │   ├── livre/                 # The library, with its examples, tests and changelog
 │   ├── livre-derive/          # Proc-macro crate for the derive macros
