@@ -1,10 +1,8 @@
 //! The encryption dictionary, as written in the file.
 
-use winnow::ModalResult;
-
 use crate::{
-    extraction::{FromRawDict, Map, Name, PDFString, RawDict},
-    follow_refs::{BuildFromRawDict, Builder},
+    extraction::{FromRawDict, Map, Name, PDFString},
+    follow_refs::BuildFromRawDict,
 };
 
 /// A document's encryption dictionary, the value of the trailer's `/Encrypt` entry
@@ -64,20 +62,6 @@ pub struct CryptFilterDictionary {
     pub method: Option<Name>,
     /// The key length. In **bytes** for the Standard handler, though some writers use bits.
     pub length: Option<i64>,
-}
-
-// A generic `Map<T>` cannot have `Build`: `FontMap`, a `Map` too, gets it from `Extract`.
-impl BuildFromRawDict for Map<CryptFilterDictionary> {
-    /// As [`FromRawDict`] for [`Map`], an entry that fails to build is left out.
-    fn build_from_raw_dict<B>(dict: &mut RawDict<'_>, builder: &B) -> ModalResult<Self>
-    where
-        B: Builder,
-    {
-        Ok(dict
-            .drain()
-            .filter_map(|(name, value)| Some((name, value.build(builder).ok()?)))
-            .collect())
-    }
 }
 
 #[cfg(test)]

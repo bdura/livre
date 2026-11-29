@@ -42,6 +42,27 @@ where
     }
 }
 
+impl<T> BuildFromRawDict for Map<T>
+where
+    T: Build,
+{
+    /// As [`FromRawDict`] for [`Map`], an entry that fails to build is left out.
+    ///
+    /// Each value is built as `T`, not through [`Built`](crate::follow_refs::Built): a value
+    /// written as a reference is not followed, and fails unless `T` holds a reference itself.
+    /// For [`Object`](crate::extraction::Object), whose `Build::FOLLOW` is `false`, the two
+    /// are the same.
+    fn build_from_raw_dict<B>(dict: &mut RawDict<'_>, builder: &B) -> ModalResult<Self>
+    where
+        B: Builder,
+    {
+        Ok(dict
+            .drain()
+            .filter_map(|(key, value)| Some((key, value.build(builder).ok()?)))
+            .collect())
+    }
+}
+
 /// Parse a single key-value pair. Consumes trailing whitespace if there is any.
 fn parse_key_value<'de, T>(input: &mut &'de BStr) -> ModalResult<(Name, T)>
 where

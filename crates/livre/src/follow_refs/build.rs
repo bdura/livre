@@ -103,15 +103,16 @@ macro_rules! build_string {
 
 build_string!(LiteralString HexadecimalString PDFString);
 
-/// An `Object` holds a reference as [`Object::Indirect`], at any depth.
+/// An `Object` holds a reference as [`Object::Indirect`], at any depth. The builder decrypts
+/// its strings and streams, and follows a stream's `/Length` written as a reference.
 impl Build for Object {
     const FOLLOW: bool = false;
 
-    fn build<B>(input: &mut &BStr, _: &B) -> ModalResult<Self>
+    fn build<B>(input: &mut &BStr, builder: &B) -> ModalResult<Self>
     where
         B: Builder,
     {
-        extract(input)
+        Object::parse(input, builder)
     }
 }
 

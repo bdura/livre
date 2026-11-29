@@ -141,7 +141,8 @@ impl fmt::Debug for ObjectStreamCache {
 ///
 /// The builder of an encrypted document decrypts each object it reads from the file, keyed
 /// on that object's id. Its own [`Builder::decrypt_stream`] and [`Builder::decrypt_string`]
-/// stay the identity: outside an indirect object there is no id to key on.
+/// stay the identity: outside an indirect object there is no id to key on. The object holding
+/// the encryption dictionary is read as written, whoever builds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InMemoryBuilder {
     /// The entire input slice
@@ -152,6 +153,8 @@ pub struct InMemoryBuilder {
     object_streams: ObjectStreamCache,
     /// How to decrypt the document, if it is encrypted
     encryption: Option<Encryption>,
+    /// The indirect object holding the encryption dictionary, read without decryption
+    encryption_dictionary: Option<ReferenceId>,
 }
 
 impl Builder for InMemoryBuilder {
@@ -177,7 +180,9 @@ impl Builder for InMemoryBuilder {
                     id: reference_id,
                     inner,
                 } = match &self.encryption {
-                    Some(encryption) => {
+                    // ISO 32000-2, 7.6.2: the encryption dictionary's own strings are not
+                    // encrypted.
+                    Some(encryption) if self.encryption_dictionary != Some(id) => {
                         let scope = ObjectBuilder {
                             document: self,
                             encryption,
@@ -185,7 +190,7 @@ impl Builder for InMemoryBuilder {
                         };
                         Indirect::parse(input, scope.as_parser())?
                     }
-                    None => Indirect::parse(input, self.as_parser())?,
+                    _ => Indirect::parse(input, self.as_parser())?,
                 };
 
                 if reference_id != id {
@@ -343,13 +348,17 @@ impl InMemoryDocument {
             xrefs: cross_references,
             object_streams: ObjectStreamCache::default(),
             encryption: None,
+            encryption_dictionary: None,
         };
 
         if let Some(encrypt) = encrypt {
             // Resolved before the state is set, so nothing in the dictionary is decrypted.
             let dictionary = match encrypt {
                 OptRef::Direct(dictionary) => dictionary,
-                OptRef::Ref(reference) => builder.build_reference(reference)?,
+                OptRef::Ref(reference) => {
+                    builder.encryption_dictionary = Some(reference.id);
+                    builder.build_reference(reference)?
+                }
             };
             builder.encryption = Some(Encryption::open(&dictionary, id.as_ref())?);
             // The cache was filled without decrypting, if the dictionary sat in an object stream.
@@ -587,6 +596,7 @@ mod tests {
             xrefs: [((2, 0).into(), RefLocation::Plain(0))].into(),
             object_streams: ObjectStreamCache::default(),
             encryption: None,
+            encryption_dictionary: None,
         };
         let result: ModalResult<bool> = builder.build_reference(ReferenceId::from((2, 0)).into());
         assert!(result.is_err());
@@ -647,6 +657,7 @@ mod tests {
             .into(),
             object_streams: ObjectStreamCache::default(),
             encryption: None,
+            encryption_dictionary: None,
         };
 
         for _ in 0..2 {
@@ -680,6 +691,7 @@ mod tests {
             .into(),
             object_streams: ObjectStreamCache::default(),
             encryption: None,
+            encryption_dictionary: None,
         };
 
         for _ in 0..2 {
@@ -771,6 +783,41 @@ mod tests {
         let clone = builder.clone();
         let info: Info = clone.build_reference((2, 0).into()).unwrap();
         assert_eq!(info.producer.0, PRODUCER);
+    }
+
+    /// `/Info` is object 1 in `text.pdf` and 2 in its RC4 rewrite; the page's content stream
+    /// is object 5 in both.
+    #[test]
+    fn objects_built_from_an_encrypted_fixture_are_plaintext() {
+        let plain = read_resource("tests/resources/text.pdf").builder;
+        let encrypted = read_resource("tests/resources/text-rc4-128.pdf").builder;
+
+        let expected: Object = plain.build_reference((1, 0).into()).unwrap();
+        let actual: Object = encrypted.build_reference((2, 0).into()).unwrap();
+        assert_eq!(actual, expected);
+
+        let Object::Stream(expected) = plain.build_reference((5, 0).into()).unwrap() else {
+            panic!("text.pdf's object 5 is a stream");
+        };
+        let Object::Stream(actual) = encrypted.build_reference((5, 0).into()).unwrap() else {
+            panic!("text-rc4-128.pdf's object 5 is a stream");
+        };
+        assert_eq!(actual.content, expected.content);
+    }
+
+    /// Building the encryption dictionary's object once the document is open reads it as
+    /// written, as `read` did before the decryption state was set.
+    #[test]
+    fn encryption_dictionary_is_never_decrypted() {
+        let opened = read_resource("tests/resources/text-rc4-128.pdf").builder;
+        let stateless = InMemoryBuilder {
+            encryption: None,
+            ..opened.clone()
+        };
+
+        let expected: Object = stateless.build_reference((12, 0).into()).unwrap();
+        let actual: Object = opened.build_reference((12, 0).into()).unwrap();
+        assert_eq!(actual, expected);
     }
 
     #[test]
@@ -915,6 +962,7 @@ mod tests {
             xrefs: [(id, RefLocation::Plain(0))].into(),
             object_streams: ObjectStreamCache::default(),
             encryption: Some(encryption.clone()),
+            encryption_dictionary: None,
         }
     }
 

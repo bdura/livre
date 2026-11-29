@@ -5,7 +5,10 @@ use winnow::{
     BStr, ModalResult, Parser,
 };
 
-use crate::extraction::{extract, multicomment0, Extract};
+use crate::{
+    extraction::{multicomment0, Extract},
+    follow_refs::{Build, Builder, BuilderParser},
+};
 
 use super::{
     map::{Map, RawDict},
@@ -29,6 +32,12 @@ use super::{
 /// > strings, names, arrays, dictionaries, streams, and the null object. Objects may be labelled
 /// > so that they can be referred to by other objects. A labelled object is called an indirect object
 /// > (see 7.3.10, "Indirect objects")
+///
+/// Extracting and building an `Object` run the same routine. Building hands the builder to
+/// every string and stream, at any depth, so an `Object` read from an encrypted document
+/// holds plaintext. A reference stays [`Object::Indirect`] either way, with one exception: a
+/// stream's `/Length` written as a reference is followed by the builder, so such a stream
+/// builds but fails to extract.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Object {
     Null,
@@ -157,16 +166,38 @@ impl From<Reference<Object>> for Object {
 }
 
 impl Extract<'_> for Object {
+    /// [`Object::parse`] with the unit builder `()`, which decrypts nothing and follows no
+    /// reference.
     fn extract(input: &mut &BStr) -> ModalResult<Self> {
+        Self::parse(input, &())
+    }
+}
+
+impl Object {
+    /// Parse any object, handing `builder` to every string, array, dictionary and stream it
+    /// holds, at any depth.
+    ///
+    /// Strings pass through [`Builder::decrypt_string`] and streams through
+    /// [`Builder::decrypt_stream`]; `builder` follows a stream's `/Length` written as a
+    /// reference. Every other reference is kept as [`Object::Indirect`].
+    pub(crate) fn parse<B>(input: &mut &BStr, builder: &B) -> ModalResult<Self>
+    where
+        B: Builder,
+    {
         dispatch! {peek(any);
             b'n' => b"null".map(|_| Object::Null),
             b't' | b'f' => bool::extract.map(Object::Boolean),
             b'0'..=b'9' => alt((Reference::extract.map(Object::from), number)),
             b'+' | b'-' | b'.' => number,
-            b'(' => LiteralString::extract.map(Object::from),
+            b'(' => builder.as_parser().map(|LiteralString(bytes)| Object::String(bytes)),
             b'/' => Name::extract.map(Object::from),
-            b'<' => alt((map_or_stream, HexadecimalString::extract.map(Object::from))),
-            b'[' => Vec::<Object>::extract.map(Object::Array),
+            b'<' => alt((
+                |i: &mut &BStr| map_or_stream(i, builder),
+                builder.as_parser().map(|HexadecimalString(bytes)| Object::String(bytes)),
+            )),
+            // `Object` sets `Build::FOLLOW` to `false`, so each item comes back through
+            // this routine and a reference item is kept.
+            b'[' => builder.as_parser().map(Object::Array),
             _ => fail,
         }
         .parse_next(input)
@@ -184,7 +215,10 @@ fn number(input: &mut &BStr) -> ModalResult<Object> {
     .parse_next(input)
 }
 
-fn map_or_stream(input: &mut &BStr) -> ModalResult<Object> {
+fn map_or_stream<B>(input: &mut &BStr, builder: &B) -> ModalResult<Object>
+where
+    B: Builder,
+{
     // Recognise the `<<...>>` block without fully parsing it, save the start position,
     // then peek past optional whitespace for the `stream` keyword. This lets us dispatch
     // to the right parser with a single parse of the dictionary bytes.
@@ -201,22 +235,21 @@ fn map_or_stream(input: &mut &BStr) -> ModalResult<Object> {
     *input = start;
 
     if is_stream {
-        extract::<Stream<Map<Object>>>
-            .map(Object::Stream)
-            .parse_next(input)
+        Stream::<Map<Object>>::build(input, builder).map(Object::Stream)
     } else {
-        Map::<Object>::extract
-            .map(Object::Dictionary)
-            .parse_next(input)
+        Map::<Object>::build(input, builder).map(Object::Dictionary)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use indoc::indoc;
     use rstest::rstest;
 
     use super::*;
+    use crate::{extraction::ReferenceId, follow_refs::testing::XorBuilder};
 
     #[rstest]
     #[case((), Object::Null)]
@@ -292,5 +325,64 @@ mod tests {
         let result = Object::extract.parse_next(&mut input.into()).unwrap();
 
         assert_eq!(expected, result);
+    }
+
+    fn xored(text: &[u8]) -> Object {
+        Object::String(XorBuilder::xor(text))
+    }
+
+    fn dictionary(entries: impl IntoIterator<Item = (&'static str, Object)>) -> Object {
+        entries.into_iter().collect()
+    }
+
+    #[rstest]
+    #[case::string(b"(abc)", xored(b"abc"))]
+    #[case::hexadecimal(b"<616263>", xored(b"abc"))]
+    #[case::array(
+        b"[(abc) <616263> 1 9 0 R /abc]",
+        Object::Array(vec![
+            xored(b"abc"),
+            xored(b"abc"),
+            Object::Integer(1),
+            Object::Indirect((9, 0).into()),
+            Object::Name("abc".into()),
+        ])
+    )]
+    #[case::dictionary(
+        b"<</S (abc) /N /abc /I 1.5 /R 9 0 R /D <</S <616263> /A [(abc)]>>>>",
+        dictionary([
+            ("S", xored(b"abc")),
+            ("N", Object::Name("abc".into())),
+            ("I", Object::Real(1.5)),
+            ("R", Object::Indirect((9, 0).into())),
+            (
+                "D",
+                dictionary([("S", xored(b"abc")), ("A", Object::Array(vec![xored(b"abc")]))]),
+            ),
+        ])
+    )]
+    fn built_strings_pass_through_decrypt_string(#[case] input: &[u8], #[case] expected: Object) {
+        let builder = XorBuilder::default();
+        let built = Object::build(&mut input.into(), &builder).unwrap();
+        assert_eq!(built, expected);
+    }
+
+    /// The unit builder of `extract` cannot follow `/Length 5 0 R`; a builder that knows
+    /// object 5 can.
+    #[test]
+    fn indirect_length_builds_but_does_not_extract() {
+        let input = b"<</Length 5 0 R /K (k)>>stream\nabc\nendstream".as_slice();
+        let builder: HashMap<ReferenceId, &BStr> =
+            [((5, 0).into(), b"5 0 obj\n3\nendobj".as_slice().into())].into();
+
+        let built = Object::build(&mut input.into(), &builder).unwrap();
+        assert_eq!(
+            built,
+            Object::Stream(Stream {
+                structured: [(Name::from("K"), Object::from("k"))].into(),
+                content: b"abc".into(),
+            })
+        );
+        assert!(Object::extract.parse_next(&mut input.into()).is_err());
     }
 }
