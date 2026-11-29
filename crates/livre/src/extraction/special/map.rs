@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{borrow::Borrow, collections::HashMap, hash::Hash};
 
 use winnow::{
     combinator::{eof, iterator, peek, separated_pair, terminated, trace},
@@ -94,6 +94,16 @@ impl<'de> RawValue<'de> {
     {
         terminated(|i: &mut &BStr| T::build(i, builder), eof).parse_next(&mut self.0)
     }
+
+    /// Whether the value is the name `/{name}`, once its `#` escapes are decoded.
+    ///
+    /// Allocates only when the value holds an escape.
+    pub fn is_name(&self, name: &[u8]) -> bool {
+        let mut input = self.0;
+        terminated(Name::extract_borrowed, eof)
+            .parse_next(&mut input)
+            .is_ok_and(|value| *value == *name)
+    }
 }
 
 impl<'de> From<&'de [u8]> for RawValue<'de> {
@@ -151,6 +161,18 @@ pub struct RawDict<'de>(Map<RawValue<'de>>);
 impl<'de> RawDict<'de> {
     pub fn pop(&mut self, key: &Name) -> Option<RawValue<'de>> {
         self.0.remove(key)
+    }
+
+    /// The value of `key`, left in the dictionary for a later [`pop`](Self::pop).
+    ///
+    /// `key` may be a byte slice, such as `b"Type".as_slice()`, which saves allocating a
+    /// [`Name`].
+    pub fn get<Q>(&self, key: &Q) -> Option<&RawValue<'de>>
+    where
+        Name: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.0.get(key)
     }
 
     pub fn pop_and_extract<T>(&mut self, key: &Name) -> Option<ModalResult<T>>
@@ -290,6 +312,29 @@ mod tests {
         );
 
         assert_eq!(expected.pop(&b"inexistant".into()), None);
+    }
+
+    #[test]
+    fn get_leaves_the_value() {
+        let mut dict: RawDict = [("Type", b"/XRef".as_slice())].into_iter().collect();
+
+        assert_eq!(
+            dict.get(b"Type".as_slice()),
+            Some(&b"/XRef".as_slice().into())
+        );
+        assert_eq!(dict.get(&Name::from("Type")), dict.get(b"Type".as_slice()));
+        assert_eq!(dict.get(b"Size".as_slice()), None);
+        assert_eq!(dict.pop(&"Type".into()), Some(b"/XRef".as_slice().into()));
+    }
+
+    #[rstest]
+    #[case(b"/XRef", true)]
+    #[case(b"/X#52ef", true)]
+    #[case(b"/XRefs", false)]
+    #[case(b"(XRef)", false)]
+    #[case(b"/XRef /XRef", false)]
+    fn is_name(#[case] value: &[u8], #[case] expected: bool) {
+        assert_eq!(RawValue::from(value).is_name(b"XRef"), expected);
     }
 
     #[test]

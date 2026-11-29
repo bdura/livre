@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use std::{borrow::Cow, fmt::Debug};
 
 use winnow::{
     ascii::line_ending,
@@ -11,7 +11,7 @@ use winnow::{
 use crate::{
     extraction::{extract, multicomment0, Extract, FromRawDict},
     filtering::{Filter, Filtering, FlateParams},
-    follow_refs::{Build, BuildFromRawDict, Builder, BuilderParser},
+    follow_refs::{Build, BuildFromRawDict, Builder, BuilderParser, StreamCrypt},
 };
 
 use super::{MaybeArray, Nil, RawDict};
@@ -21,8 +21,8 @@ use super::{MaybeArray, Nil, RawDict};
 ///
 /// The full stream dictionary is represented by the [`StreamDict`] instance.
 ///
-/// Since `StreamConfig` is needed to extract the content of a stream, Livre implements [`Parser`]
-/// for it.
+/// Reading the content is two steps, so that a stream can be decrypted in between: take the
+/// `/Length` bytes, then run the filters.
 #[derive(Debug, PartialEq, Eq)]
 pub struct StreamConfig {
     length: usize,
@@ -97,9 +97,10 @@ impl BuildFromRawDict for StreamConfig {
     }
 }
 
-impl Parser<&BStr, Vec<u8>, ErrMode<ContextError>> for StreamConfig {
-    fn parse_next(&mut self, input: &mut &BStr) -> ModalResult<Vec<u8>> {
-        let content = trace(
+impl StreamConfig {
+    /// Take the `stream … endstream` block and return the `/Length` bytes it holds, as written.
+    fn take_content<'i>(&self, input: &mut &'i BStr) -> ModalResult<&'i [u8]> {
+        trace(
             "livre-stream-content",
             delimited(
                 (multicomment0, b"stream", line_ending),
@@ -107,15 +108,22 @@ impl Parser<&BStr, Vec<u8>, ErrMode<ContextError>> for StreamConfig {
                 (multicomment0, b"endstream"),
             ),
         )
-        .parse_next(input)?;
+        .parse_next(input)
+    }
 
-        let mut decoded = content.to_vec();
+    /// Run the filters over `content` in order.
+    ///
+    /// Without filters, `content` is copied once; otherwise the first filter reads it in place.
+    /// A filter that fails is an [`ErrMode::Cut`].
+    fn decode(&self, content: Cow<'_, [u8]>) -> ModalResult<Vec<u8>> {
+        let mut decoded = content;
         for filter in &self.filters {
             decoded = filter
                 .decode(&decoded)
+                .map(Cow::Owned)
                 .map_err(|_| ErrMode::Cut(ContextError::new()))?;
         }
-        Ok(decoded)
+        Ok(decoded.into_owned())
     }
 }
 
@@ -171,21 +179,40 @@ where
 impl<T> Stream<T> {
     /// Parses a stream, turning its raw dictionary into a [`StreamDict`] with `read_dict`.
     ///
-    /// `Extract` and `Build` differ only in that step; the `livre-stream` trace and the content
-    /// extraction are shared here.
-    fn parse_with<'de>(
+    /// `Extract` and `Build` differ in that step, and in `decrypter`: the builder whose
+    /// [`decrypt_stream`](Builder::decrypt_stream) runs on the raw content before the filters,
+    /// `None` on the `Extract` path. The `livre-stream` trace and the content extraction are
+    /// shared here.
+    fn parse_with<'de, B>(
         input: &mut &'de BStr,
         // `FnMut`, not `FnOnce`: `trace` needs a parser it can call repeatedly.
         mut read_dict: impl FnMut(&mut RawDict<'de>) -> ModalResult<StreamDict<T>>,
-    ) -> ModalResult<Self> {
+        decrypter: Option<&B>,
+    ) -> ModalResult<Self>
+    where
+        B: Builder,
+    {
         trace("livre-stream", move |i: &mut &'de BStr| {
             let mut dict: RawDict = extract(i)?;
-            let StreamDict {
-                mut config,
-                structured,
-            } = read_dict(&mut dict)?;
+            // Read before `read_dict`, which may pop `/Type` for `T`.
+            let is_type = |name: &[u8]| {
+                dict.get(b"Type".as_slice())
+                    .is_some_and(|kind| kind.is_name(name))
+            };
+            // ISO 32000-2, 7.5.8.2: a cross-reference stream is never encrypted.
+            let decrypter = decrypter.filter(|_| !is_type(b"XRef"));
+            let crypt = StreamCrypt {
+                metadata: decrypter.is_some() && is_type(b"Metadata"),
+                ..StreamCrypt::default()
+            };
+            let StreamDict { config, structured } = read_dict(&mut dict)?;
 
-            let content = config.parse_next(i)?;
+            let raw = config.take_content(i)?;
+            let content = match decrypter {
+                Some(builder) => builder.decrypt_stream(raw, crypt)?,
+                None => Cow::Borrowed(raw),
+            };
+            let content = config.decode(content)?;
 
             Ok(Self {
                 structured,
@@ -201,7 +228,7 @@ where
     T: FromRawDict<'de>,
 {
     fn extract(input: &mut &'de BStr) -> ModalResult<Self> {
-        Self::parse_with(input, StreamDict::from_raw_dict)
+        Self::parse_with(input, StreamDict::from_raw_dict, None::<&()>)
     }
 }
 
@@ -213,7 +240,11 @@ where
     where
         B: Builder,
     {
-        Self::parse_with(input, |dict| StreamDict::build_from_raw_dict(dict, builder))
+        Self::parse_with(
+            input,
+            |dict| StreamDict::build_from_raw_dict(dict, builder),
+            Some(builder),
+        )
     }
 }
 
@@ -258,8 +289,9 @@ mod tests {
     use rstest::rstest;
 
     use crate::{
-        extraction::{extract, ReferenceId},
+        extraction::{extract, Name, ReferenceId},
         filtering::FlateDecode,
+        follow_refs::testing::XorBuilder,
     };
 
     use super::*;
@@ -429,6 +461,92 @@ mod tests {
         let result: ModalResult<Stream<()>> = extract(&mut input.as_slice().as_ref());
 
         assert!(result.is_err(), "{result:?}");
+    }
+
+    /// A stream whose dictionary is `<<{entries}/Length …>>` and whose content is `content`.
+    fn raw_stream(entries: &str, content: &[u8]) -> Vec<u8> {
+        let mut input = format!("<<{entries}/Length {}>>stream\n", content.len()).into_bytes();
+        input.extend_from_slice(content);
+        input.extend_from_slice(b"\nendstream\n");
+        input
+    }
+
+    #[test]
+    fn build_decrypts_an_unfiltered_stream() {
+        let input = raw_stream("", b"0123456789");
+        let builder = XorBuilder::default();
+
+        let built: Stream<()> = Stream::build(&mut input.as_slice().as_ref(), &builder).unwrap();
+        let extracted: Stream<()> = extract(&mut input.as_slice().as_ref()).unwrap();
+
+        assert_eq!(built.content, XorBuilder::xor(b"0123456789"));
+        assert_eq!(extracted.content, b"0123456789");
+    }
+
+    #[test]
+    fn build_decrypts_before_the_filters() {
+        let (compressed, raw) = png_up_rows();
+        let input = raw_stream(
+            "/Filter/FlateDecode/DecodeParms<</Predictor 12/Columns 4>>",
+            &XorBuilder::xor(&compressed),
+        );
+        let builder = XorBuilder::default();
+
+        let Stream { content, .. }: Stream<()> =
+            Stream::build(&mut input.as_slice().as_ref(), &builder).unwrap();
+
+        assert_eq!(content, raw);
+        assert_eq!(
+            builder.streams.borrow()[0].bytes,
+            XorBuilder::xor(&compressed)
+        );
+    }
+
+    #[test]
+    fn build_does_not_decrypt_a_cross_reference_stream() {
+        let input = raw_stream("/Type/XRef", b"0123456789");
+        let builder = XorBuilder::default();
+
+        let Stream { content, .. }: Stream<()> =
+            Stream::build(&mut input.as_slice().as_ref(), &builder).unwrap();
+
+        assert_eq!(content, b"0123456789");
+        assert!(builder.streams.borrow().is_empty());
+    }
+
+    #[rstest]
+    #[case::metadata("/Type/Metadata", true)]
+    #[case::untyped("", false)]
+    #[case::other_type("/Type/XObject", false)]
+    #[case::metadata_subtype("/Subtype/Metadata", false)]
+    fn build_tells_the_hook_about_metadata(#[case] entries: &str, #[case] metadata: bool) {
+        let input = raw_stream(entries, b"0");
+        let builder = XorBuilder::default();
+
+        let _: Stream<()> = Stream::build(&mut input.as_slice().as_ref(), &builder).unwrap();
+
+        let streams = builder.streams.borrow();
+        assert_eq!(streams.len(), 1);
+        assert_eq!(streams[0].metadata, metadata);
+        assert_eq!(streams[0].filter, None);
+    }
+
+    /// `/Type` is read without being taken: the structured part still sees it.
+    #[derive(Debug, PartialEq, BuildFromRawDict)]
+    struct Typed {
+        r#type: Name,
+    }
+
+    #[test]
+    fn build_leaves_type_to_the_structured_part() {
+        let input = raw_stream("/Type/Metadata", b"0");
+        let builder = XorBuilder::default();
+
+        let Stream { structured, .. }: Stream<Typed> =
+            Stream::build(&mut input.as_slice().as_ref(), &builder).unwrap();
+
+        assert_eq!(structured.r#type, b"Metadata".into());
+        assert!(builder.streams.borrow()[0].metadata);
     }
 
     #[derive(Debug, PartialEq, FromRawDict)]
