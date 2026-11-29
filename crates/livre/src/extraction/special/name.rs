@@ -94,6 +94,11 @@ impl<'de> Extract<'de> for Name {
 
 impl Name {
     /// Extract a name's decoded bytes, borrowed from the input unless it holds `#` escapes.
+    ///
+    /// # Errors
+    ///
+    /// Every failure backtracks, with the `name` label: input that is not a name, and a `#`
+    /// not followed by two hexadecimal digits alike.
     pub(crate) fn extract_borrowed<'de>(input: &mut &'de BStr) -> ModalResult<Cow<'de, [u8]>> {
         trace("livre-name", move |i: &mut &'de BStr| {
             let content = preceded(b'/', take_till(1.., b"\r\n \t/<>[](%")).parse_next(i)?;
@@ -107,8 +112,8 @@ impl Name {
     }
 }
 
-// Sound because `Vec<u8>` and `[u8]` hash and compare alike. Lets a map keyed by `Name` be
-// queried with a byte slice, without allocating a key.
+/// Sound because `Vec<u8>` and `[u8]` hash and compare alike. Lets a map keyed by `Name` be
+/// queried with a byte slice, without allocating a key.
 impl Borrow<[u8]> for Name {
     fn borrow(&self) -> &[u8] {
         &self.0

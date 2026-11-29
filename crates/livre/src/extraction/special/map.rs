@@ -212,7 +212,10 @@ impl<'de> RawDict<'de> {
         self.pop(key).map(|value| value.build(builder)).transpose()
     }
 
-    /// Removes every entry, in no particular order.
+    /// Removes every entry and yields it, in no particular order.
+    ///
+    /// The dictionary is empty afterwards, even if the iterator is dropped before it is
+    /// exhausted: the entries it has not yielded are dropped with it.
     pub fn drain(&mut self) -> impl Iterator<Item = (Name, RawValue<'de>)> + '_ {
         self.0.drain()
     }

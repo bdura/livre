@@ -166,8 +166,8 @@ impl From<Reference<Object>> for Object {
 }
 
 impl Extract<'_> for Object {
-    /// [`Object::parse`] with the unit builder `()`, which decrypts nothing and follows no
-    /// reference.
+    /// Parse any object as [`Build`](crate::follow_refs::Build) does, with the unit builder
+    /// `()`, which decrypts nothing and follows no reference.
     fn extract(input: &mut &BStr) -> ModalResult<Self> {
         Self::parse(input, &())
     }
@@ -180,6 +180,11 @@ impl Object {
     /// Strings pass through [`Builder::decrypt_string`] and streams through
     /// [`Builder::decrypt_stream`]; `builder` follows a stream's `/Length` written as a
     /// reference. Every other reference is kept as [`Object::Indirect`].
+    ///
+    /// # Errors
+    ///
+    /// Input that is not an object backtracks. Errors from `builder`'s decryption hooks, and
+    /// from following a stream's `/Length`, propagate.
     pub(crate) fn parse<B>(input: &mut &BStr, builder: &B) -> ModalResult<Self>
     where
         B: Builder,

@@ -7,6 +7,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- open documents encrypted by the Standard security handler, versions 1, 2 and 4
+  with RC4 and AES-128, when the user password is empty
+- `Error::Encrypted(EncryptionError)` for a document livre cannot decrypt, whose
+  variant says why: an unsupported security handler, version and revision, or crypt
+  filter method, or a password required
+- `InMemoryDocument::permissions()`, which reports `/P` as `Permissions`, not enforced
+- `structure::EncryptionDictionary` and `structure::CryptFilterDictionary`, read
+  through `Trailer::encrypt`, an `Option<OptRef<EncryptionDictionary>>`
+- `Object` builds through the builder, so the strings and streams it holds are
+  decrypted
+
 ### Changed
 
 - the minimum supported Rust version is 1.89

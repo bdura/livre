@@ -137,7 +137,7 @@ impl fmt::Debug for ObjectStreamCache {
 /// kept for the builder's lifetime; a stream that fails to decode is not kept. The cache
 /// is shared across threads, so the builder stays `Send` and `Sync`. It is not part of the
 /// builder's value: a clone starts with an empty cache, and equality compares the input,
-/// the cross-reference table and the decryption state only.
+/// the cross-reference table, the decryption state and the encryption dictionary's id only.
 ///
 /// The builder of an encrypted document decrypts each object it reads from the file, keyed
 /// on that object's id. Its own [`Builder::decrypt_stream`] and [`Builder::decrypt_string`]
@@ -920,7 +920,6 @@ mod tests {
         let encryption = open_v4(entries, AES_U).unwrap();
         assert_eq!(encryption.methods(), expected);
         assert_eq!(encryption.key_length(), 16);
-        // The whole document opens too.
         assert!(
             InMemoryDocument::from_bytes(document_with_encrypt(&v4(entries)).as_bytes()).is_ok()
         );
@@ -1008,7 +1007,8 @@ mod tests {
         assert_eq!(build_stream(&builder), PLAINTEXT);
     }
 
-    /// A stream's own crypt filter overrides `/StmF`, with the object key (`design.md` §8.3).
+    /// A stream's own crypt filter overrides `/StmF`, still with the object key: pdf.js does the
+    /// same, though ISO 32000-2, 7.4.10, says the key is used as is.
     #[test]
     fn named_crypt_filter_overrides_the_stream_filter() {
         let encryption = open_v4(AES_FILTERS, AES_U).unwrap();

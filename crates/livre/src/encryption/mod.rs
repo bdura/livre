@@ -7,8 +7,9 @@
 //!
 //! Below them, `key` and `decrypt` are pure functions over byte slices: the
 //! file key, the user password check, the per-object key, and RC4 and
-//! AES-128-CBC decryption. They know nothing of documents or builders, and
-//! are the only place that touches the `md-5`, `rc4`, `aes` and `cbc` crates.
+//! AES-128-CBC decryption. They know nothing of documents or builders, and,
+//! outside tests, are the only place that touches the `md-5`, `rc4`, `aes`
+//! and `cbc` crates.
 
 use winnow::error::{ContextError, ErrMode, StrContext};
 

@@ -158,15 +158,15 @@ and the root manifest only lists the members and their shared package metadata.
 
 ```text
 ├── src/
-│   ├── lib.rs                 # Main exports: InMemoryDocument, Error, module re-exports
+│   ├── lib.rs                 # Main exports: InMemoryDocument, Error, EncryptionError, Permissions, module re-exports
 │   ├── document.rs            # InMemoryDocument, InMemoryBuilder and its per-object scope - the main document types
 │   ├── error.rs               # Error: winnow's parsing error, ContentError, an unparsable operator and EncryptionError in one type
 │   ├── encryption/            # The Standard security handler, revisions 2 to 4
-│   │   ├── mod.rs             # Module docs and exports; the only user of md-5, rc4, aes and cbc
-│   │   ├── dictionary.rs      # EncryptionDictionary (/Encrypt as written), CryptFilterDictionary (/CF entries)
-│   │   ├── state.rs           # Encryption: the open checks, file key, per-stream and per-string Method
-│   │   ├── key.rs             # File key (Algorithm 2), /U check (4 and 5), object key (Algorithm 1)
-│   │   ├── decrypt.rs         # RC4 and AES-128-CBC decryption, lenient on padding
+│   │   ├── mod.rs             # Module docs and exports
+│   │   ├── dictionary.rs      # EncryptionDictionary (/Encrypt as written), CryptFilterDictionary (/CF entries); public as livre::structure::*
+│   │   ├── state.rs           # Encryption: the open checks, file key, per-stream and per-string Method; a test-only AES encryptor
+│   │   ├── key.rs             # File key (Algorithm 2), /U check (4 and 5), object key (Algorithm 1); uses md-5
+│   │   ├── decrypt.rs         # RC4 and AES-128-CBC decryption, lenient on padding; uses rc4, aes and cbc
 │   │   └── permissions.rs     # Permissions: the /P flags, exposed and not enforced
 │   ├── filtering.rs           # Stream filters (FlateDecode, Crypt), each carrying its /DecodeParms
 │   ├── filtering/
@@ -184,8 +184,9 @@ and the root manifest only lists the members and their shared package metadata.
 │   ├── follow_refs/           # Reference resolution and object building
 │   │   ├── mod.rs             # Build trait, Builder trait, LivreBuilder
 │   │   ├── build.rs           # Build trait for resolving references
-│   │   ├── builder.rs         # Builder trait and implementations
-│   │   └── from_raw_dict.rs   # BuildFromRawDict for building from dictionaries
+│   │   ├── builder.rs         # Builder trait and implementations, StreamCrypt for the decrypt_stream hook
+│   │   ├── from_raw_dict.rs   # BuildFromRawDict for building from dictionaries
+│   │   └── testing.rs         # Test-only XorBuilder: XORs strings and streams, recording each stream it sees
 │   │
 │   ├── structure/             # PDF document structure parsing
 │   │   ├── mod.rs             # Module exports and documentation
@@ -417,8 +418,10 @@ causes.
 - **Add support for a new PDF structure type**: Define a struct and implement
   `Extract` and `Build` as needed, typically in the `structure/` module.
   Two crate-private macros, invoked beside the type, cover the trivial cases:
-  `build_via_extract!` gives `Build` to a type holding no reference, and
-  `name_enum!` gives `Extract` to a fieldless enum written as a PDF name.
+  `build_via_extract!` gives `Build` to a type holding no reference, string or
+  stream (a string or stream inside it would be extracted, skipping the builder's
+  decryption hooks), and `name_enum!` gives `Extract` to a fieldless enum written
+  as a PDF name.
 - **Add a new content operator**: Add a variant to `content::operators::Operator`
   and implement its parsing in the appropriate text or graphics submodule.
   Until then, the operator parses as `Operator::NotImplemented`, which holds its
@@ -516,6 +519,9 @@ followed. A type that holds a reference itself sets `Build::FOLLOW` to `false` a
 never followed: `Reference<T>`, `OptRef<T>` and `Object`. `Option<T>` sets it too,
 leaving the reference to its item. A field keeps a reference unresolved by being
 typed as one, as `FontDescriptor::font_file` and `ObjectStreamDict::extends` are.
+The generic `BuildFromRawDict for Map<T>` (extraction/special/map.rs) is the
+exception: each value builds as `T`, not through `Built<T>`, so a value written
+as a reference is not followed, and an entry that fails to build is left out.
 A dictionary value must be read whole (`RawValue::extract` and `RawValue::build`),
 so `10 0 R` is never taken for the integer `10`.
 

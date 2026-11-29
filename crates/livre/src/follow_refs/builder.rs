@@ -38,11 +38,19 @@ pub trait Builder: Sized {
     /// Decrypt the raw content of a stream, before its filters run.
     ///
     /// `bytes` are exactly the stream's `/Length` bytes, as written in the file. The stream
-    /// parser does not call this hook for a cross-reference stream (ISO 32000-2, 7.5.8.2), nor
-    /// on the [`Extract`](crate::extraction::Extract) path, which has no builder.
+    /// parser does not call this hook:
+    ///
+    /// - for a cross-reference stream (ISO 32000-2, 7.5.8.2);
+    /// - for a stream whose `/Crypt` filter has no `/Name`, or names `/Identity` (7.4.10),
+    ///   which leaves it as written;
+    /// - on the [`Extract`](crate::extraction::Extract) path, which has no builder.
     ///
     /// The default returns `bytes` unchanged and borrowed, which is right for an unencrypted
     /// document.
+    ///
+    /// # Errors
+    ///
+    /// An `Err` fails the whole stream.
     fn decrypt_stream<'a>(
         &self,
         bytes: &'a [u8],
@@ -61,6 +69,10 @@ pub trait Builder: Sized {
     /// it.
     ///
     /// The default returns `bytes` unchanged, which is right for an unencrypted document.
+    ///
+    /// # Errors
+    ///
+    /// An `Err` fails the string, and with it the object holding it.
     fn decrypt_string(&self, bytes: Vec<u8>) -> ModalResult<Vec<u8>> {
         Ok(bytes)
     }

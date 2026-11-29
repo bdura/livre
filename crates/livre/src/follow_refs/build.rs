@@ -52,7 +52,9 @@ pub trait Build: Sized {
 }
 
 /// Implements [`Build`] by delegating to [`Extract`](crate::extraction::Extract), for types
-/// that hold no reference; see [`Build`] for why this is not a blanket impl.
+/// that hold no reference, string or stream; see [`Build`] for why this is not a blanket impl.
+/// A string or stream inside such a type is extracted, so it skips the builder's decryption
+/// hooks.
 macro_rules! build_via_extract {
     ($($t:ty)+) => {
         $(

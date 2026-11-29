@@ -183,6 +183,10 @@ impl Encryption {
     /// The stream's own crypt filter, if it names one, overrides `/StmF`, still with the object
     /// key (pdf.js does the same, though 7.4.10 says the key is used as is). A metadata stream
     /// of a document whose `/EncryptMetadata` is false is left as is.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a cut error if the cipher refuses the object key.
     pub(crate) fn decrypt_stream<'a>(
         &self,
         id: ReferenceId,
@@ -205,6 +209,10 @@ impl Encryption {
     }
 
     /// Decrypt a string held by the indirect object `id`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with a cut error if the cipher refuses the object key.
     pub(crate) fn decrypt_string(
         &self,
         id: ReferenceId,

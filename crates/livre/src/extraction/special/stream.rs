@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(streams[0].filter, None);
     }
 
-    /// It failed as an unsupported filter before `/Crypt` was known.
+    /// `/Crypt` passes bytes through on the `Extract` path, which has no decryption.
     #[test]
     fn crypt_stream_extracts_unchanged() {
         let input = raw_stream("/Filter/Crypt", b"0123456789");

@@ -51,7 +51,8 @@ pub(crate) fn file_key(
         return Ok(key.to_vec());
     }
 
-    // Revision 3 and above re-hash 50 times, over the first `length` bytes only.
+    // ISO 32000-2, Algorithm 2, step h: revision 3 and above re-hash 50 times, over the
+    // first `length` bytes only.
     for _ in 0..50 {
         digest = Md5::digest(&digest[..length]);
     }
