@@ -5,3 +5,17 @@ release = false
 # Said twice with the manifest's `publish = false`: release-plz before 0.4.2
 # refuses to run when its own setting is left to default to true.
 publish = false
+
+# The changelogs are written from the squashed commits' subjects. Migration
+# notes for breaking changes are added by hand under `[Unreleased]`, as
+# `### Changed` and `### Removed`: the next version's heading lands above them.
+[changelog]
+# A breaking commit is listed whatever its type.
+protect_breaking_commits = true
+commit_parsers = [
+  { message = "^feat", group = "added" },
+  { message = "^fix", group = "fixed" },
+  { message = "^perf", group = "performance" },
+  # Documentation, refactors, tests, builds and chores are not release notes.
+  { message = "^.*", skip = true },
+]
