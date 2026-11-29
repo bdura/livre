@@ -75,7 +75,7 @@ in
     cp $versionJsonPath $out/version.json
     # The banner follows the colour scheme, as the page does.
     cp ${root + "/assets/banner.svg"} $out/banner.svg
-    cp ${root + "/assets/badge.svg"} $out/favicon.svg
+    cp ${root + "/assets/favicon.svg"} $out/favicon.svg
 
     # Smoke check: a broken site fails the build, and so `nix flake check`.
     test -s $out/pkg/livre_wasm_bg.wasm
