@@ -259,8 +259,8 @@ fn fold<T: Copy, const ARITY: usize>(
                     tracing::warn!("`/{key}` CID {first} is not a CID: rest of the array ignored");
                     break;
                 };
-                let chunks = values.chunks_exact(ARITY);
-                if !chunks.remainder().is_empty() {
+                let (chunks, remainder) = values.as_chunks::<ARITY>();
+                if !remainder.is_empty() {
                     tracing::warn!(
                         "`/{key}` array from CID {} has {} numbers, not a multiple of {ARITY}: \
                          remainder dropped",
@@ -268,9 +268,7 @@ fn fold<T: Copy, const ARITY: usize>(
                         values.len()
                     );
                 }
-                let mut values: Vec<T> = chunks
-                    .map(|chunk| metric(chunk.try_into().expect("chunk of ARITY numbers")))
-                    .collect();
+                let mut values: Vec<T> = chunks.iter().map(|&chunk| metric(chunk)).collect();
                 let room = usize::from(u16::MAX - first.0) + 1;
                 if values.len() > room {
                     tracing::warn!(

@@ -10,6 +10,9 @@ pub mod follow_refs;
 pub mod structure;
 
 mod document;
+// Nothing decrypts documents yet.
+#[allow(dead_code, unused_imports)]
+mod encryption;
 mod error;
 mod filtering;
 

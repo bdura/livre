@@ -80,7 +80,7 @@ fn component_text(component: &str) -> Option<Cow<'static, str>> {
 /// The text of the digits after `uni`: groups of four uppercase hex digits, each a UTF-16
 /// code unit. Unpaired surrogates are refused.
 fn uni(digits: &str) -> Option<String> {
-    if digits.is_empty() || digits.len() % 4 != 0 || !is_upper_hex(digits) {
+    if digits.is_empty() || !digits.len().is_multiple_of(4) || !is_upper_hex(digits) {
         return None;
     }
     let units = digits
