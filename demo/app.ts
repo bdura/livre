@@ -1,7 +1,13 @@
 // livre's demo page: livre (as wasm) analyses the whole document once, pdf.js renders
 // the current page underneath, and the overlay <svg> sits on top of the canvas.
 
-import init, { analyze_pdf, type Analysis, type Page, type StageError } from "./pkg/livre_wasm.js";
+import init, {
+  analyze_pdf,
+  type Analysis,
+  type Page,
+  type Run,
+  type StageError,
+} from "./pkg/livre_wasm.js";
 import type {
   PageViewport,
   PDFDocumentLoadingTask,
@@ -11,6 +17,7 @@ import type {
 } from "./pdfjs.js";
 import { drawLivreLayer } from "./overlay-livre.js";
 import { drawGroundTruthLayer } from "./overlay-pdfjs.js";
+import { drawnSize } from "./run-geometry.js";
 
 // Pinned: pdf.js changes its API across majors. The worker must be the same version, and
 // `pdfjs.d.ts` describes this one.
@@ -726,7 +733,7 @@ function showInspector(): void {
           button.dataset.object = String(index);
           button.dataset.run = String(runIndex);
           button.append(
-            listRow(String(runIndex + 1), JSON.stringify(run.text), String(round(run.size))),
+            listRow(String(runIndex + 1), JSON.stringify(run.text), String(round(drawnSize(run)))),
           );
           line.append(button);
           return line;
@@ -777,7 +784,7 @@ function showRun(indices: RunIndices | null): void {
   ui.runText.textContent = JSON.stringify(run.text);
   ui.runPinned.hidden = !samePlace(indices, state.pinned);
   ui.runFont.textContent = run.font_kind
-    ? `${run.font} · ${run.base_font ?? "(no /BaseFont)"} (${run.font_kind}) · ${round(run.size)}`
+    ? `${run.font} · ${run.base_font ?? "(no /BaseFont)"} (${run.font_kind}) · ${sizeLabel(run)}`
     : "(none)";
   ui.runOrigin.textContent = `(${round(run.start.x)}, ${round(run.start.y)})`;
   ui.runEnd.textContent = `(${round(run.end.x)}, ${round(run.end.y)})`;
@@ -854,6 +861,13 @@ function samePlace(a: RunIndices | null, b: RunIndices | null): boolean {
 
 function round(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/** The font size as drawn, then the `Tf` operand when the text matrix or the CTM scale it. */
+function sizeLabel(run: Run): string {
+  const drawn = round(drawnSize(run));
+  const operand = round(run.size);
+  return drawn === operand ? `${drawn}` : `${drawn} (Tf ${operand})`;
 }
 
 function message(error: unknown): string {

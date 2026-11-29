@@ -57,9 +57,11 @@ The system is designed as a layered architecture:
    by `Page::fonts`, and owns its graphics state: the CTM and the text state
    parameters (font, spacing, leading...), saved and restored together by `q`/`Q`,
    so a `Tf` outside `BT` or in an earlier text object still applies. Each text
-   object it hands out yields `Run { start, end, characters, text }`, where
-   `end` is `start` advanced past the shown glyphs, both in default user space,
-   and each `Character` is one code with its own start, end and decoded text.
+   object it hands out yields `Run { start, end, up, across, characters, text }`,
+   where `end` is `start` advanced past the shown glyphs, both in default user space;
+   `up` and `across` are the font size as drawn, `(0, Tfs)` and `(Tfs × Th, 0)`
+   through Tm × CTM, since producers often write `1 Tf` and put the real size in
+   `Tm`; and each `Character` is one code with its own start, end and decoded text.
    Simple and `Type3` fonts decode codes through `/ToUnicode`, then their encoding
    and the Adobe Glyph List; a symbolic simple font without a predefined encoding
    starts from the built-in encoding of its embedded Type 1 program (`/FontFile`).
@@ -135,7 +137,7 @@ and the root manifest only lists the members and their shared package metadata.
     ├── corpus.toml            # The benchmark's real-world PDFs: URL and hash of each
     ├── corpus.nix             # `packages.bench-corpus`: fetches them, adds a qpdf object-stream rewrite
     ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures, banner and favicon
-    ├── demo-test.nix          # Runs the built site's wasm bindings under Node
+    ├── demo-test.nix          # Runs the built site's wasm bindings and run geometry under Node
     ├── fixtures.nix           # Generated test fixtures, written by the app and compared by a check
     ├── toolchain.nix          # rust-overlay toolchains, with the wasm32 target
     └── tools/
@@ -300,7 +302,8 @@ The tests fail when a committed blob no longer matches its source.
 ```text
 ├── index.html            # The page: header controls, error strips, canvas and overlay svg, inspector
 ├── app.ts                # Loads the wasm and pdf.js, opens samples, files and links, renders, navigates, reports errors, drives the inspector
-├── overlay-livre.ts      # livre's layer: run boxes from start to end, a tick at each character's start, text object hulls on highlight
+├── overlay-livre.ts      # livre's layer: run boxes and ticks drawn through the SVG helper, text object hulls on highlight
+├── run-geometry.ts       # DOM-free run box and tick shapes from `up`/`across`, tested under Node
 ├── overlay-pdfjs.ts      # Ground truth: pdf.js text items as boxes
 ├── svg.ts                # The overlays' SVG element helper
 ├── pdfjs.d.ts            # Hand-written types for the slice of pdf.js the page uses

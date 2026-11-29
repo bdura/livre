@@ -1,5 +1,5 @@
 use livre::{
-    content::{Code, DefaultUser, Font, PageText},
+    content::{Code, DefaultUser, Displacement, Font, PageText},
     structure::Page as LivrePage,
     Error, InMemoryDocument,
 };
@@ -148,6 +148,8 @@ fn extract_text_objects(text: &PageText, text_objects: &mut Vec<TextObject>) -> 
                 font_kind,
                 base_font,
                 size,
+                up: vector(run.up),
+                across: vector(run.across),
                 bytes: run.characters.iter().map(|c| hex(c.code)).collect(),
                 characters: run
                     .characters
@@ -170,6 +172,13 @@ fn point(point: livre::content::Point<DefaultUser>) -> Point {
     Point {
         x: point.x,
         y: point.y,
+    }
+}
+
+fn vector(displacement: Displacement<DefaultUser>) -> Point {
+    Point {
+        x: displacement.dx,
+        y: displacement.dy,
     }
 }
 

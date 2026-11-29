@@ -238,6 +238,21 @@ pub struct Run {
     /// The end of the shown string in default user space: the same point as
     /// [`start`](Self::start), after the text matrix has advanced past every glyph.
     pub end: Point<DefaultUser>,
+    /// The font size as drawn on the page, along the glyphs' vertical axis: the text space
+    /// vector `(0, Tfs)` through the text matrix and the CTM, in default user space. Its
+    /// length is the effective font size; its direction follows rotated and skewed text.
+    ///
+    /// Showing a string only translates the text matrix, so the vector holds for every
+    /// glyph of the run. Neither the rise nor the horizontal scaling changes it.
+    pub up: Displacement<DefaultUser>,
+    /// The font size as drawn on the page, along the glyphs' horizontal axis: the text space
+    /// vector `(Tfs × Th, 0)` through the text matrix and the CTM, in default user space,
+    /// `Th` being the horizontal scaling as a fraction. The text rendering matrix scales
+    /// glyphs by `Tfs × Th` across and `Tfs` up (ISO 32000-2, 9.4.4).
+    ///
+    /// Not square with [`up`](Self::up) under a skewed matrix. It sizes a vertical run's
+    /// box across its line, as `up` sizes a horizontal run's.
+    pub across: Displacement<DefaultUser>,
     /// One per character code, in string order.
     pub characters: Vec<Character>,
     /// The characters' texts concatenated, U+FFFD in place of each code with no text.
@@ -397,9 +412,22 @@ impl<'a, 'f> TextObject<'a, 'f> {
             }
         }
 
+        let size = match &self.parameters.font {
+            Some(SelectedFont { size, .. }) => size.0,
+            None => 0.0,
+        };
+        let transformation = self.transformation();
+        let up = transformation.apply_displacement(Displacement::new(0.0, size));
+        let across = transformation.apply_displacement(Displacement::new(
+            size * self.parameters.horizontal_scaling / 100.0,
+            0.0,
+        ));
+
         Run {
             start,
             end: position,
+            up,
+            across,
             characters,
             text,
         }
@@ -1353,6 +1381,69 @@ mod advance_tests {
         let zero = Displacement::new(0.0, 0.0);
         assert_eq!(parameters.advance(Code::new(65, 1)), zero);
         assert_eq!(parameters.adjustment(-500.0), zero);
+    }
+
+    fn assert_displacement_close(
+        Displacement { dx, dy, .. }: Displacement<DefaultUser>,
+        (ex, ey): (f32, f32),
+    ) {
+        assert!(
+            (dx - ex).abs() < 1e-4 && (dy - ey).abs() < 1e-4,
+            "expected ({ex}, {ey}), got ({dx}, {dy})"
+        );
+    }
+
+    #[test]
+    fn up_is_the_font_size_scaled_by_the_text_matrix() {
+        // `1 Tf` scaled by `Tm`: the glyphs are 26 tall on the page.
+        let run = run(b"BT /F1 1 Tf 26 0 0 26 100 700 Tm (A) Tj ET");
+        assert_displacement_close(run.up, (0.0, 26.0));
+    }
+
+    #[test]
+    fn up_is_scaled_by_the_ctm() {
+        let run = run(b"2 0 0 2 0 0 cm BT /F1 1 Tf 26 0 0 26 100 700 Tm (A) Tj ET");
+        assert_displacement_close(run.up, (0.0, 52.0));
+    }
+
+    #[test]
+    fn up_turns_with_the_text_matrix() {
+        // A quarter turn anticlockwise: text space "up" points to the page's left.
+        let run = run(b"BT /F1 1 Tf 0 26 -26 0 100 700 Tm (A) Tj ET");
+        assert_displacement_close(run.up, (-26.0, 0.0));
+    }
+
+    #[test]
+    fn up_ignores_the_rise_and_the_horizontal_scaling() {
+        let run = run(b"BT /F1 10 Tf 3 Ts 50 Tz (A) Tj ET");
+        assert_displacement_close(run.up, (0.0, 10.0));
+    }
+
+    #[test]
+    fn across_is_the_font_size_scaled_by_the_text_matrix() {
+        let run = run(b"BT /F1 1 Tf 26 0 0 26 100 700 Tm (A) Tj ET");
+        assert_displacement_close(run.across, (26.0, 0.0));
+    }
+
+    #[test]
+    fn across_turns_with_the_text_matrix() {
+        let run = run(b"2 0 0 2 0 0 cm BT /F1 1 Tf 0 26 -26 0 100 700 Tm (A) Tj ET");
+        assert_displacement_close(run.across, (0.0, 52.0));
+    }
+
+    #[test]
+    fn across_is_scaled_by_the_horizontal_scaling() {
+        // The text rendering matrix scales glyphs by `Tfs × Th` across (ISO 32000-2, 9.4.4).
+        let run = run(b"BT /F1 10 Tf 50 Tz 3 Ts (A) Tj ET");
+        assert_displacement_close(run.across, (5.0, 0.0));
+    }
+
+    #[test]
+    fn skewed_text_has_up_and_across_out_of_square() {
+        // An italic-like skew: up leans right, across stays on the baseline.
+        let run = run(b"BT /F1 1 Tf 26 0 13 26 100 700 Tm (A) Tj ET");
+        assert_displacement_close(run.up, (13.0, 26.0));
+        assert_displacement_close(run.across, (26.0, 0.0));
     }
 }
 
