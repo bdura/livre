@@ -40,8 +40,12 @@ pub fn analyze(bytes: &[u8]) -> Analysis {
 
     let doc = match InMemoryDocument::from_bytes(bytes) {
         Ok(doc) => doc,
+        // livre's `Error` displays its own message, and winnow's `Debug` within it.
         Err(e) => {
-            analysis.document = Some(stage_error(Stage::Document, e));
+            analysis.document = Some(StageError {
+                stage: Stage::Document,
+                message: e.to_string(),
+            });
             return analysis;
         }
     };

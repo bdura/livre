@@ -312,3 +312,27 @@ fn run_fields_round_trip_through_json() {
         assert!(json.contains(&format!("\"{field}\":")), "{field} in {json}");
     }
 }
+
+#[test]
+fn encrypted_document_is_a_document_error_that_says_so() {
+    let mut pdf = String::from("%PDF-1.7\n");
+    let catalog = pdf.len();
+    pdf += "1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n";
+    let pages = pdf.len();
+    pdf += "2 0 obj\n<</Type/Pages/Kids[]/Count 0>>\nendobj\n";
+    let xref = pdf.len();
+    pdf += &format!(
+        "xref\n0 3\n0000000000 65535 f \n{catalog:010} 00000 n \n{pages:010} 00000 n \n\
+         trailer\n<</Size 3/Root 1 0 R/Encrypt 9 0 R>>\nstartxref\n{xref}\n%%EOF\n"
+    );
+
+    let analysis = analyze(pdf.as_bytes());
+    let Some(StageError {
+        stage: Stage::Document,
+        message,
+    }) = analysis.document
+    else {
+        panic!("an encrypted document is a document error");
+    };
+    assert!(message.contains("encrypted"), "{message}");
+}
