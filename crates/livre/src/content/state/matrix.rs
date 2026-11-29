@@ -127,6 +127,13 @@ impl<From, To> Matrix<From, To> {
         )
     }
 
+    /// Map a displacement of `From` to the corresponding displacement of `To`: the linear
+    /// part of the matrix, without its translation.
+    pub fn apply_displacement(&self, displacement: Displacement<From>) -> Displacement<To> {
+        let Displacement { dx, dy, .. } = displacement;
+        Displacement::new(self.a * dx + self.c * dy, self.b * dx + self.d * dy)
+    }
+
     /// The translation components `(e, f)`: where the origin of `From` lands.
     pub fn translation(&self) -> Point<To> {
         Point::new(self.e, self.f)
@@ -241,5 +248,16 @@ mod tests {
 
         assert_eq!(m.translation(), Point::new(10.0, 14.0));
         assert_eq!(m, translation(5.0, 7.0).then(scale(2.0, 2.0)));
+    }
+
+    #[test]
+    fn a_displacement_ignores_the_translation() {
+        // A quarter turn scaled by 2, moved far away: (3, 1) turns to (-2, 6).
+        let m: UserMatrix = Matrix::new(0.0, 2.0, -2.0, 0.0, 100.0, 200.0);
+
+        assert_eq!(
+            m.apply_displacement(Displacement::new(3.0, 1.0)),
+            Displacement::new(-2.0, 6.0)
+        );
     }
 }

@@ -70,3 +70,92 @@ test("the version file names the crate version", () => {
   const { version } = JSON.parse(readFileSync(join(site, "version.json"), "utf8"));
   assert.equal(version, analyze("text.pdf").version);
 });
+
+const { drawnSize, runCorners, runTicks } = await import(join(site, "run-geometry.js"));
+
+/** A run's geometry: its baseline from `start` to `end`, and its size vectors. */
+const geometry = (start, end, up, across, characters = []) => ({
+  start: { x: start[0], y: start[1] },
+  end: { x: end[0], y: end[1] },
+  up: { x: up[0], y: up[1] },
+  across: { x: across[0], y: across[1] },
+  characters: characters.map(([x, y]) => ({ start: { x, y } })),
+});
+
+test("a horizontal run's box is as tall as the font size drawn, not the Tf operand", () => {
+  // `1 Tf` scaled to 26 by `Tm`: the box rises 26 from its baseline.
+  const run = geometry([70, 740], [190, 740], [0, 26], [26, 0]);
+  assert.deepEqual(runCorners(run), [
+    [70, 740],
+    [190, 740],
+    [190, 766],
+    [70, 766],
+  ]);
+});
+
+test("a skewed run's box is a parallelogram along its up vector", () => {
+  const run = geometry([0, 0], [100, 0], [13, 26], [26, 0]);
+  assert.deepEqual(runCorners(run), [
+    [0, 0],
+    [100, 0],
+    [113, 26],
+    [13, 26],
+  ]);
+});
+
+test("a horizontal run turned a quarter is still boxed up from its baseline", () => {
+  // Advancing along +y, along `across`: horizontal writing, rotated.
+  const run = geometry([100, 700], [100, 800], [-26, 0], [0, 26]);
+  assert.deepEqual(runCorners(run), [
+    [100, 700],
+    [100, 800],
+    [74, 800],
+    [74, 700],
+  ]);
+});
+
+test("a vertical run's box is one size across, centred on its line", () => {
+  // Advancing down, along `up`: vertical writing. The box spans `across` around the line.
+  const run = geometry([100, 700], [100, 600], [0, 10], [8, 0]);
+  assert.deepEqual(runCorners(run), [
+    [96, 700],
+    [96, 600],
+    [104, 600],
+    [104, 700],
+  ]);
+});
+
+test("character ticks are a quarter of the size drawn, across the advance", () => {
+  const horizontal = geometry(
+    [0, 0],
+    [20, 0],
+    [0, 24],
+    [24, 0],
+    [
+      [0, 0],
+      [10, 0],
+    ],
+  );
+  assert.deepEqual(runTicks(horizontal), [
+    [
+      [0, 0],
+      [0, 6],
+    ],
+    [
+      [10, 0],
+      [10, 6],
+    ],
+  ]);
+  const vertical = geometry([0, 0], [0, -20], [0, 24], [8, 0], [[0, 0]]);
+  assert.deepEqual(runTicks(vertical), [
+    [
+      [0, 0],
+      [2, 0],
+    ],
+  ]);
+});
+
+test("the size drawn is the length of the up vector", () => {
+  assert.equal(drawnSize({ up: { x: 0, y: 26 } }), 26);
+  assert.equal(drawnSize({ up: { x: -6, y: 8 } }), 10);
+});

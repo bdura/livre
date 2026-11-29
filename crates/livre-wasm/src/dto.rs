@@ -42,7 +42,7 @@ pub struct Page {
     pub error: Option<StageError>,
 }
 
-/// A point in default user space units.
+/// A point in default user space units, or a vector between two such points.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Tsify)]
 pub struct Point {
     pub x: f32,
@@ -82,8 +82,16 @@ pub struct Run {
     /// The font's `/BaseFont`, lossily decoded as UTF-8; `None` for a `Type3` font, which
     /// has none, or when no font is selected.
     pub base_font: Option<String>,
-    /// Font size from `Tf`, in text space units: the scale of the text matrix is not applied.
+    /// The `Tf` operand, in text space units: the text matrix and the CTM are not applied,
+    /// so a size of 1 may be drawn 26 tall. See [`up`](Self::up) for the size as drawn.
     pub size: f32,
+    /// The font size as drawn, along the glyphs' vertical axis: the vector `(0, size)` of
+    /// text space in default user space. Its length is the effective font size.
+    pub up: Point,
+    /// The font size as drawn, along the glyphs' horizontal axis: the vector
+    /// `(size × Th, 0)` of text space in default user space, `Th` the horizontal scaling.
+    /// Not square with `up` under a skewed matrix.
+    pub across: Point,
     /// The decoded text, through the font's `/ToUnicode` or encoding: the characters'
     /// texts concatenated, U+FFFD in place of each code with no text.
     pub text: String,

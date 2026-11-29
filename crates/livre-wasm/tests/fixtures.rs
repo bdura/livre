@@ -274,6 +274,8 @@ fn run_fields_round_trip_through_json() {
                     font_kind: Some(FontKind::Simple),
                     base_font: Some("Helvetica".into()),
                     size: 12.0,
+                    up: Point { x: 0.0, y: 12.0 },
+                    across: Point { x: 12.0, y: 0.0 },
                     text: "A".into(),
                     bytes: "41".into(),
                     characters: vec![Character {
@@ -307,10 +309,58 @@ fn run_fields_round_trip_through_json() {
         "code",
         "start",
         "end",
+        "up",
+        "across",
         "xmin",
     ] {
         assert!(json.contains(&format!("\"{field}\":")), "{field} in {json}");
     }
+}
+
+/// A one-page PDF showing `content` with `F1`, a Helvetica with no widths.
+fn single_page(content: &str) -> Vec<u8> {
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_string(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]\
+          /Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>"
+            .to_string(),
+        format!(
+            "<</Length {}>>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_string(),
+    ];
+    let mut pdf = String::from("%PDF-1.7\n");
+    let mut offsets = Vec::new();
+    for (i, object) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf += &format!("{} 0 obj\n{object}\nendobj\n", i + 1);
+    }
+    let xref = pdf.len();
+    pdf += &format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for offset in offsets {
+        pdf += &format!("{offset:010} 00000 n \n");
+    }
+    pdf += &format!(
+        "trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n",
+        objects.len() + 1
+    );
+    pdf.into_bytes()
+}
+
+#[test]
+fn run_carries_the_font_size_as_drawn() {
+    // `1 Tf` scaled by `Tm`, as many producers write it: the glyphs are 26 tall.
+    let analysis = analyze(&single_page(
+        "BT /F1 1 Tf 50 Tz 26 0 0 26 70.8 741.7 Tm (Sommaire) Tj ET",
+    ));
+    assert_eq!(analysis.pages[0].error, None);
+    let run = &analysis.pages[0].text_objects[0].runs[0];
+
+    assert_eq!(run.size, 1.0);
+    assert_eq!(run.up, Point { x: 0.0, y: 26.0 });
+    assert_eq!(run.across, Point { x: 13.0, y: 0.0 });
 }
 
 #[test]
