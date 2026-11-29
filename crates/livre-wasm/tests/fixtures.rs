@@ -363,8 +363,8 @@ fn run_carries_the_font_size_as_drawn() {
     assert_eq!(run.across, Point { x: 13.0, y: 0.0 });
 }
 
-#[test]
-fn encrypted_document_is_a_document_error_that_says_so() {
+/// A one-page-tree document whose trailer carries `encrypt`, an `/Encrypt` value.
+fn document_with_encrypt(encrypt: &str) -> String {
     let mut pdf = String::from("%PDF-1.7\n");
     let catalog = pdf.len();
     pdf += "1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n";
@@ -373,16 +373,36 @@ fn encrypted_document_is_a_document_error_that_says_so() {
     let xref = pdf.len();
     pdf += &format!(
         "xref\n0 3\n0000000000 65535 f \n{catalog:010} 00000 n \n{pages:010} 00000 n \n\
-         trailer\n<</Size 3/Root 1 0 R/Encrypt 9 0 R>>\nstartxref\n{xref}\n%%EOF\n"
+         trailer\n<</Size 3/Root 1 0 R{encrypt}>>\nstartxref\n{xref}\n%%EOF\n"
     );
+    pdf
+}
 
+/// The message of the document-stage error of `pdf`.
+fn document_error(pdf: &str) -> String {
     let analysis = analyze(pdf.as_bytes());
     let Some(StageError {
         stage: Stage::Document,
         message,
     }) = analysis.document
     else {
-        panic!("an encrypted document is a document error");
+        panic!("a document error");
     };
+    message
+}
+
+#[test]
+fn unsupported_encryption_is_a_document_error_that_says_so() {
+    let message = document_error(&document_with_encrypt(
+        "/Encrypt<</Filter/Standard/V 5/R 6>>/ID[<00><00>]",
+    ));
     assert!(message.contains("encrypted"), "{message}");
+    assert!(message.contains("version 5"), "{message}");
+}
+
+/// The encryption dictionary must be read to know whether livre can decrypt: one that
+/// cannot be found fails the document as unreadable.
+#[test]
+fn unresolvable_encryption_dictionary_is_a_document_error() {
+    document_error(&document_with_encrypt("/Encrypt 9 0 R"));
 }

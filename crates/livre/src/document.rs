@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fmt,
     sync::{Arc, Mutex, MutexGuard},
@@ -11,9 +12,11 @@ use winnow::{
 };
 
 use crate::{
-    extraction::{extract, Extract, Indirect, Reference, ReferenceId},
-    follow_refs::{Build, Builder, BuilderParser},
+    encryption::Encryption,
+    extraction::{extract, Extract, Indirect, OptRef, Reference, ReferenceId},
+    follow_refs::{Build, Builder, BuilderParser, StreamCrypt},
     structure::{Catalog, ObjectStream, Page, RefLocation, StartXRef, Trailer, XRefTrailerBlock},
+    EncryptionError,
 };
 
 impl Builder for HashMap<ReferenceId, &BStr> {
@@ -133,8 +136,12 @@ impl fmt::Debug for ObjectStreamCache {
 /// Each object stream is decoded once, on the first compressed object read from it, and
 /// kept for the builder's lifetime; a stream that fails to decode is not kept. The cache
 /// is shared across threads, so the builder stays `Send` and `Sync`. It is not part of the
-/// builder's value: a clone starts with an empty cache, and equality compares the input
-/// and the cross-reference table only.
+/// builder's value: a clone starts with an empty cache, and equality compares the input,
+/// the cross-reference table and the decryption state only.
+///
+/// The builder of an encrypted document decrypts each object it reads from the file, keyed
+/// on that object's id. Its own [`Builder::decrypt_stream`] and [`Builder::decrypt_string`]
+/// stay the identity: outside an indirect object there is no id to key on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InMemoryBuilder {
     /// The entire input slice
@@ -143,6 +150,8 @@ pub struct InMemoryBuilder {
     pub xrefs: HashMap<ReferenceId, RefLocation>,
     /// Object streams decoded so far
     object_streams: ObjectStreamCache,
+    /// How to decrypt the document, if it is encrypted
+    encryption: Option<Encryption>,
 }
 
 impl Builder for InMemoryBuilder {
@@ -163,10 +172,21 @@ impl Builder for InMemoryBuilder {
                     .ok_or(ErrMode::Backtrack(ContextError::new()))?
                     .as_ref();
 
+                // The id is the one the table filed the object under; the header must agree.
                 let Indirect {
                     id: reference_id,
                     inner,
-                } = Indirect::parse(input, self.as_parser())?;
+                } = match &self.encryption {
+                    Some(encryption) => {
+                        let scope = ObjectBuilder {
+                            document: self,
+                            encryption,
+                            id,
+                        };
+                        Indirect::parse(input, scope.as_parser())?
+                    }
+                    None => Indirect::parse(input, self.as_parser())?,
+                };
 
                 if reference_id != id {
                     return Err(ErrMode::Cut(ContextError::new()));
@@ -179,6 +199,9 @@ impl Builder for InMemoryBuilder {
                 // `index` is already contained within the stream.
                 index: _,
             } => {
+                // Parsed with `self`, which does not decrypt: the object stream was decrypted
+                // as a whole, and the strings it holds are not separately encrypted
+                // (ISO 32000-2, 7.5.7).
                 let stream = match self.object_streams.get(stream_id) {
                     Some(stream) => stream,
                     None => {
@@ -200,20 +223,63 @@ impl Builder for InMemoryBuilder {
     }
 }
 
+/// The builder of an encrypted document while it parses the indirect object `id`: references
+/// go to the document's builder, and strings and streams are decrypted with `id`'s object key
+/// (ISO 32000-2, 7.6.3.2, Algorithm 1).
+struct ObjectBuilder<'b> {
+    document: &'b InMemoryBuilder,
+    encryption: &'b Encryption,
+    id: ReferenceId,
+}
+
+impl Builder for ObjectBuilder<'_> {
+    fn build_reference<T>(&self, reference: Reference<T>) -> ModalResult<T>
+    where
+        T: Build,
+    {
+        self.document.build_reference(reference)
+    }
+
+    fn decrypt_stream<'a>(
+        &self,
+        bytes: &'a [u8],
+        _stream: StreamCrypt<'_>,
+    ) -> ModalResult<Cow<'a, [u8]>> {
+        self.encryption.decrypt_stream(self.id, bytes)
+    }
+
+    fn decrypt_string(&self, bytes: Vec<u8>) -> ModalResult<Vec<u8>> {
+        self.encryption.decrypt_string(self.id, bytes)
+    }
+}
+
 pub struct InMemoryDocument {
     pub catalog: Catalog,
     pub builder: InMemoryBuilder,
 }
 
 impl Extract<'_> for InMemoryDocument {
-    /// The same as [`InMemoryDocument::from_bytes`], except that an encrypted document is
-    /// a cut error labelled `encrypted document`.
+    /// The same as [`InMemoryDocument::from_bytes`], except that an encrypted document livre
+    /// cannot decrypt is a cut error whose label starts with `encrypted document` and names
+    /// the reason.
     fn extract(i: &mut &BStr) -> winnow::ModalResult<Self> {
         Self::read(i).map_err(|error| match error {
             crate::Error::Parse(error) => error,
-            crate::Error::Encrypted => {
+            crate::Error::Encrypted(reason) => {
                 let mut error = ContextError::new();
-                error.push(StrContext::Label("encrypted document"));
+                // winnow's `Display` shows a single label, so each holds the whole message.
+                error.push(StrContext::Label(match reason {
+                    EncryptionError::UnsupportedHandler(_) => {
+                        "encrypted document, unsupported security handler"
+                    }
+                    EncryptionError::UnsupportedVersion { .. } => {
+                        "encrypted document, unsupported encryption version"
+                    }
+                    EncryptionError::UnsupportedCryptFilter(_) => {
+                        "encrypted document, unsupported crypt filter method"
+                    }
+                    EncryptionError::PasswordRequired => "encrypted document, password required",
+                }));
                 ErrMode::Cut(error)
             }
             // `read` never returns these, but a match must cover them.
@@ -225,7 +291,8 @@ impl Extract<'_> for InMemoryDocument {
 }
 
 impl InMemoryDocument {
-    /// Follow the cross-reference chain from `startxref`, then build the catalog.
+    /// Follow the cross-reference chain from `startxref`, open the encryption if the newest
+    /// trailer has any, then build the catalog.
     fn read(i: &mut &BStr) -> crate::Result<Self> {
         let input = *i;
 
@@ -234,6 +301,8 @@ impl InMemoryDocument {
         // Sections are visited newest-first, so the first entry seen for an object wins.
         let mut cross_references = HashMap::new();
         let mut root = None;
+        // The newest trailer's: an update repeats the whole trailer.
+        let mut newest = None;
         let mut visited = HashSet::new();
         let mut next = Some(start);
 
@@ -252,15 +321,11 @@ impl InMemoryDocument {
                         size: _,
                         prev,
                         root: section_root,
-                        id: _,
+                        id,
                         encrypt,
                     },
             } = extract(i)?;
-            // The newest trailer decides: an update repeats the whole trailer, and livre
-            // cannot read the streams and strings of an encrypted document.
-            if root.is_none() && encrypt.is_some() {
-                return Err(crate::Error::Encrypted);
-            }
+            newest.get_or_insert((encrypt, id));
             for (id, location) in xrefs {
                 cross_references.entry(id).or_insert(location);
             }
@@ -271,12 +336,25 @@ impl InMemoryDocument {
 
         // The first turn always runs, so `root` is set; erroring keeps the crate panic-free.
         let root = root.ok_or(ErrMode::Cut(ContextError::new()))?;
+        let (encrypt, id) = newest.ok_or(ErrMode::Cut(ContextError::new()))?;
 
-        let builder = InMemoryBuilder {
+        let mut builder = InMemoryBuilder {
             input: input.to_vec(),
             xrefs: cross_references,
             object_streams: ObjectStreamCache::default(),
+            encryption: None,
         };
+
+        if let Some(encrypt) = encrypt {
+            // Resolved before the state is set, so nothing in the dictionary is decrypted.
+            let dictionary = match encrypt {
+                OptRef::Direct(dictionary) => dictionary,
+                OptRef::Ref(reference) => builder.build_reference(reference)?,
+            };
+            builder.encryption = Some(Encryption::open(&dictionary, id.as_ref())?);
+            // The cache was filled without decrypting, if the dictionary sat in an object stream.
+            builder.object_streams = ObjectStreamCache::default();
+        }
 
         let catalog = builder.build_reference(root)?;
 
@@ -297,12 +375,16 @@ impl InMemoryDocument {
     /// Read a document from the bytes of a PDF file, which are copied.
     ///
     /// The same as [`Extract::extract`], without a cursor to hold, and with an encrypted
-    /// document reported as such.
+    /// document livre cannot decrypt reported as such.
+    ///
+    /// A document encrypted by the `/Standard` security handler, version 1 or 2, whose user
+    /// password is empty, is decrypted: its strings and streams read as plaintext.
     ///
     /// # Errors
     ///
-    /// [`Error::Encrypted`](crate::Error::Encrypted) if the newest trailer has an `/Encrypt`
-    /// entry, [`Error::Parse`](crate::Error::Parse) if the cross-reference chain or the
+    /// [`Error::Encrypted`](crate::Error::Encrypted) if the newest trailer's `/Encrypt`
+    /// describes an encryption livre cannot undo; [`Error::Parse`](crate::Error::Parse) if the
+    /// cross-reference chain, the encryption dictionary, the trailer's `/ID` it needs, or the
     /// catalog cannot be read.
     pub fn from_bytes(bytes: &[u8]) -> crate::Result<Self> {
         Self::read(&mut BStr::new(bytes))
@@ -317,7 +399,9 @@ impl InMemoryDocument {
 mod tests {
     use super::*;
 
-    use crate::extraction::Object;
+    use crate::extraction::{Object, PDFString};
+    use crate::follow_refs::BuildFromRawDict;
+    use crate::structure::EncryptionDictionary;
 
     #[test]
     fn startxref_past_the_end_is_an_error() {
@@ -388,21 +472,85 @@ mod tests {
         assert!(InMemoryDocument::from_bytes(document_with_encrypt("").as_bytes()).is_ok());
     }
 
+    /// `/Encrypt` and `/ID` of `tests/resources/text-rc4-40.pdf`, version 1, revision 2.
+    const RC4_40: &str = "/Encrypt<</Filter/Standard/V 1/R 2/Length 40\
+        /O<c92422687facee686e373f10b5c7d04738053152f7e2ee30e11c69ec442576ab>\
+        /U<b3d9fa366906ef42f354c6deb74c59075eaf334eb7c04356ba0d7f3dd8b51d0a>/P -4>>\
+        /ID[<31415926535897932384626433832795><31415926535897932384626433832795>]";
+
+    #[test]
+    fn supported_encryption_opens() {
+        let document =
+            InMemoryDocument::from_bytes(document_with_encrypt(RC4_40).as_bytes()).unwrap();
+        assert!(document.builder.encryption.is_some());
+    }
+
     #[rstest::rstest]
-    #[case::indirect("/Encrypt 9 0 R")]
-    #[case::direct("/Encrypt<</Filter/Standard/V 1/R 2/O<00>/U<00>/P -4>>")]
-    fn encrypted_document_is_reported(#[case] encrypt: &str) {
+    #[case::handler(
+        "/Encrypt<</Filter/Adobe.PubSec/SubFilter/adbe.pkcs7.s5/V 4>>",
+        EncryptionError::UnsupportedHandler("Adobe.PubSec".into()),
+        "unsupported security handler"
+    )]
+    #[case::v5(
+        "/Encrypt<</Filter/Standard/V 5/R 6/O<00>/U<00>/P -4>>",
+        EncryptionError::UnsupportedVersion { version: 5, revision: 6 },
+        "unsupported encryption version"
+    )]
+    #[case::v4(
+        "/Encrypt<</Filter/Standard/V 4/R 4/Length 128/CF<</StdCF<</CFM/V2/Length 16>>>>\
+         /StmF/StdCF/StrF/StdCF/O<00>/U<00>/P -4>>",
+        EncryptionError::UnsupportedVersion { version: 4, revision: 4 },
+        "unsupported encryption version"
+    )]
+    #[case::password(
+        &RC4_40.replace("/U<b3", "/U<b4"),
+        EncryptionError::PasswordRequired,
+        "password required"
+    )]
+    fn unsupported_encryption_is_reported(
+        #[case] encrypt: &str,
+        #[case] expected: EncryptionError,
+        #[case] label: &str,
+    ) {
         let input = document_with_encrypt(encrypt);
 
         let result = InMemoryDocument::from_bytes(input.as_bytes());
-        assert!(matches!(result, Err(crate::Error::Encrypted)));
+        let Err(crate::Error::Encrypted(reason)) = result else {
+            panic!("an unsupported encryption is reported");
+        };
+        assert_eq!(reason, expected);
 
-        // Through `Extract`, the error is winnow's, labelled.
+        // Through `Extract`, the error is winnow's, labelled with the reason.
         let Err(ErrMode::Cut(error)) = InMemoryDocument::extract(&mut input.as_bytes().as_ref())
         else {
             panic!("an encrypted document is a cut error");
         };
-        assert!(error.to_string().contains("encrypted document"));
+        let message = error.to_string();
+        assert!(message.contains("encrypted document"), "{message}");
+        assert!(message.contains(label), "{message}");
+    }
+
+    #[test]
+    fn unsupported_version_names_both_numbers() {
+        let message = crate::Error::Encrypted(EncryptionError::UnsupportedVersion {
+            version: 5,
+            revision: 6,
+        })
+        .to_string();
+        assert!(message.contains("encrypted"), "{message}");
+        assert!(message.contains("version 5"), "{message}");
+        assert!(message.contains("revision 6"), "{message}");
+    }
+
+    #[rstest::rstest]
+    #[case::unresolvable("/Encrypt 9 0 R")]
+    #[case::missing_o(&RC4_40.replace("/O<c9", "/X<c9"))]
+    #[case::short_u(&RC4_40.replace("/U<b3d9fa36", "/U<"))]
+    #[case::missing_id(RC4_40.split("/ID").next().unwrap())]
+    #[case::length_out_of_range(&RC4_40.replace("/V 1/R 2/Length 40", "/V 2/R 3/Length 256"))]
+    fn malformed_encryption_is_a_parse_error(#[case] encrypt: &str) {
+        let result = InMemoryDocument::from_bytes(document_with_encrypt(encrypt).as_bytes());
+        assert!(matches!(result, Err(crate::Error::Parse(_))));
     }
 
     #[test]
@@ -419,6 +567,7 @@ mod tests {
             input: b"3 0 obj\ntrue\nendobj".to_vec(),
             xrefs: [((2, 0).into(), RefLocation::Plain(0))].into(),
             object_streams: ObjectStreamCache::default(),
+            encryption: None,
         };
         let result: ModalResult<bool> = builder.build_reference(ReferenceId::from((2, 0)).into());
         assert!(result.is_err());
@@ -478,6 +627,7 @@ mod tests {
             ]
             .into(),
             object_streams: ObjectStreamCache::default(),
+            encryption: None,
         };
 
         for _ in 0..2 {
@@ -510,6 +660,7 @@ mod tests {
             ]
             .into(),
             object_streams: ObjectStreamCache::default(),
+            encryption: None,
         };
 
         for _ in 0..2 {
@@ -541,5 +692,73 @@ mod tests {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<InMemoryBuilder>();
         assert_send_sync::<InMemoryDocument>();
+    }
+
+    /// The `/Info` dictionary, whose strings qpdf encrypts.
+    #[derive(Debug, BuildFromRawDict)]
+    struct Info {
+        producer: PDFString,
+    }
+
+    /// `text.pdf`'s `/Producer`, the plaintext of the encrypted fixtures' one.
+    const PRODUCER: &[u8] = b"Skia/PDF m122 Google Docs Renderer";
+
+    /// The RC4 fixtures write `/Encrypt 12 0 R`. Opening authenticates, which needs `/O` and
+    /// `/U` as written; a builder without decryption state, the one `read` resolves the
+    /// dictionary with, reads them byte for byte.
+    #[rstest::rstest]
+    #[case(
+        "tests/resources/text-rc4-40.pdf",
+        "c92422687facee686e373f10b5c7d04738053152f7e2ee30e11c69ec442576ab",
+        "b3d9fa366906ef42f354c6deb74c59075eaf334eb7c04356ba0d7f3dd8b51d0a"
+    )]
+    #[case(
+        "tests/resources/text-rc4-128.pdf",
+        "566fa873ee33c797cd3b904fdadf814afa34df9a38f6ed41b984e2c6da2aa6f5",
+        "e21cc3d13b0faa9934db7d20f11e333e0021446990b9e4114071a4d9104984c1"
+    )]
+    fn indirect_encryption_dictionary_is_resolved_undecrypted(
+        #[case] path: &str,
+        #[case] owner: &str,
+        #[case] user: &str,
+    ) {
+        let opened = read_resource(path).builder;
+        assert!(opened.encryption.is_some());
+
+        let stateless = InMemoryBuilder {
+            encryption: None,
+            ..opened.clone()
+        };
+        let reference: Reference<EncryptionDictionary> = ReferenceId::from((12, 0)).into();
+        let dictionary = stateless.build_reference(reference).unwrap();
+        assert_eq!(dictionary.owner, Some(PDFString(unhex(owner))));
+        assert_eq!(dictionary.user, Some(PDFString(unhex(user))));
+    }
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len() / 2)
+            .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn strings_of_a_plain_object_are_decrypted() {
+        let document = read_resource("tests/resources/text-rc4-128.pdf");
+        let builder = document.builder;
+        // `build_reference` on the document's builder parses object 2 in its scope.
+        let info: Info = builder.build_reference((2, 0).into()).unwrap();
+        assert_eq!(info.producer.0, PRODUCER);
+
+        let clone = builder.clone();
+        let info: Info = clone.build_reference((2, 0).into()).unwrap();
+        assert_eq!(info.producer.0, PRODUCER);
+    }
+
+    #[test]
+    fn debug_does_not_print_the_key() {
+        let document = read_resource("tests/resources/text-rc4-128.pdf");
+        let debug = format!("{:?}", document.builder.encryption);
+        assert!(debug.starts_with("Some(Encryption {"), "{debug}");
+        assert!(!debug.contains("key"), "{debug}");
     }
 }

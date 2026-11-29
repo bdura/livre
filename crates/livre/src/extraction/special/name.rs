@@ -69,6 +69,13 @@ impl Debug for Name {
     }
 }
 
+/// The name's bytes as text, without the leading `/`; invalid UTF-8 is replaced.
+impl std::fmt::Display for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&String::from_utf8_lossy(&self.0))
+    }
+}
+
 impl<'de> Extract<'de> for Name {
     fn recognize(input: &mut &'de BStr) -> ModalResult<&'de [u8]> {
         trace(

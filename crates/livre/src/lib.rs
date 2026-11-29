@@ -10,14 +10,12 @@ pub mod follow_refs;
 pub mod structure;
 
 mod document;
-// Nothing decrypts documents yet.
-#[allow(dead_code, unused_imports)]
 mod encryption;
 mod error;
 mod filtering;
 
 pub use document::InMemoryDocument;
-pub use error::{Error, Result};
+pub use error::{EncryptionError, Error, Result};
 
 /// The version of this crate, as published.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
