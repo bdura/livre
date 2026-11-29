@@ -16,7 +16,7 @@ use crate::{
     extraction::{extract, Extract, Indirect, OptRef, Reference, ReferenceId},
     follow_refs::{Build, Builder, BuilderParser, StreamCrypt},
     structure::{Catalog, ObjectStream, Page, RefLocation, StartXRef, Trailer, XRefTrailerBlock},
-    EncryptionError,
+    EncryptionError, Permissions,
 };
 
 impl Builder for HashMap<ReferenceId, &BStr> {
@@ -394,6 +394,18 @@ impl InMemoryDocument {
     pub fn pages(&self) -> ModalResult<Vec<Page>> {
         self.catalog.pages.list_pages(self)
     }
+
+    /// What the encryption dictionary's `/P` grants, or `None` if the document is not
+    /// encrypted.
+    ///
+    /// Livre does not act on it: respecting the flags is the caller's duty, as
+    /// [`Permissions`] explains.
+    pub fn permissions(&self) -> Option<Permissions> {
+        self.builder
+            .encryption
+            .as_ref()
+            .map(Encryption::permissions)
+    }
 }
 
 #[cfg(test)]
@@ -759,6 +771,46 @@ mod tests {
         let clone = builder.clone();
         let info: Info = clone.build_reference((2, 0).into()).unwrap();
         assert_eq!(info.producer.0, PRODUCER);
+    }
+
+    #[test]
+    fn unencrypted_document_has_no_permissions() {
+        assert_eq!(
+            read_resource("tests/resources/text.pdf").permissions(),
+            None
+        );
+    }
+
+    #[test]
+    fn encrypted_fixture_reports_the_permissions_qpdf_wrote() {
+        let permissions = read_resource("tests/resources/text-rc4-128.pdf").permissions();
+        assert_eq!(permissions.map(Permissions::bits), Some(0xFFFF_FFFC));
+    }
+
+    /// `/P` written unsigned, as the 32-bit quantity it is, opens like its signed form.
+    #[test]
+    fn unsigned_permissions_read_the_same_bits() {
+        let owner = unhex("c92422687facee686e373f10b5c7d04738053152f7e2ee30e11c69ec442576ab");
+        let id = unhex("31415926535897932384626433832795");
+        let user = crate::encryption::revision_2_user(&owner, 0xFFFF_FFFC, &id);
+        let encrypt = format!(
+            "/Encrypt<</Filter/Standard/V 1/R 2/O<{}>/U<{}>/P 4294967292>>/ID[<{}><{}>]",
+            hex(&owner),
+            hex(&user),
+            hex(&id),
+            hex(&id)
+        );
+
+        let document =
+            InMemoryDocument::from_bytes(document_with_encrypt(&encrypt).as_bytes()).unwrap();
+        assert_eq!(
+            document.permissions().map(Permissions::bits),
+            Some(0xFFFF_FFFC)
+        );
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
     #[test]

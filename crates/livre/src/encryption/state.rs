@@ -9,7 +9,7 @@ use winnow::{
 
 use super::{
     authenticates, decrypt_aes, decrypt_rc4, file_key, object_key, CryptFilterDictionary,
-    EncryptionDictionary,
+    EncryptionDictionary, Permissions,
 };
 use crate::{
     extraction::{Id, Map, Name, PDFString, ReferenceId},
@@ -54,6 +54,7 @@ pub(crate) struct Encryption {
     filters: HashMap<Name, Method>,
     /// Whether streams of `/Type /Metadata` are encrypted: `/EncryptMetadata`, from revision 4.
     encrypt_metadata: bool,
+    permissions: Permissions,
 }
 
 impl fmt::Debug for Encryption {
@@ -63,6 +64,7 @@ impl fmt::Debug for Encryption {
             .field("strings", &self.strings)
             .field("filters", &self.filters)
             .field("encrypt_metadata", &self.encrypt_metadata)
+            .field("permissions", &self.permissions)
             .finish_non_exhaustive()
     }
 }
@@ -167,7 +169,13 @@ impl Encryption {
             strings,
             filters,
             encrypt_metadata,
+            permissions: Permissions::new(permissions),
         })
+    }
+
+    /// What `/P` grants.
+    pub(crate) fn permissions(&self) -> Permissions {
+        self.permissions
     }
 
     /// Decrypt the raw content of a stream of the indirect object `id`, described by `crypt`.

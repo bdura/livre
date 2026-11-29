@@ -15,6 +15,7 @@ mod error;
 mod filtering;
 
 pub use document::InMemoryDocument;
+pub use encryption::Permissions;
 pub use error::{EncryptionError, Error, Result};
 
 /// The version of this crate, as published.

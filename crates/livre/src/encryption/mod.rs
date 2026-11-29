@@ -15,9 +15,11 @@ use winnow::error::{ContextError, ErrMode, StrContext};
 mod decrypt;
 mod dictionary;
 mod key;
+mod permissions;
 mod state;
 
 pub use dictionary::{CryptFilterDictionary, EncryptionDictionary};
+pub use permissions::Permissions;
 pub(crate) use state::Encryption;
 #[cfg(test)]
 pub(crate) use state::Method;
@@ -30,4 +32,14 @@ fn invalid_key() -> ErrMode<ContextError> {
     let mut error = ContextError::new();
     error.push(StrContext::Label("invalid encryption key length"));
     ErrMode::Cut(error)
+}
+
+/// The `/U` of a revision 2 dictionary whose empty user password opens with `/O` `owner`,
+/// `/P` `permissions` and the first `/ID` element `id` (Algorithm 4).
+#[cfg(test)]
+pub(crate) fn revision_2_user(owner: &[u8], permissions: u32, id: &[u8]) -> Vec<u8> {
+    let key = file_key(owner, permissions, id, 2, 5, true).unwrap();
+    let mut user = key::PADDING.to_vec();
+    decrypt_rc4(&key, &mut user).unwrap();
+    user
 }
