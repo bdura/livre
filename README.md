@@ -10,9 +10,11 @@ Livre, pronounced [[livʁ]](https://en.wiktionary.org/wiki/file:fr-un_livre-fr-o
 (the french word for book) aims to be a type-safe utility for parsing PDF documents.
 
 It opens a document, lists its pages and extracts their text: every shown string
-with its decoded text, where it starts and ends on the page, and the position
-of each of its characters. Simple and composite (`Type0`) fonts are read,
-vertical writing included.
+with its decoded text, where it starts and ends on the page, and the position of
+each of its characters. Simple and composite (`Type0`) fonts are read, vertical
+writing included. Encrypted documents open when they need no password to read,
+the common "protected" PDF: the Standard security handler with RC4 or AES-128
+and an empty user password. Their permissions are reported, not enforced.
 
 **[Try it in your browser](https://bdura.github.io/livre/)**: the demo runs livre
 on a PDF of your choosing and draws what it extracted over the page.
@@ -23,7 +25,9 @@ not do yet:
 - group strings into words, lines or paragraphs: the text comes out as the PDF
   shows it, one string at a time, with no space or line break added;
 - read text drawn through a form XObject;
-- decode streams compressed with anything other than `FlateDecode`.
+- decode streams compressed with anything other than `FlateDecode`;
+- open documents encrypted with AES-256, by another security handler, or with a
+  user password: they are refused with an error naming the reason.
 
 ## Usage
 

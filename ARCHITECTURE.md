@@ -73,9 +73,12 @@ The system is designed as a layered architecture:
    are typed by coordinate space (`Glyph`, `Text`, `User`, `DefaultUser`).
    This is the highest-level layer for extracting human-readable content.
 
-The library deliberately does **not** render PDFs, edit PDFs, or handle encryption.
-It focuses solely on reading and extracting data from existing PDF files in a
-type-safe manner.
+The library deliberately does **not** render PDFs or edit PDFs. It focuses solely
+on reading and extracting data from existing PDF files in a type-safe manner.
+Encrypted documents are read when the `/Standard` security handler protects
+them with an empty user password, in versions 1, 2 and 4 (RC4 and AES-128);
+their permissions are exposed, not enforced. AES-256 (version 5), other handlers
+and non-empty passwords are refused with a typed reason.
 
 ## Entry Point
 
@@ -101,13 +104,20 @@ for page in doc.pages()? {
 routine, which:
 
 1. Finds the `startxref` marker at the end of the file
-2. Locates and parses the cross-reference table and trailer, and stops with
-   `Error::Encrypted` if that newest trailer has an `/Encrypt` entry
+2. Locates and parses the cross-reference table and trailer, keeping the newest
+   trailer's `/Encrypt` and `/ID`
 3. Follows any previous cross-reference table links to build the complete xref
    mapping
 4. Constructs an `InMemoryBuilder` with the cross-reference data and raw input
-5. Extracts the catalog (root) object
-6. Returns an `InMemoryDocument` containing the catalog and builder
+5. If the document is encrypted, opens it: resolves the encryption dictionary
+   with that builder, which does not decrypt yet, and records its object id
+   so it is never decrypted later; `Encryption::open` checks the handler,
+   version and crypt filters, derives the file key from the empty user password
+   and `/ID` and authenticates it against `/U`, or fails with `Error::Encrypted`;
+   the resulting state goes into the builder, and the object stream cache filled
+   while reading the dictionary is emptied
+6. Builds the catalog (root) object, decrypted from here on
+7. Returns an `InMemoryDocument` containing the catalog and builder
 
 From there, `doc.pages()` flattens the page tree, and `Page::text` gathers what
 reading a page's text takes into a `PageText`: the decoded content and the fonts.
@@ -149,9 +159,16 @@ and the root manifest only lists the members and their shared package metadata.
 ```text
 ├── src/
 │   ├── lib.rs                 # Main exports: InMemoryDocument, Error, module re-exports
-│   ├── document.rs            # InMemoryDocument, InMemoryBuilder - the main document types
-│   ├── error.rs               # Error: winnow's parsing error, ContentError and an unparsable operator in one type
-│   ├── filtering.rs           # Stream filters (FlateDecode), each carrying its /DecodeParms
+│   ├── document.rs            # InMemoryDocument, InMemoryBuilder and its per-object scope - the main document types
+│   ├── error.rs               # Error: winnow's parsing error, ContentError, an unparsable operator and EncryptionError in one type
+│   ├── encryption/            # The Standard security handler, revisions 2 to 4
+│   │   ├── mod.rs             # Module docs and exports; the only user of md-5, rc4, aes and cbc
+│   │   ├── dictionary.rs      # EncryptionDictionary (/Encrypt as written), CryptFilterDictionary (/CF entries)
+│   │   ├── state.rs           # Encryption: the open checks, file key, per-stream and per-string Method
+│   │   ├── key.rs             # File key (Algorithm 2), /U check (4 and 5), object key (Algorithm 1)
+│   │   ├── decrypt.rs         # RC4 and AES-128-CBC decryption, lenient on padding
+│   │   └── permissions.rs     # Permissions: the /P flags, exposed and not enforced
+│   ├── filtering.rs           # Stream filters (FlateDecode, Crypt), each carrying its /DecodeParms
 │   ├── filtering/
 │   │   └── predictor.rs       # Predictor, validated from /DecodeParms; undoes PNG and TIFF after inflation
 │   │
@@ -332,9 +349,14 @@ the page tree.
 references by looking up byte offsets in the cross-reference table and parsing the
 referenced objects from the raw input. An object compressed in an object stream is
 read from that stream, decoded once and kept in the builder's `ObjectStreamCache`
-for the other objects it holds. A stream whose dictionary refers to one of its
-own objects is an error: the cache records the streams being decoded, per thread,
-and refuses to start one twice.
+for the other objects it holds. A stream whose dictionary refers to one of
+its own objects is an error: the cache records the streams being decoded,
+per thread, and refuses to start one twice. In an encrypted document, it parses
+each object read at a file offset through a scoped builder, `ObjectBuilder`,
+which carries that object's id: its references go back to the document's builder,
+and its `decrypt_stream` and `decrypt_string` decrypt with the object key derived
+from that id. The `InMemoryBuilder` itself keeps the default, identity hooks,
+since outside an indirect object there is no id to key on.
 
 **`Extract` trait** (extraction/mod.rs): Defines how to parse a type from a byte
 stream. Implemented for all primitive PDF types and can be derived for custom types.
@@ -345,6 +367,12 @@ complete objects.
 
 **`Builder` trait** (follow_refs/builder.rs): Defines how to follow a reference and
 extract the referenced object. The `InMemoryBuilder` is the primary implementation.
+Two defaulted hooks let a builder decrypt: `decrypt_stream`, called by `Stream`
+on exactly the `/Length` raw bytes before any filter, with a `StreamCrypt` saying
+which `/Crypt` filter the stream names and whether it is `/Type /Metadata`;
+and `decrypt_string`, called by `Build` for `LiteralString`, `HexadecimalString`
+and `PDFString` after unescaping. Both return their input by default. `Object`
+has a real `Build` too, so a generic object built through a builder is decrypted.
 
 **`Catalog`** (structure/catalog.rs): The root object of a PDF document,
 containing references to the page tree and other document-level information.
@@ -411,11 +439,16 @@ causes.
   `content/font/cmap/cid.rs`, which today knows only `Identity-H` and `Identity-V`
   and warns on every other name.
 - **Add a new stream filter**: In `filtering.rs`, add a variant to `Filter`,
-  backed by a type implementing `Filtering::decode(&self, bytes)`.
-  The filter is extracted from its `/Filter` name; if it takes parameters,
-  add their keys to `DecodeParms`, the one dictionary type every `/DecodeParms`
-  entry is read as, and have the filter's arm of `Filter::with_params` validate
-  the keys it reads and store them in the filter, where `decode` reads them.
+  backed by a type implementing `Filtering::decode(&self, bytes)`. The filter is
+  extracted from its `/Filter` name; if it takes parameters, add their keys to
+  `DecodeParms`, the one dictionary type every `/DecodeParms` entry is read as,
+  and have the filter's arm of `Filter::with_params` validate the keys it reads
+  and store them in the filter, where `decode` reads them.
+- **Add a security handler version**: In `encryption/state.rs`, add a variant to
+  `Method` with its decryption, accept the `/V`–`/R` pair in `Encryption::open`'s
+  version match (and, for a new crypt filter method, its `/CFM` name in `methods`),
+  and add the key derivation and password check it needs to `encryption/key.rs`.
+  The builder hooks and the scoped builder need no change.
 - **Create a custom builder**: Implement the `Builder` trait for your type to
   provide a custom reference resolution strategy.
 - **Update the font data**: Replace the file under `crates/livre-font-data/data/`,
@@ -444,7 +477,25 @@ is used for custom error types like `ContentError`. `livre::Error` (error.rs)
 gathers both, and an unparsable operator, into one type that implements
 `std::error::Error`: winnow's `ErrMode` does not, and converts into it through `?`.
 The entry points a caller starts from (`InMemoryDocument::from_bytes`, `Page::text`,
-`PageTextObjects::next_object`) return it.
+`PageTextObjects::next_object`) return it. A document livre cannot decrypt fails
+to open with `Error::Encrypted(EncryptionError)`, whose variant names what is not
+supported: `UnsupportedHandler`, `UnsupportedVersion`, `UnsupportedCryptFilter`
+or `PasswordRequired`. A malformed encryption dictionary is an `Error::Parse`.
+
+**Encryption**: Every string and stream of an indirect object read at a file offset
+is decrypted with that object's key (`encryption/`, through the scoped builder
+of `InMemoryBuilder`); a stream before its filters, a string after its escapes.
+The file key is derived once, at open, from the encryption dictionary and the first
+`/ID` string. What the specification leaves unencrypted needs no special case,
+because it never reaches a scoped builder: the trailer and its `/ID` are read with
+`Extract`; cross-reference streams are read with `Extract` at open, and `Stream`
+skips the hook for `/Type /XRef` should one be built; objects of an object stream
+are parsed with the document's builder, since the stream was decrypted whole;
+content-stream strings are read with `Extract`. The one guard is the encryption
+dictionary's own object, whose id `InMemoryBuilder` records and parses without
+decrypting. A metadata stream is left as is when `/EncryptMetadata` is false.
+`InMemoryDocument::permissions()` reports `/P` as `Permissions`, which livre does
+not enforce.
 
 **Type safety**: Every PDF primitive has a dedicated Rust type. References are
 strongly typed via the `Reference<T>` type, ensuring type safety when following
@@ -483,17 +534,17 @@ caches hold.
 
 **Stream decoding**: The `Filtering` trait abstracts over different compression
 algorithms. Currently `FlateDecode` (zlib) and `Crypt` are implemented; others
-return unsupported errors. When the stream dictionary is read, `StreamConfig` pairs
-each `/Filter` entry with its `/DecodeParms` entry (a single dictionary or an
-array parallel to it, `null` for no parameters) and validates the parameters,
-so invalid ones fail there, before the content is read. Each entry is read as one
-`DecodeParms` type, from which each filter keeps only its own keys: the predictor
-for `FlateDecode`, `/Name` for `Crypt`. A `/DecodeParms` of another
-length than `/Filter` is warned and tolerated. FlateDecode carries a `Predictor`
-and undoes PNG (10 to 15) and TIFF (2) predictors after inflating. `Crypt`
-passes bytes through, since a stream is decrypted before its filters run; its
-`/Name` reaches `Builder::decrypt_stream` as `StreamCrypt::filter`, and a
-`/Crypt` filter that is `/Identity` or unnamed skips the hook altogether.
+return unsupported errors. When the stream dictionary is read, `StreamConfig`
+pairs each `/Filter` entry with its `/DecodeParms` entry (a single dictionary or
+an array parallel to it, `null` for no parameters) and validates the parameters,
+so invalid ones fail there, before the content is read. Each entry is read
+as one `DecodeParms` type, from which each filter keeps only its own keys:
+the predictor for `FlateDecode`, `/Name` for `Crypt`. A `/DecodeParms` of
+another length than `/Filter` is warned and tolerated. FlateDecode carries a
+`Predictor` and undoes PNG (10 to 15) and TIFF (2) predictors after inflating.
+`Crypt` passes bytes through, since a stream is decrypted before its filters run;
+its `/Name` reaches `Builder::decrypt_stream` as `StreamCrypt::filter`,
+and a `/Crypt` filter that is `/Identity` or unnamed skips the hook altogether.
 
 **Browser demo**: `crates/livre-wasm` (unpublished) exposes `analyze_pdf`, which
 runs livre on a PDF's bytes and returns plain DTOs (`dto.rs`), so serde stays out

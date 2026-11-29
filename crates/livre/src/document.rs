@@ -1058,4 +1058,20 @@ mod tests {
         assert_eq!(expected.producer.0, PRODUCER);
         assert_eq!(actual.producer, expected.producer);
     }
+
+    /// The same holds for the generic `Object`. qpdf numbers `/Info` 2 0 in
+    /// `text-xref-stream.pdf` but 3 0 in `text-aes-128-objstm.pdf`, so the reference is
+    /// the uncompressed AES rewrite, then `text.pdf` itself.
+    #[test]
+    fn object_from_an_encrypted_object_stream_is_plaintext() {
+        let original = read_resource("tests/resources/text.pdf").builder;
+        let plain = read_resource("tests/resources/text-aes-128.pdf").builder;
+        let compressed = read_resource("tests/resources/text-aes-128-objstm.pdf").builder;
+
+        let actual: Object = compressed.build_reference((3, 0).into()).unwrap();
+        let expected: Object = plain.build_reference((2, 0).into()).unwrap();
+        assert_eq!(actual, expected);
+        let original: Object = original.build_reference((1, 0).into()).unwrap();
+        assert_eq!(actual, original);
+    }
 }

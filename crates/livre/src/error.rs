@@ -34,7 +34,7 @@ pub enum Error {
 
 /// Why livre cannot decrypt a document.
 ///
-/// Livre decrypts documents protected by the `/Standard` security handler, versions 1 and 2,
+/// Livre decrypts documents protected by the `/Standard` security handler, versions 1, 2 and 4,
 /// whose user password is empty. A malformed encryption dictionary is not one of these
 /// reasons but an [`Error::Parse`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
