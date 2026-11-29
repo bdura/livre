@@ -8,6 +8,9 @@ with its decoded text, where it starts and ends on the page, and the position of
 each of its characters. Simple and composite (`Type0`) fonts are read, vertical
 writing included.
 
+**[Try it in your browser](https://bdura.github.io/livre/)**: the demo runs livre on a
+PDF of your choosing and draws what it extracted over the page.
+
 Livre is still young, and its API changes between minor versions. What it does
 not do yet:
 
@@ -23,43 +26,17 @@ not do yet:
 livre = "0.6"
 ```
 
-```rust
-use livre::InMemoryDocument;
-
-fn print_text(bytes: &[u8]) -> livre::Result<()> {
-    let doc = InMemoryDocument::from_bytes(bytes)?;
-
-    for page in doc.pages()? {
-        let text = page.text(&doc)?;
-        let mut objects = text.text_objects();
-
-        // One text object per `BT … ET`, one run per shown string.
-        while let Some(text_object) = objects.next_object()? {
-            for run in text_object {
-                println!(
-                    "({:.1}, {:.1}) -> ({:.1}, {:.1}): {}",
-                    run.start.x, run.start.y, run.end.x, run.end.y, run.text
-                );
-            }
-        }
-    }
-
-    Ok(())
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let bytes = std::fs::read("document.pdf")?;
-    print_text(&bytes)?;
-    Ok(())
-}
-```
+The
+[`text_objects`](https://github.com/bdura/livre/blob/main/crates/livre/examples/text_objects.rs)
+example is the place to start: it opens a document and prints every string of
+every page with its position. Run it with
+`cargo run --example text_objects`; the other
+[examples](https://github.com/bdura/livre/tree/main/crates/livre/examples) stop
+at earlier stages, and the API is documented on [docs.rs](https://docs.rs/livre).
 
 Positions are in PDF points, in the page's default user space: the origin is at
-the bottom left and `y` grows upwards. Each run also lists its `characters`,
+the bottom left and `y` grows upwards. Each string also lists its characters,
 each with its own start, end and text.
-
-The [`examples`](https://github.com/bdura/livre/tree/main/crates/livre/examples)
-directory has more, and the API is documented on [docs.rs](https://docs.rs/livre).
 
 ## Demo
 
@@ -70,7 +47,8 @@ nothing is uploaded. The overlay draws each string from where it starts to
 where it ends, as livre reads them from the fonts' widths, with a tick at each
 character's start, and the inspector lists the decoded text. Composite fonts
 (`Type0`, common in Word exports) are read too, and a vertical font's strings
-are drawn down the page. See [`demo/README.md`](demo/README.md) to run it locally.
+are drawn down the page. See [`demo/README.md`](https://github.com/bdura/livre/blob/main/demo/README.md) to run it
+locally.
 
 ## Obtaining the PDF specification
 
