@@ -1,4 +1,10 @@
-# Livre
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bdura/livre/main/assets/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/bdura/livre/main/assets/banner-light.svg">
+    <img src="https://raw.githubusercontent.com/bdura/livre/main/assets/banner.svg" alt="Livre" width="320">
+  </picture>
+</h1>
 
 Livre, pronounced [[livʁ]](https://en.wiktionary.org/wiki/file:fr-un_livre-fr-ouest.ogg)
 (the french word for book) aims to be a type-safe utility for parsing PDF documents.
