@@ -1,6 +1,6 @@
 [package]
 name = "livre"
-version = "0.5.0"
+version = "0.6.0"
 edition.workspace = true
 authors.workspace = true
 rust-version.workspace = true
@@ -21,7 +21,7 @@ enum_dispatch = "0.3"
 flate2 = "1"
 
 paste = "1"
-livre-derive = { path = "../livre-derive", version = "0.3.0" }
+livre-derive = { path = "../livre-derive", version = "0.3.1" }
 livre-font-data = { path = "../livre-font-data", version = "0.1.0" }
 thiserror = "2.0.11"
 tracing = "0.1.44"
