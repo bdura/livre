@@ -119,7 +119,7 @@ and the root manifest only lists the members and their shared package metadata.
     ├── source.nix             # The cargo source fileset shared by checks and the demo
     ├── checks.nix             # Every flake check: crane, `livre-wasm32`, formatting, fixtures, demo
     ├── formatter.nix          # `nix fmt`: treefmt over Nix, Rust, TOML, Markdown, web files, YAML
-    ├── apps.nix               # `nix run .#demo` serves the site, `nix run .#fixtures` writes fixtures
+    ├── apps.nix               # `nix run .#demo`, `.#fixtures` and `.#release-plz`
     ├── corpus.toml            # The benchmark's real-world PDFs: URL and hash of each
     ├── corpus.nix             # `packages.bench-corpus`: fetches them, adds a qpdf object-stream rewrite
     ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures
@@ -489,6 +489,18 @@ check whose inputs did not change. `nix fmt` formats every source file type;
 the changelogs (written by release-plz) and data files (PDFs, AFM, glyph list,
 tables, `.stderr` snapshots, `Cargo.lock`) are left alone. Prettier reads
 `.prettierrc.toml` (100 columns, as rustfmt).
+
+**Releases**: [release-plz](https://release-plz.dev) releases `livre`,
+`livre-derive` and `livre-font-data`; `livre-wasm` is excluded in
+`release-plz.toml`. On every push to `main`, `.github/workflows/release-plz.yml`
+runs `nix run .#release-plz` twice: `release-pr` keeps a `chore: release` pull
+request current (version bumps, and `[Unreleased]` turned into a versioned
+changelog section), and `release` publishes every crate whose manifest version
+is not on crates.io, then tags it `<crate>-v<version>` and creates the GitHub
+release. Merging the pull request is the only manual step. Publishing uses
+the `CARGO_REGISTRY_TOKEN` repository secret, a crates.io token with the
+`publish-new` and `publish-update` scopes. The app wraps nixpkgs' release-plz with the
+checks' toolchain, which is the one `cargo publish` verifies the crates with.
 
 **Invariants**:
 

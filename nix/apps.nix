@@ -1,7 +1,10 @@
 # The flake's apps: `demo` serves the browser demo locally, `fixtures` writes
-# the generated fixtures into the tree.
+# the generated fixtures into the tree, `release-plz` is what the release
+# workflow runs.
 {
   pkgs,
+  # The Rust toolchains, from `toolchain.nix`.
+  toolchain,
   # `packages.demo`, from `demo.nix`.
   demo,
   # The generated fixtures, from `fixtures.nix`.
@@ -42,6 +45,22 @@ in {
         # Copies of store paths are read-only.
         chmod u+w "$dest/$name"
       done
+    '';
+  });
+
+  # release-plz with what it calls. `cargo publish` verifies each crate by
+  # building it, so it builds with the toolchain of the checks; the linker is
+  # the caller's.
+  release-plz = app (pkgs.writeShellApplication {
+    name = "release-plz";
+    runtimeInputs = [
+      toolchain.stable
+      pkgs.git
+      # Tells `release-pr` whether the public API broke, to pick the next version.
+      pkgs.cargo-semver-checks
+    ];
+    text = ''
+      exec ${pkgs.lib.getExe pkgs.release-plz} "$@"
     '';
   });
 }

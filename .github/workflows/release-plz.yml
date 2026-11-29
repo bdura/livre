@@ -3,6 +3,9 @@ name: Release-plz
 # Runs on every push to the main branch: `release-plz-pr` keeps the release pull
 # request current, and `release-plz-release` publishes whatever the merged
 # manifests declare that crates.io does not have yet.
+#
+# Both jobs run `nix run .#release-plz`, so release-plz and the toolchain that
+# verifies the crates are the flake's, as for the checks.
 on:
   push:
     branches:
@@ -26,12 +29,15 @@ jobs:
           fetch-depth: 0
           # release-plz pushes tags through the GitHub API, not the git CLI.
           persist-credentials: false
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-      - name: Run release-plz
-        uses: release-plz/action@v0.5
-        with:
-          command: release
+      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - &git-identity
+        name: Configure the git identity
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: release-plz release
+        run: nix run .#release-plz -- release --forge github --git-token "$GITHUB_TOKEN"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Needs the `publish-new` and `publish-update` scopes, for every crate.
@@ -56,11 +62,12 @@ jobs:
           # to build the changelog.
           fetch-depth: 0
           persist-credentials: false
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-      - name: Run release-plz
-        uses: release-plz/action@v0.5
-        with:
-          command: release-pr
+      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - *git-identity
+      - name: release-plz release-pr
+        run: >-
+          nix run .#release-plz -- release-pr --forge github --git-token "$GITHUB_TOKEN"
+          --repo-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
