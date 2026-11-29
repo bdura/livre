@@ -1,23 +1,25 @@
 //! What decrypting an opened document needs, and the checks that open it.
 
-use std::{borrow::Cow, fmt};
+use std::{borrow::Cow, collections::HashMap, fmt};
 
 use winnow::{
     error::{ContextError, ErrMode, StrContext},
     ModalResult,
 };
 
-use super::{authenticates, decrypt_aes, decrypt_rc4, file_key, object_key, EncryptionDictionary};
+use super::{
+    authenticates, decrypt_aes, decrypt_rc4, file_key, object_key, CryptFilterDictionary,
+    EncryptionDictionary,
+};
 use crate::{
-    extraction::{Id, PDFString, ReferenceId},
+    extraction::{Id, Map, Name, PDFString, ReferenceId},
+    follow_refs::StreamCrypt,
     EncryptionError, Error,
 };
 
 /// How a string or a stream is decrypted, once its object key is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Only crypt filters, from version 4, choose `Identity` or `Aes128`; they are not read yet.
-#[allow(dead_code)]
-enum Method {
+pub(crate) enum Method {
     /// Left as is.
     Identity,
     /// RC4 with the object key (Algorithm 1).
@@ -37,8 +39,9 @@ impl Method {
     }
 }
 
-/// The decryption state of a document the empty user password opens: its file key and the
-/// method for its streams and for its strings (ISO 32000-2, 7.6).
+/// The decryption state of a document the empty user password opens: its file key, the
+/// method for its streams and for its strings, and those of its named crypt filters
+/// (ISO 32000-2, 7.6).
 ///
 /// Built by [`Encryption::open`] only, so holding one means the document authenticated.
 /// `Debug` does not print the key.
@@ -47,6 +50,10 @@ pub(crate) struct Encryption {
     key: Vec<u8>,
     streams: Method,
     strings: Method,
+    /// The method of each `/CF` entry, for a stream whose `/Crypt` filter names one.
+    filters: HashMap<Name, Method>,
+    /// Whether streams of `/Type /Metadata` are encrypted: `/EncryptMetadata`, from revision 4.
+    encrypt_metadata: bool,
 }
 
 impl fmt::Debug for Encryption {
@@ -54,6 +61,8 @@ impl fmt::Debug for Encryption {
         f.debug_struct("Encryption")
             .field("streams", &self.streams)
             .field("strings", &self.strings)
+            .field("filters", &self.filters)
+            .field("encrypt_metadata", &self.encrypt_metadata)
             .finish_non_exhaustive()
     }
 }
@@ -62,13 +71,18 @@ impl Encryption {
     /// Check that livre can decrypt the document described by `dictionary` and `id`, its
     /// trailer's `/ID`, then derive its key and authenticate the empty user password.
     ///
+    /// Version 4 resolves `/StmF` and `/StrF` through `/CF`. A filter without `/CFM`, with
+    /// `/CFM /None`, or a name `/CF` lacks, is read as `/Identity`, with a warning.
+    ///
     /// # Errors
     ///
     /// In this order: [`EncryptionError::UnsupportedHandler`] unless `/Filter` is `Standard`;
-    /// [`EncryptionError::UnsupportedVersion`] unless `/V` and `/R` are 1 or 2, and 2 or 3;
-    /// [`Error::Parse`] if `/R`, `/O`, `/U`, `/P` or `/ID` is missing, if `/O` or `/U` is
-    /// shorter than 32 bytes, or if `/Length` is not 40 to 128 bits;
-    /// [`EncryptionError::PasswordRequired`] if the empty password does not authenticate.
+    /// [`EncryptionError::UnsupportedVersion`] unless `/V` and `/R` are 1 or 2 and 2 or 3, or
+    /// both 4; [`EncryptionError::UnsupportedCryptFilter`] if a `/CF` entry's `/CFM` is
+    /// neither `None`, `V2` nor `AESV2`, used or not; [`Error::Parse`] if `/R`, `/O`, `/U`,
+    /// `/P` or `/ID` is missing, if `/O` or `/U` is shorter than 32 bytes, or if the key length
+    /// is not 40 to 128 bits; [`EncryptionError::PasswordRequired`] if the empty password does
+    /// not authenticate.
     pub(crate) fn open(dictionary: &EncryptionDictionary, id: Option<&Id>) -> crate::Result<Self> {
         let EncryptionDictionary {
             filter,
@@ -78,6 +92,10 @@ impl Encryption {
             owner,
             user,
             permissions,
+            crypt_filters,
+            stream_filter,
+            string_filter,
+            encrypt_metadata,
         } = dictionary;
 
         if filter.0 != b"Standard" {
@@ -91,12 +109,23 @@ impl Encryption {
         let revision = match (version, revision) {
             (1 | 2, 2) => 2,
             (1 | 2, 3) => 3,
+            (4, 4) => 4,
             _ => {
                 return Err(Error::Encrypted(EncryptionError::UnsupportedVersion {
                     version: *version,
                     revision,
                 }))
             }
+        };
+
+        // Before version 4, `/CF`, `/StmF`, `/StrF` and `/EncryptMetadata` mean nothing.
+        let (filters, streams, strings, encrypt_metadata) = if revision == 4 {
+            let filters = methods(crypt_filters.as_ref())?;
+            let streams = resolve(stream_filter, &filters);
+            let strings = resolve(string_filter, &filters);
+            (filters, streams, strings, *encrypt_metadata)
+        } else {
+            (HashMap::new(), Method::Rc4, Method::Rc4, true)
         };
 
         let owner = first_32_bytes(
@@ -114,13 +143,19 @@ impl Encryption {
             .ok_or_else(|| malformed("encrypted document without /ID"))?
             .creation();
 
+        let key_length = key_length(revision, *length, || {
+            crypt_filters
+                .as_ref()
+                .and_then(|filters| filters.get(stream_filter))
+                .and_then(|filter| filter.length)
+        })?;
         let key = file_key(
             owner,
             permissions,
             id,
             revision,
-            key_length(revision, *length)?,
-            true,
+            key_length,
+            encrypt_metadata,
         )?;
         if !authenticates(&key, user, id, revision)? {
             return Err(Error::Encrypted(EncryptionError::PasswordRequired));
@@ -128,22 +163,36 @@ impl Encryption {
 
         Ok(Self {
             key,
-            streams: Method::Rc4,
-            strings: Method::Rc4,
+            streams,
+            strings,
+            filters,
+            encrypt_metadata,
         })
     }
 
-    /// Decrypt the raw content of a stream of the indirect object `id`.
+    /// Decrypt the raw content of a stream of the indirect object `id`, described by `crypt`.
+    ///
+    /// The stream's own crypt filter, if it names one, overrides `/StmF`, still with the object
+    /// key (pdf.js does the same, though 7.4.10 says the key is used as is). A metadata stream
+    /// of a document whose `/EncryptMetadata` is false is left as is.
     pub(crate) fn decrypt_stream<'a>(
         &self,
         id: ReferenceId,
         bytes: &'a [u8],
+        crypt: StreamCrypt<'_>,
     ) -> ModalResult<Cow<'a, [u8]>> {
-        if self.streams == Method::Identity {
+        if crypt.metadata && !self.encrypt_metadata {
+            return Ok(Cow::Borrowed(bytes));
+        }
+        let method = match crypt.filter {
+            Some(name) => resolve(name, &self.filters),
+            None => self.streams,
+        };
+        if method == Method::Identity {
             return Ok(Cow::Borrowed(bytes));
         }
         let mut bytes = bytes.to_vec();
-        self.streams.decrypt(&self.key, id, &mut bytes)?;
+        method.decrypt(&self.key, id, &mut bytes)?;
         Ok(Cow::Owned(bytes))
     }
 
@@ -158,18 +207,72 @@ impl Encryption {
     }
 }
 
+/// The method of each crypt filter of `/CF` (ISO 32000-2, 7.6.6, Table 25).
+///
+/// A filter without `/CFM`, or with `/CFM /None`, is the identity, with a warning, as pdf.js
+/// reads it. Any `/CFM` but `None`, `V2` and `AESV2` fails with
+/// [`EncryptionError::UnsupportedCryptFilter`], whether or not a stream or string uses it.
+fn methods(filters: Option<&Map<CryptFilterDictionary>>) -> crate::Result<HashMap<Name, Method>> {
+    let Some(filters) = filters else {
+        return Ok(HashMap::new());
+    };
+    filters
+        .iter()
+        .map(|(name, CryptFilterDictionary { method, .. })| {
+            let method = match method {
+                Some(method) if method.0 == b"V2" => Method::Rc4,
+                Some(method) if method.0 == b"AESV2" => Method::Aes128,
+                Some(method) if method.0 != b"None" => {
+                    return Err(Error::Encrypted(EncryptionError::UnsupportedCryptFilter(
+                        method.clone(),
+                    )))
+                }
+                _ => {
+                    tracing::warn!(filter = %name, "crypt filter without a method, read as /Identity");
+                    Method::Identity
+                }
+            };
+            Ok((name.clone(), method))
+        })
+        .collect()
+}
+
+/// The method of the crypt filter `name`: `Identity` is reserved, any other name is looked up
+/// in `filters`, and one missing there is the identity, with a warning, as pdf.js reads it.
+fn resolve(name: &Name, filters: &HashMap<Name, Method>) -> Method {
+    if name.0 == b"Identity" {
+        return Method::Identity;
+    }
+    filters.get(name).copied().unwrap_or_else(|| {
+        tracing::warn!(filter = %name, "crypt filter missing from /CF, read as /Identity");
+        Method::Identity
+    })
+}
+
 /// The file key's length in bytes (ISO 32000-2, Algorithm 2, and pdf.js): always 5 for
-/// revision 2, else `/Length / 8`, 5 when absent.
-fn key_length(revision: u8, length: Option<i64>) -> crate::Result<usize> {
+/// revision 2, else `/Length / 8`. Absent, 5 before revision 4; from revision 4, the
+/// `/Length` of the `/StmF` crypt filter, `stream_filter`, in bytes when below 40 and in bits
+/// otherwise, else 16.
+fn key_length(
+    revision: u8,
+    length: Option<i64>,
+    stream_filter: impl FnOnce() -> Option<i64>,
+) -> crate::Result<usize> {
     if revision == 2 {
         return Ok(5);
     }
-    let Some(bits) = length else {
-        return Ok(5);
+    let bytes = match (length, revision) {
+        (Some(bits), _) => bits / 8,
+        (None, 4) => match stream_filter() {
+            Some(bytes @ ..40) => bytes,
+            Some(bits) => bits / 8,
+            None => 16,
+        },
+        (None, _) => 5,
     };
-    match usize::try_from(bits / 8) {
+    match usize::try_from(bytes) {
         Ok(bytes @ 5..=16) => Ok(bytes),
-        _ => Err(malformed("encryption /Length out of range")),
+        _ => Err(malformed("encryption key length out of range")),
     }
 }
 
@@ -189,4 +292,44 @@ fn malformed(label: &'static str) -> Error {
     let mut error = ContextError::new();
     error.push(StrContext::Label(label));
     Error::Parse(ErrMode::Cut(error))
+}
+
+#[cfg(test)]
+impl Encryption {
+    /// The methods of streams and strings, in that order.
+    pub(crate) fn methods(&self) -> (Method, Method) {
+        (self.streams, self.strings)
+    }
+
+    /// The file key's length in bytes.
+    pub(crate) fn key_length(&self) -> usize {
+        self.key.len()
+    }
+
+    /// `plaintext` encrypted with `method` as a string or stream of the indirect object `id`;
+    /// AES pads it and uses a zero initialisation vector.
+    pub(crate) fn encrypt(&self, method: Method, id: ReferenceId, plaintext: &[u8]) -> Vec<u8> {
+        use aes::Aes128;
+        use cbc::cipher::{BlockModeEncrypt, InOutBuf, KeyIvInit};
+
+        let mut bytes = plaintext.to_vec();
+        match method {
+            Method::Identity => bytes,
+            // RC4 is its own inverse.
+            Method::Rc4 => {
+                decrypt_rc4(&object_key(&self.key, id, false), &mut bytes).unwrap();
+                bytes
+            }
+            Method::Aes128 => {
+                let padding = 16 - bytes.len() % 16;
+                bytes.extend(std::iter::repeat_n(padding as u8, padding));
+                let key = object_key(&self.key, id, true);
+                let mut encryptor =
+                    cbc::Encryptor::<Aes128>::new_from_slices(&key, &[0; 16]).unwrap();
+                let (blocks, _) = InOutBuf::from(bytes.as_mut_slice()).into_chunks();
+                encryptor.encrypt_blocks_inout(blocks);
+                [[0; 16].as_slice(), &bytes].concat()
+            }
+        }
+    }
 }

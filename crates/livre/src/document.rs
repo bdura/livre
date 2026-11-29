@@ -243,9 +243,9 @@ impl Builder for ObjectBuilder<'_> {
     fn decrypt_stream<'a>(
         &self,
         bytes: &'a [u8],
-        _stream: StreamCrypt<'_>,
+        stream: StreamCrypt<'_>,
     ) -> ModalResult<Cow<'a, [u8]>> {
-        self.encryption.decrypt_stream(self.id, bytes)
+        self.encryption.decrypt_stream(self.id, bytes, stream)
     }
 
     fn decrypt_string(&self, bytes: Vec<u8>) -> ModalResult<Vec<u8>> {
@@ -377,8 +377,9 @@ impl InMemoryDocument {
     /// The same as [`Extract::extract`], without a cursor to hold, and with an encrypted
     /// document livre cannot decrypt reported as such.
     ///
-    /// A document encrypted by the `/Standard` security handler, version 1 or 2, whose user
-    /// password is empty, is decrypted: its strings and streams read as plaintext.
+    /// A document encrypted by the `/Standard` security handler, version 1, 2 or 4 (RC4 or
+    /// AES-128), whose user password is empty, is decrypted: its strings and streams read as
+    /// plaintext.
     ///
     /// # Errors
     ///
@@ -399,7 +400,8 @@ impl InMemoryDocument {
 mod tests {
     use super::*;
 
-    use crate::extraction::{Object, PDFString};
+    use crate::encryption::Method;
+    use crate::extraction::{Id, Object, PDFString, Stream};
     use crate::follow_refs::BuildFromRawDict;
     use crate::structure::EncryptionDictionary;
 
@@ -496,11 +498,16 @@ mod tests {
         EncryptionError::UnsupportedVersion { version: 5, revision: 6 },
         "unsupported encryption version"
     )]
-    #[case::v4(
-        "/Encrypt<</Filter/Standard/V 4/R 4/Length 128/CF<</StdCF<</CFM/V2/Length 16>>>>\
-         /StmF/StdCF/StrF/StdCF/O<00>/U<00>/P -4>>",
-        EncryptionError::UnsupportedVersion { version: 4, revision: 4 },
-        "unsupported encryption version"
+    #[case::aesv3(
+        &v4("/CF<</StdCF<</CFM/AESV3/Length 32>>>>/StmF/StdCF/StrF/StdCF"),
+        EncryptionError::UnsupportedCryptFilter("AESV3".into()),
+        "unsupported crypt filter method"
+    )]
+    // Refused though neither `/StmF` nor `/StrF` names it.
+    #[case::unknown_method(
+        &v4("/CF<</StdCF<</CFM/AESV2>>/Other<</CFM/Foo>>>>/StmF/StdCF/StrF/StdCF"),
+        EncryptionError::UnsupportedCryptFilter("Foo".into()),
+        "unsupported crypt filter method"
     )]
     #[case::password(
         &RC4_40.replace("/U<b3", "/U<b4"),
@@ -760,5 +767,195 @@ mod tests {
         let debug = format!("{:?}", document.builder.encryption);
         assert!(debug.starts_with("Some(Encryption {"), "{debug}");
         assert!(!debug.contains("key"), "{debug}");
+    }
+    /// `/O` of `tests/resources/text-aes-128.pdf`, which `text-aes-128-cleartext.pdf` shares.
+    const AES_O: &str = "566fa873ee33c797cd3b904fdadf814afa34df9a38f6ed41b984e2c6da2aa6f5";
+    /// `/U` of `text-aes-128.pdf`, for a 16-byte key with metadata encrypted.
+    const AES_U: &str = "e21cc3d13b0faa9934db7d20f11e333e0021446990b9e4114071a4d9104984c1";
+    /// `/U` of `text-aes-128-cleartext.pdf`, for a 16-byte key with metadata in the clear.
+    const CLEARTEXT_U: &str = "b7ae61ae5fe831ccd7979c155d4f926c0021446990b9e4114071a4d9104984c1";
+    /// The `/ID` of every encrypted fixture.
+    const ID: &str = "/ID[<31415926535897932384626433832795><31415926535897932384626433832795>]";
+
+    /// A version 4 `/Encrypt` and `/ID`, with the AES fixtures' `/O`, `/U` and `/P`, and
+    /// `entries` for the crypt filters. The empty password opens it only with a 16-byte key.
+    fn v4(entries: &str) -> String {
+        format!("/Encrypt<</Filter/Standard/V 4/R 4/O<{AES_O}>/U<{AES_U}>/P -4{entries}>>{ID}")
+    }
+
+    /// The state opened from the version 4 dictionary with `entries`, and its `/U`.
+    fn open_v4(entries: &str, user: &str) -> crate::Result<Encryption> {
+        let dictionary = format!("<</Filter/Standard/V 4/R 4/O<{AES_O}>/U<{user}>/P -4{entries}>>");
+        let dictionary: EncryptionDictionary =
+            extract(&mut dictionary.as_bytes().as_ref()).unwrap();
+        let id: Id = extract(&mut ID.trim_start_matches("/ID").as_bytes().as_ref()).unwrap();
+        Encryption::open(&dictionary, Some(&id))
+    }
+
+    #[rstest::rstest]
+    #[case::aes(
+        "/Length 128/CF<</StdCF<</CFM/AESV2/Length 16>>>>/StmF/StdCF/StrF/StdCF",
+        (Method::Aes128, Method::Aes128)
+    )]
+    // No top-level `/Length`: the crypt filter's, in bytes, sets the key length.
+    #[case::rc4_16_bytes(
+        "/CF<</StdCF<</CFM/V2/Length 16>>>>/StmF/StdCF/StrF/StdCF",
+        (Method::Rc4, Method::Rc4)
+    )]
+    // Some writers give the crypt filter's `/Length` in bits.
+    #[case::length_in_bits(
+        "/CF<</StdCF<</CFM/V2/Length 128>>>>/StmF/StdCF/StrF/StdCF",
+        (Method::Rc4, Method::Rc4)
+    )]
+    // No `/Length` anywhere: 16 bytes.
+    #[case::no_length(
+        "/CF<</StdCF<</CFM/AESV2>>>>/StmF/StdCF/StrF/StdCF",
+        (Method::Aes128, Method::Aes128)
+    )]
+    #[case::identity_strings(
+        "/CF<</StdCF<</CFM/AESV2/Length 16>>>>/StmF/StdCF/StrF/Identity",
+        (Method::Aes128, Method::Identity)
+    )]
+    #[case::defaults("", (Method::Identity, Method::Identity))]
+    fn crypt_filters_resolve(#[case] entries: &str, #[case] expected: (Method, Method)) {
+        let encryption = open_v4(entries, AES_U).unwrap();
+        assert_eq!(encryption.methods(), expected);
+        assert_eq!(encryption.key_length(), 16);
+        // The whole document opens too.
+        assert!(
+            InMemoryDocument::from_bytes(document_with_encrypt(&v4(entries)).as_bytes()).is_ok()
+        );
+    }
+
+    #[tracing_test::traced_test]
+    #[rstest::rstest]
+    #[case::method_none(
+        "/CF<</StdCF<</CFM/None>>>>/StmF/StdCF/StrF/StdCF",
+        "crypt filter without a method"
+    )]
+    #[case::no_method(
+        "/CF<</StdCF<</Length 16>>>>/StmF/StdCF/StrF/StdCF",
+        "crypt filter without a method"
+    )]
+    #[case::missing(
+        "/CF<</StdCF<</CFM/AESV2>>>>/StmF/Missing/StrF/Missing",
+        "crypt filter missing from /CF"
+    )]
+    fn unusable_crypt_filter_is_identity(#[case] entries: &str, #[case] warning: &str) {
+        let encryption = open_v4(entries, AES_U).unwrap();
+        assert_eq!(encryption.methods(), (Method::Identity, Method::Identity));
+        assert!(logs_contain(warning));
+    }
+
+    /// `/CF` of the scoped-builder tests: AES for streams and strings, and an RC4 filter a
+    /// stream can name.
+    const AES_FILTERS: &str = "/CF<</StdCF<</CFM/AESV2/Length 16>>/RC4CF<</CFM/V2/Length 16>>>>\
+        /StmF/StdCF/StrF/StdCF";
+
+    /// A builder over one object, `object(id)`, of a document encrypted with `encryption`.
+    fn builder_over(
+        encryption: &Encryption,
+        object: impl Fn(ReferenceId) -> Vec<u8>,
+    ) -> InMemoryBuilder {
+        let id = ReferenceId::from((5, 0));
+        InMemoryBuilder {
+            input: object(id),
+            xrefs: [(id, RefLocation::Plain(0))].into(),
+            object_streams: ObjectStreamCache::default(),
+            encryption: Some(encryption.clone()),
+        }
+    }
+
+    /// Object 5 0, a stream with the dictionary entries `entries` holding `content`.
+    fn stream_object(entries: &str, content: &[u8]) -> Vec<u8> {
+        [
+            format!("5 0 obj\n<</Length {}{entries}>>stream\n", content.len()).as_bytes(),
+            content,
+            b"\nendstream\nendobj\n",
+        ]
+        .concat()
+    }
+
+    fn build_stream(builder: &InMemoryBuilder) -> Vec<u8> {
+        let stream: Stream<()> = builder.build_reference((5, 0).into()).unwrap();
+        stream.content
+    }
+
+    const PLAINTEXT: &[u8] = b"BT (Longtemps) Tj ET";
+
+    #[test]
+    fn strings_and_streams_follow_their_own_filter() {
+        let encryption = open_v4(
+            "/CF<</StdCF<</CFM/AESV2/Length 16>>>>/StmF/StdCF/StrF/Identity",
+            AES_U,
+        )
+        .unwrap();
+
+        let string = builder_over(&encryption, |_| b"5 0 obj\n(Longtemps)\nendobj\n".to_vec());
+        let PDFString(string) = string.build_reference((5, 0).into()).unwrap();
+        assert_eq!(string, b"Longtemps");
+
+        let stream = builder_over(&encryption, |id| {
+            stream_object("", &encryption.encrypt(Method::Aes128, id, PLAINTEXT))
+        });
+        assert_eq!(build_stream(&stream), PLAINTEXT);
+    }
+
+    #[test]
+    fn unnamed_crypt_filter_leaves_the_stream_as_stored() {
+        let encryption = open_v4(AES_FILTERS, AES_U).unwrap();
+        let builder = builder_over(&encryption, |_| stream_object("/Filter/Crypt", PLAINTEXT));
+        assert_eq!(build_stream(&builder), PLAINTEXT);
+    }
+
+    /// A stream's own crypt filter overrides `/StmF`, with the object key (`design.md` §8.3).
+    #[test]
+    fn named_crypt_filter_overrides_the_stream_filter() {
+        let encryption = open_v4(AES_FILTERS, AES_U).unwrap();
+        let builder = builder_over(&encryption, |id| {
+            stream_object(
+                "/Filter/Crypt/DecodeParms<</Name/RC4CF>>",
+                &encryption.encrypt(Method::Rc4, id, PLAINTEXT),
+            )
+        });
+        assert_eq!(build_stream(&builder), PLAINTEXT);
+    }
+
+    #[rstest::rstest]
+    #[case::encrypted("", AES_U, true)]
+    #[case::cleartext("/EncryptMetadata false", CLEARTEXT_U, false)]
+    fn metadata_is_decrypted_as_encrypt_metadata_says(
+        #[case] flag: &str,
+        #[case] user: &str,
+        #[case] encrypted: bool,
+    ) {
+        let encryption = open_v4(&format!("{AES_FILTERS}{flag}"), user).unwrap();
+        let builder = builder_over(&encryption, |id| {
+            let stored = if encrypted {
+                encryption.encrypt(Method::Aes128, id, PLAINTEXT)
+            } else {
+                PLAINTEXT.to_vec()
+            };
+            stream_object("/Type/Metadata/Subtype/XML", &stored)
+        });
+        assert_eq!(build_stream(&builder), PLAINTEXT);
+    }
+
+    /// Strings of an object read from an object stream are not decrypted twice: the
+    /// `/Info` dictionary is object 2 0 in `text-aes-128.pdf`, and 3 0 inside an object
+    /// stream in `text-aes-128-objstm.pdf`.
+    #[test]
+    fn strings_in_an_object_stream_are_decrypted_once() {
+        let plain = read_resource("tests/resources/text-aes-128.pdf").builder;
+        let compressed = read_resource("tests/resources/text-aes-128-objstm.pdf").builder;
+        assert!(matches!(
+            compressed.xrefs[&ReferenceId::from((3, 0))],
+            RefLocation::Compressed { .. }
+        ));
+
+        let expected: Info = plain.build_reference((2, 0).into()).unwrap();
+        let actual: Info = compressed.build_reference((3, 0).into()).unwrap();
+        assert_eq!(expected.producer.0, PRODUCER);
+        assert_eq!(actual.producer, expected.producer);
     }
 }

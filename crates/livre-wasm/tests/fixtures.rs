@@ -14,6 +14,11 @@ const TEXT_XREF_STREAM: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../livre/tests/resources/text-xref-stream.pdf"
 ));
+/// `text.pdf` encrypted with AES-128 by qpdf, empty user password.
+const TEXT_AES_128: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../livre/tests/resources/text-aes-128.pdf"
+));
 /// Text state set outside or before `BT`, carried into later text objects.
 const FONT_BEFORE_BT: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -110,6 +115,25 @@ fn xref_stream_pdf_parses_without_errors() {
     let analysis = analyze(TEXT_XREF_STREAM);
     assert_clean(&analysis, 1);
     assert_eq!(first_page_runs(&analysis), first_page_runs(&analyze(TEXT)));
+}
+
+/// The runs of every page.
+fn all_runs(analysis: &Analysis) -> Vec<&Run> {
+    analysis
+        .pages
+        .iter()
+        .flat_map(|page| &page.text_objects)
+        .flat_map(|object| &object.runs)
+        .collect()
+}
+
+#[test]
+fn aes_128_pdf_decrypts_like_text_pdf() {
+    let analysis = analyze(TEXT_AES_128);
+    assert_eq!(analysis.document, None);
+    let expected = all_runs(&analyze(TEXT)).len();
+    assert!(expected > 0);
+    assert_eq!(all_runs(&analysis).len(), expected);
 }
 
 #[test]

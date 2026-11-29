@@ -48,7 +48,7 @@ pub enum EncryptionError {
     /// one livre reads.
     #[error(
         "version {version}, revision {revision} of the Standard security handler is not \
-         supported (livre reads versions 1 and 2)"
+         supported (livre reads versions 1, 2 and 4)"
     )]
     UnsupportedVersion {
         /// The dictionary's `/V`.

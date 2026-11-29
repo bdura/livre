@@ -3,7 +3,7 @@ use std::{fs::File, io::Read};
 use livre::{
     content::{operators::Operator, DefaultUser, Point, Run, TextObjects},
     extraction::{multicomment0, Extract},
-    InMemoryDocument,
+    EncryptionError, Error, InMemoryDocument,
 };
 use rstest::rstest;
 use winnow::{
@@ -43,6 +43,9 @@ fn runs(path: &str) -> Vec<Run> {
 #[case("tests/resources/text-xref-stream.pdf")]
 #[case("tests/resources/text-rc4-40.pdf")]
 #[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
 fn test_content(#[case] path: &str) {
     for Run { start, text, .. } in runs(path) {
         println!("- {:?} {:?}", start, text);
@@ -54,6 +57,9 @@ fn test_content(#[case] path: &str) {
 #[rstest]
 #[case("tests/resources/text-rc4-40.pdf")]
 #[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
 fn encrypted_runs_match_text_pdf(#[case] path: &str) {
     let summary = |runs: Vec<Run>| -> Vec<_> {
         runs.into_iter()
@@ -70,6 +76,17 @@ fn encrypted_runs_match_text_pdf(#[case] path: &str) {
     assert_eq!(summary(runs(path)), expected);
 }
 
+/// `text-aes-128-user.pdf` has a user password: livre, which only tries the empty one, says so.
+#[test]
+fn user_password_is_required() {
+    let bytes = std::fs::read("tests/resources/text-aes-128-user.pdf").unwrap();
+    let result = InMemoryDocument::from_bytes(&bytes);
+    assert!(matches!(
+        result,
+        Err(Error::Encrypted(EncryptionError::PasswordRequired))
+    ));
+}
+
 /// `text.pdf` (Skia output) flips the page with `1 0 0 -1 0 792 cm` and positions every line
 /// with its own `q .75 0 0 .75 72 Y cm … Q`, `Y` running from `72` to `362.92529`. Inside, every
 /// text object sets `1 0 0 -1 X .47981739 Tm` then `0 -13.2773438 Td`, so a run sits at
@@ -80,6 +97,9 @@ fn encrypted_runs_match_text_pdf(#[case] path: &str) {
 #[case("tests/resources/text-xref-stream.pdf")]
 #[case("tests/resources/text-rc4-40.pdf")]
 #[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
 fn runs_are_positioned_through_the_ctm(#[case] path: &str) {
     let runs = runs(path);
 
@@ -456,6 +476,9 @@ fn composite_runs_advance_by_their_cid_widths() {
 #[case("tests/resources/text-xref-stream.pdf")]
 #[case("tests/resources/text-rc4-40.pdf")]
 #[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
 fn text_pdf_first_line_matches_pdfjs(#[case] path: &str) {
     const LINE: &str =
         "Longtemps, je me suis couché de bonne heure. Parfois, à peine ma bougie éteinte, mes yeux";

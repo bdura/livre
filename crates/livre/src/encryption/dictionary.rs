@@ -1,8 +1,10 @@
 //! The encryption dictionary, as written in the file.
 
+use winnow::ModalResult;
+
 use crate::{
-    extraction::{FromRawDict, Name, PDFString},
-    follow_refs::BuildFromRawDict,
+    extraction::{FromRawDict, Map, Name, PDFString, RawDict},
+    follow_refs::{BuildFromRawDict, Builder},
 };
 
 /// A document's encryption dictionary, the value of the trailer's `/Encrypt` entry
@@ -38,6 +40,44 @@ pub struct EncryptionDictionary {
     /// number (7.6.4.2, Table 22).
     #[livre(rename = "P")]
     pub permissions: Option<i64>,
+    /// `/CF`, the crypt filters of version 4, by name. `Identity` is reserved and need not
+    /// appear.
+    #[livre(rename = "CF")]
+    pub crypt_filters: Option<Map<CryptFilterDictionary>>,
+    /// `/StmF`, the crypt filter of streams that do not name their own.
+    #[livre(rename = "StmF", default = Name::from("Identity"))]
+    pub stream_filter: Name,
+    /// `/StrF`, the crypt filter of strings.
+    #[livre(rename = "StrF", default = Name::from("Identity"))]
+    pub string_filter: Name,
+    /// Whether streams of `/Type /Metadata` are encrypted too; from revision 4 only.
+    #[livre(default = true)]
+    pub encrypt_metadata: bool,
+}
+
+/// A crypt filter dictionary, an entry of `/CF` (ISO 32000-2, 7.6.6, Table 25).
+#[derive(Debug, Clone, PartialEq, FromRawDict, BuildFromRawDict)]
+#[non_exhaustive]
+pub struct CryptFilterDictionary {
+    /// `/CFM`, the method: `None`, `V2` (RC4), `AESV2` (AES-128) or `AESV3` (AES-256).
+    #[livre(rename = "CFM")]
+    pub method: Option<Name>,
+    /// The key length. In **bytes** for the Standard handler, though some writers use bits.
+    pub length: Option<i64>,
+}
+
+// A generic `Map<T>` cannot have `Build`: `FontMap`, a `Map` too, gets it from `Extract`.
+impl BuildFromRawDict for Map<CryptFilterDictionary> {
+    /// As [`FromRawDict`] for [`Map`], an entry that fails to build is left out.
+    fn build_from_raw_dict<B>(dict: &mut RawDict<'_>, builder: &B) -> ModalResult<Self>
+    where
+        B: Builder,
+    {
+        Ok(dict
+            .drain()
+            .filter_map(|(name, value)| Some((name, value.build(builder).ok()?)))
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -60,8 +100,38 @@ mod tests {
                 owner: Some(PDFString(vec![1, 2])),
                 user: Some(PDFString(b"ab".to_vec())),
                 permissions: Some(-4),
+                crypt_filters: None,
+                stream_filter: "Identity".into(),
+                string_filter: "Identity".into(),
+                encrypt_metadata: true,
             }
         );
+    }
+
+    #[test]
+    fn reads_crypt_filters() {
+        let input =
+            b"<</Filter/Standard/V 4/R 4/CF<</StdCF<</AuthEvent/DocOpen/CFM/AESV2/Length 16>>\
+            /Other<<>>>>/StmF/StdCF/StrF/Other/EncryptMetadata false>>";
+        let dictionary: EncryptionDictionary = extract(&mut input.as_slice().as_ref()).unwrap();
+        let filters = dictionary.crypt_filters.unwrap();
+        assert_eq!(
+            filters[b"StdCF".as_slice()],
+            CryptFilterDictionary {
+                method: Some("AESV2".into()),
+                length: Some(16),
+            }
+        );
+        assert_eq!(
+            filters[b"Other".as_slice()],
+            CryptFilterDictionary {
+                method: None,
+                length: None,
+            }
+        );
+        assert_eq!(dictionary.stream_filter, "StdCF".into());
+        assert_eq!(dictionary.string_filter, "Other".into());
+        assert!(!dictionary.encrypt_metadata);
     }
 
     #[test]

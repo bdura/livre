@@ -190,6 +190,11 @@ impl<'de> RawDict<'de> {
     {
         self.pop(key).map(|value| value.build(builder)).transpose()
     }
+
+    /// Removes every entry, in no particular order.
+    pub fn drain(&mut self) -> impl Iterator<Item = (Name, RawValue<'de>)> + '_ {
+        self.0.drain()
+    }
 }
 
 impl<'de> Extract<'de> for RawDict<'de> {

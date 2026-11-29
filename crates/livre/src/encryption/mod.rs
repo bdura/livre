@@ -17,8 +17,10 @@ mod dictionary;
 mod key;
 mod state;
 
-pub use dictionary::EncryptionDictionary;
+pub use dictionary::{CryptFilterDictionary, EncryptionDictionary};
 pub(crate) use state::Encryption;
+#[cfg(test)]
+pub(crate) use state::Method;
 
 use decrypt::{decrypt_aes, decrypt_rc4};
 use key::{authenticates, file_key, object_key};
