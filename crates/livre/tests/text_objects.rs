@@ -7,8 +7,8 @@ use livre::{
 };
 use rstest::rstest;
 use winnow::{
-    combinator::{eof, iterator, preceded},
-    BStr, Parser,
+    combinator::{iterator, preceded},
+    BStr,
 };
 
 fn read_document(path: &str) -> InMemoryDocument {
@@ -25,20 +25,13 @@ fn runs(path: &str) -> Vec<Run> {
     let mut runs = Vec::new();
 
     for page in doc.pages().unwrap().iter() {
-        let content = page.build_content(&doc).unwrap();
-        let mut stream = BStr::new(&content);
+        let text = page.text(&doc).unwrap();
+        let mut objects = text.text_objects();
 
-        let mut it = iterator(&mut stream, preceded(multicomment0, Operator::extract));
-        let fonts = page.fonts(&doc).unwrap();
-        let mut objects = TextObjects::new(&mut it, &fonts);
-
+        // An operator that fails to parse is an error here: the whole content is read.
         while let Some(text_object) = objects.next_object().unwrap() {
             runs.extend(text_object);
         }
-
-        it.finish().unwrap();
-
-        (multicomment0, eof).parse_next(&mut stream).unwrap();
     }
 
     runs

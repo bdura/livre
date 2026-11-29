@@ -247,7 +247,7 @@ pub struct Run {
 /// The part of a [`TextObject`] that does not borrow the graphics state. The text object
 /// is opened under a short borrow and rebuilt from this under the stream's, once it is
 /// known to show text.
-struct TextObjectState {
+pub(crate) struct TextObjectState {
     matrix: Matrix<Text, User>,
     line_matrix: Matrix<Text, User>,
     /// The strings and `TJ` offsets of the last showing operator not yet yielded, in order.
@@ -503,6 +503,18 @@ where
     ///   the way winnow's `iterator` reports its error through `finish` after the loop. The
     ///   call after that resumes past the text object's `ET`.
     pub fn next_object(&mut self) -> Result<Option<TextObjectStream<'_, 'f, Ops>>> {
+        Ok(self.advance()?.map(|state| self.stream(state)))
+    }
+
+    /// The operator iterator, for callers that know how to ask it why it stopped.
+    pub(crate) fn ops_mut(&mut self) -> &mut Ops {
+        &mut self.ops
+    }
+
+    /// Move to the next text object that shows text and return its state, for
+    /// [`stream`](Self::stream) to lend out. Split from it so that a caller can look at the
+    /// operators after an error or the end, which the borrow of a returned stream forbids.
+    pub(crate) fn advance(&mut self) -> Result<Option<TextObjectState>> {
         match std::mem::replace(&mut self.status, ObjectStatus::Closed) {
             ObjectStatus::Failed(error) => {
                 // Still inside the failed text object: the next call skips to its `ET`.
@@ -519,17 +531,7 @@ where
                 Some(Operator::BeginText(_)) => {
                     self.status = ObjectStatus::Open;
                     if let Some(state) = self.start()? {
-                        let text_object = TextObject::begin(
-                            state,
-                            self.graphics_state.ctm(),
-                            self.graphics_state.text_state_mut(),
-                            self.fonts,
-                        );
-                        return Ok(Some(TextObjectStream {
-                            text_object,
-                            ops: &mut self.ops,
-                            status: &mut self.status,
-                        }));
+                        return Ok(Some(state));
                     }
                 }
                 Some(Operator::GraphicsState(op)) => op.apply(&mut self.graphics_state),
@@ -546,6 +548,21 @@ where
                     tracing::debug!("Skipping operator: {:?}", op);
                 }
             }
+        }
+    }
+
+    /// The stream of the text object [`advance`](Self::advance) just reached.
+    pub(crate) fn stream(&mut self, state: TextObjectState) -> TextObjectStream<'_, 'f, Ops> {
+        let text_object = TextObject::begin(
+            state,
+            self.graphics_state.ctm(),
+            self.graphics_state.text_state_mut(),
+            self.fonts,
+        );
+        TextObjectStream {
+            text_object,
+            ops: &mut self.ops,
+            status: &mut self.status,
         }
     }
 

@@ -15,7 +15,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 livre = { path = "../livre" }
-winnow = "1.0"
 serde = { version = "1", features = ["derive"] }
 # Must equal the `wasm-bindgen-cli` shipped by the flake's locked nixpkgs.
 wasm-bindgen = "=0.2.129"

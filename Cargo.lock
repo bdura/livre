@@ -401,7 +401,6 @@ dependencies = [
  "serde_json",
  "tsify",
  "wasm-bindgen",
- "winnow 1.0.0",
 ]
 
 [[package]]

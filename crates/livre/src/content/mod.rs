@@ -18,6 +18,7 @@
 mod error;
 mod font;
 pub mod operators;
+mod page;
 mod state;
 
 pub use error::ContentError;
@@ -27,6 +28,7 @@ pub use font::{
     SimpleFont, SimpleWidths, ToUnicode, Type3Font, UnicodeText, VerticalMetric, VerticalMetrics,
     Widths, WritingMode,
 };
+pub use page::{PageText, PageTextObjects};
 pub use state::{
     Character, DefaultUser, Displacement, FontSize, Glyph, Matrix, Point, RenderingMode, Run,
     SelectedFont, Text, TextObject, TextObjectStream, TextObjects, TextStateParameters, User,

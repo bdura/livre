@@ -268,6 +268,18 @@ impl Builder for InMemoryDocument {
 }
 
 impl InMemoryDocument {
+    /// Read a document from the bytes of a PDF file, which are copied.
+    ///
+    /// The same as [`Extract::extract`], without a cursor to hold.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Parse`](crate::Error::Parse) if the cross-reference chain or the catalog
+    /// cannot be read.
+    pub fn from_bytes(bytes: &[u8]) -> crate::Result<Self> {
+        Ok(Self::extract(&mut BStr::new(bytes))?)
+    }
+
     pub fn pages(&self) -> ModalResult<Vec<Page>> {
         self.catalog.pages.list_pages(self)
     }
