@@ -3,11 +3,63 @@
 Livre, pronounced [[livʁ]](https://en.wiktionary.org/wiki/file:fr-un_livre-fr-ouest.ogg)
 (the french word for book) aims to be a type-safe utility for parsing PDF documents.
 
-Please note that this is a **very** early release, primarily meant as a motivational
-tool for me to work towards an actually working release in the near future.
+It opens a document, lists its pages and extracts their text: every shown string
+with its decoded text, where it starts and ends on the page, and the position of
+each of its characters. Simple and composite (`Type0`) fonts are read, vertical
+writing included.
 
-This first version already provides a sufficient set of low-level utilities to
-extract all PDF primitive types in a type-safe manner.
+Livre is still young, and its API changes between minor versions. What it does
+not do yet:
+
+- group strings into words, lines or paragraphs: the text comes out as the PDF
+  shows it, one string at a time, with no space or line break added;
+- read text drawn through a form XObject;
+- decode streams compressed with anything other than `FlateDecode`.
+
+## Usage
+
+```toml
+[dependencies]
+livre = "0.6"
+```
+
+```rust
+use livre::InMemoryDocument;
+
+fn print_text(bytes: &[u8]) -> livre::Result<()> {
+    let doc = InMemoryDocument::from_bytes(bytes)?;
+
+    for page in doc.pages()? {
+        let text = page.text(&doc)?;
+        let mut objects = text.text_objects();
+
+        // One text object per `BT … ET`, one run per shown string.
+        while let Some(text_object) = objects.next_object()? {
+            for run in text_object {
+                println!(
+                    "({:.1}, {:.1}) -> ({:.1}, {:.1}): {}",
+                    run.start.x, run.start.y, run.end.x, run.end.y, run.text
+                );
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = std::fs::read("document.pdf")?;
+    print_text(&bytes)?;
+    Ok(())
+}
+```
+
+Positions are in PDF points, in the page's default user space: the origin is at
+the bottom left and `y` grows upwards. Each run also lists its `characters`,
+each with its own start, end and text.
+
+The [`examples`](https://github.com/bdura/livre/tree/main/crates/livre/examples)
+directory has more, and the API is documented on [docs.rs](https://docs.rs/livre).
 
 ## Demo
 
@@ -40,3 +92,10 @@ to get your version.
   - [x] Decoding character codes of simple fonts to text, with each character's
     position
   - [x] Composite (`Type0`) fonts, with vertical writing
+
+## License
+
+Livre is released under the [MIT license](https://github.com/bdura/livre/blob/main/LICENSE).
+The `livre-font-data` crate also ships data files from Adobe under their own
+terms, listed in
+[its own license file](https://github.com/bdura/livre/blob/main/crates/livre-font-data/LICENSE).
