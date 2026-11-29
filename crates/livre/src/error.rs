@@ -23,6 +23,10 @@ pub enum Error {
         /// The parsing error it raised.
         error: ErrMode<ContextError>,
     },
+    /// The document is encrypted (its trailer has an `/Encrypt` entry). Livre does not decrypt,
+    /// so its streams and strings cannot be read.
+    #[error("the document is encrypted, which livre does not support")]
+    Encrypted,
     /// The operators were read, but do not form valid text objects.
     #[error(transparent)]
     Content(#[from] ContentError),

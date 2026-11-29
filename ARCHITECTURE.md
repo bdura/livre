@@ -95,10 +95,12 @@ for page in doc.pages()? {
 }
 ```
 
-`InMemoryDocument::from_bytes` wraps `InMemoryDocument::extract`, which:
+`InMemoryDocument::from_bytes` and `InMemoryDocument::extract` share one reading routine,
+which:
 
 1. Finds the `startxref` marker at the end of the file
-2. Locates and parses the cross-reference table and trailer
+2. Locates and parses the cross-reference table and trailer, and stops with
+   `Error::Encrypted` if that newest trailer has an `/Encrypt` entry
 3. Follows any previous cross-reference table links to build the complete xref
    mapping
 4. Constructs an `InMemoryBuilder` with the cross-reference data and raw input

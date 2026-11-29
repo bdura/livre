@@ -1,5 +1,5 @@
 use crate::{
-    extraction::{FromRawDict, Id, Reference},
+    extraction::{FromRawDict, Id, Object, Reference},
     structure::Catalog,
 };
 
@@ -38,7 +38,10 @@ pub struct Trailer {
     /// Reference to the PDF catalog. Shall be an indirect reference.
     pub root: Reference<Catalog>,
 
-    // pub encrypt: Encrypt,
+    /// The document's encryption dictionary, present if and only if the document is encrypted
+    /// (ISO 32000-2, 7.5.5, Table 15). Held only to know it is there: livre does not decrypt.
+    pub encrypt: Option<Object>,
+
     // The PDF file’s [information dictionary](Info).
     // Not required.
     // pub info: Option<Reference<Info>>,
@@ -84,6 +87,7 @@ mod tests {
             id: Some([[0x2b, 0x55, 0x2b, 0x55], [0x0a, 0x12, 0x2b, 0x55]].into()),
             prev: Some(116),
             root: Reference::from((90794, 0)),
+            encrypt: None,
             //info: TypedReference::new(90792, 0), 
         }
     )]

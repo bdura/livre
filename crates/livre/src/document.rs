@@ -6,7 +6,7 @@ use std::{
 };
 
 use winnow::{
-    error::{ContextError, ErrMode},
+    error::{ContextError, ErrMode, StrContext},
     BStr, ModalResult,
 };
 
@@ -206,7 +206,27 @@ pub struct InMemoryDocument {
 }
 
 impl Extract<'_> for InMemoryDocument {
+    /// The same as [`InMemoryDocument::from_bytes`], except that an encrypted document is
+    /// a cut error labelled `encrypted document`.
     fn extract(i: &mut &BStr) -> winnow::ModalResult<Self> {
+        Self::read(i).map_err(|error| match error {
+            crate::Error::Parse(error) => error,
+            crate::Error::Encrypted => {
+                let mut error = ContextError::new();
+                error.push(StrContext::Label("encrypted document"));
+                ErrMode::Cut(error)
+            }
+            // `read` never returns these, but a match must cover them.
+            crate::Error::Operators { .. } | crate::Error::Content(_) => {
+                ErrMode::Cut(ContextError::new())
+            }
+        })
+    }
+}
+
+impl InMemoryDocument {
+    /// Follow the cross-reference chain from `startxref`, then build the catalog.
+    fn read(i: &mut &BStr) -> crate::Result<Self> {
         let input = *i;
 
         let StartXRef(start) = StartXRef::find(i)?;
@@ -233,8 +253,14 @@ impl Extract<'_> for InMemoryDocument {
                         prev,
                         root: section_root,
                         id: _,
+                        encrypt,
                     },
             } = extract(i)?;
+            // The newest trailer decides: an update repeats the whole trailer, and livre
+            // cannot read the streams and strings of an encrypted document.
+            if root.is_none() && encrypt.is_some() {
+                return Err(crate::Error::Encrypted);
+            }
             for (id, location) in xrefs {
                 cross_references.entry(id).or_insert(location);
             }
@@ -270,14 +296,16 @@ impl Builder for InMemoryDocument {
 impl InMemoryDocument {
     /// Read a document from the bytes of a PDF file, which are copied.
     ///
-    /// The same as [`Extract::extract`], without a cursor to hold.
+    /// The same as [`Extract::extract`], without a cursor to hold, and with an encrypted
+    /// document reported as such.
     ///
     /// # Errors
     ///
-    /// [`Error::Parse`](crate::Error::Parse) if the cross-reference chain or the catalog
-    /// cannot be read.
+    /// [`Error::Encrypted`](crate::Error::Encrypted) if the newest trailer has an `/Encrypt`
+    /// entry, [`Error::Parse`](crate::Error::Parse) if the cross-reference chain or the
+    /// catalog cannot be read.
     pub fn from_bytes(bytes: &[u8]) -> crate::Result<Self> {
-        Ok(Self::extract(&mut BStr::new(bytes))?)
+        Self::read(&mut BStr::new(bytes))
     }
 
     pub fn pages(&self) -> ModalResult<Vec<Page>> {
@@ -338,6 +366,43 @@ mod tests {
             document.builder.xrefs[&ReferenceId::from((1, 0))],
             RefLocation::Plain(new_catalog)
         );
+    }
+
+    /// A one-object document whose trailer carries `encrypt`, an `/Encrypt` value or nothing.
+    fn document_with_encrypt(encrypt: &str) -> String {
+        let mut input = String::from("%PDF-1.7\n");
+        let catalog = input.len();
+        input += "1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n";
+        let pages = input.len();
+        input += "2 0 obj\n<</Type/Pages/Kids[]/Count 0>>\nendobj\n";
+        let xref = input.len();
+        input += &format!(
+            "xref\n0 3\n0000000000 65535 f \n{catalog:010} 00000 n \n{pages:010} 00000 n \n\
+             trailer\n<</Size 3/Root 1 0 R{encrypt}>>\nstartxref\n{xref}\n%%EOF\n"
+        );
+        input
+    }
+
+    #[test]
+    fn unencrypted_document_reads() {
+        assert!(InMemoryDocument::from_bytes(document_with_encrypt("").as_bytes()).is_ok());
+    }
+
+    #[rstest::rstest]
+    #[case::indirect("/Encrypt 9 0 R")]
+    #[case::direct("/Encrypt<</Filter/Standard/V 1/R 2/O<00>/U<00>/P -4>>")]
+    fn encrypted_document_is_reported(#[case] encrypt: &str) {
+        let input = document_with_encrypt(encrypt);
+
+        let result = InMemoryDocument::from_bytes(input.as_bytes());
+        assert!(matches!(result, Err(crate::Error::Encrypted)));
+
+        // Through `Extract`, the error is winnow's, labelled.
+        let Err(ErrMode::Cut(error)) = InMemoryDocument::extract(&mut input.as_bytes().as_ref())
+        else {
+            panic!("an encrypted document is a cut error");
+        };
+        assert!(error.to_string().contains("encrypted document"));
     }
 
     #[test]
