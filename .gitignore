@@ -1,4 +1,6 @@
 /target
+# The link `nix build` leaves behind.
+/result
 
 # Demo artefacts, assembled by `nix build .#demo`.
 demo/pkg/

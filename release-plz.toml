@@ -2,3 +2,6 @@
 [[package]]
 name = "livre-wasm"
 release = false
+# Said twice with the manifest's `publish = false`: release-plz before 0.4.2
+# refuses to run when its own setting is left to default to true.
+publish = false
