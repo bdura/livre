@@ -247,11 +247,16 @@ and the root manifest only lists the members and their shared package metadata.
     └── resources/            # Test PDF files
 ```
 
-Most fixtures in `tests/resources/` are hand-picked PDFs. Generated ones (today
-`text-xref-stream.pdf`, `text.pdf` rewritten by qpdf with object streams and
-a cross-reference stream using `/Predictor 12`) come from `nix/fixtures.nix`:
-`nix run .#fixtures` regenerates them in place, and the `fixtures` flake check
-fails when the committed files drift from what it produces.
+Most fixtures in `tests/resources/` are hand-picked PDFs. Generated ones are
+rewrites of `text.pdf` by qpdf: `text-xref-stream.pdf`, with object streams
+and a cross-reference stream using `/Predictor 12`, and six encrypted with
+the `/Standard` handler, all with an empty user password except the last:
+`text-rc4-40.pdf` (V1/R2), `text-rc4-128.pdf` (V2/R3), `text-aes-128.pdf`
+(V4/R4, AES-128), `text-aes-128-objstm.pdf` (the same, with object streams),
+`text-aes-128-cleartext.pdf` (`/EncryptMetadata false`) and `text-aes-128-user.pdf`
+(user password `user`). They come from `nix/fixtures.nix`: `nix run .#fixtures`
+regenerates them in place, and the `fixtures` flake check fails when the committed
+files drift from what it produces.
 
 ### `crates/livre-derive/`
 
