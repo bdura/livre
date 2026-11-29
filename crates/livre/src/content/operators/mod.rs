@@ -31,13 +31,16 @@ use text::{
 use winnow::{
     combinator::{fail, peek, preceded, repeat, trace},
     dispatch,
-    error::ErrMode,
+    error::{ContextError, ErrMode},
     token::any,
     BStr, ModalResult, Parser,
 };
 
-use crate::extraction::{
-    multicomment0, recognize_angled, take_till_delimiter, Brackets, Extract, Name, Parentheses,
+use crate::{
+    extraction::{
+        multicomment0, recognize_angled, take_till_delimiter, Brackets, Extract, Name, Parentheses,
+    },
+    Error,
 };
 
 /// Content stream operator.
@@ -104,6 +107,85 @@ impl std::fmt::Display for OperatorName {
         f.write_str(&String::from_utf8_lossy(self.as_bytes()))
     }
 }
+
+/// The operators of a content stream, in order.
+///
+/// Skips the white-space and comments between them. Stops at the end of the content, or at
+/// the first operator that cannot be parsed: [`finish`](Self::finish) tells the two apart.
+///
+/// ```
+/// use livre::content::operators::{Operator, Operators};
+///
+/// let mut operators = Operators::new(b"BT % a comment\n/F1 12 Tf ET");
+/// assert_eq!(operators.by_ref().count(), 3);
+/// operators.finish()?;
+/// # Ok::<(), livre::Error>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct Operators<'a> {
+    /// What is left to parse. Empty once the iterator has stopped.
+    rest: &'a BStr,
+    /// The length of the whole content, which gives the offset of `rest`.
+    len: usize,
+    /// Why the iterator stopped early, with the offset of the operator that failed.
+    failure: Option<(usize, ErrMode<ContextError>)>,
+}
+
+impl<'a> Operators<'a> {
+    /// Start at the top of `content`, a decoded content stream.
+    pub fn new(content: &'a [u8]) -> Self {
+        Self {
+            rest: BStr::new(content),
+            len: content.len(),
+            failure: None,
+        }
+    }
+
+    /// The error that stopped the iterator, if one did.
+    ///
+    /// The error is returned once: a later call is `Ok`. Called before the iterator is
+    /// exhausted, it is `Ok` too.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Operators`] if an operator could not be parsed, with its byte offset in the
+    /// content.
+    pub fn finish(&mut self) -> Result<(), Error> {
+        match self.failure.take() {
+            Some((offset, error)) => Err(Error::Operators { offset, error }),
+            None => Ok(()),
+        }
+    }
+
+    fn try_next(&mut self) -> ModalResult<Option<Operator>> {
+        multicomment0(&mut self.rest)?;
+        if self.rest.is_empty() {
+            return Ok(None);
+        }
+        Operator::extract(&mut self.rest).map(Some)
+    }
+}
+
+impl Iterator for Operators<'_> {
+    type Item = Operator;
+
+    fn next(&mut self) -> Option<Operator> {
+        let start = self.rest;
+        match self.try_next() {
+            Ok(operator) => operator,
+            Err(error) => {
+                // Past the white-space before the operator, when skipping it succeeded.
+                let mut failed = start;
+                let _ = multicomment0(&mut failed);
+                self.failure = Some((self.len - failed.len(), error));
+                self.rest = BStr::new(b"");
+                None
+            }
+        }
+    }
+}
+
+impl std::iter::FusedIterator for Operators<'_> {}
 
 macro_rules! impl_from {
     ($($t:ident,)+) => {

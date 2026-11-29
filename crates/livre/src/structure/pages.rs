@@ -6,7 +6,7 @@ use winnow::{
 };
 
 use crate::{
-    content::{Font, Fonts},
+    content::{Font, Fonts, PageText},
     extraction::{
         extract, Extract, FromRawDict, MaybeArray, Name, OptRef, RawDict, Rectangle, Reference,
         ReferenceId, Stream,
@@ -210,6 +210,23 @@ impl Page {
         }
 
         Ok(content)
+    }
+
+    /// The page's decoded content together with its fonts: what reading its text takes.
+    /// See [`PageText`] for the loop over its text objects.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Parse`](crate::Error::Parse) for any error of
+    /// [`build_content`](Self::build_content) or [`fonts`](Self::fonts).
+    pub fn text<B>(&self, builder: &B) -> crate::Result<PageText>
+    where
+        B: Builder,
+    {
+        Ok(PageText::new(
+            self.build_content(builder)?,
+            self.fonts(builder)?,
+        ))
     }
 
     /// The fonts the page's content streams can select, resolved through `builder`: every

@@ -1,12 +1,7 @@
 use livre::{
-    content::{operators::Operator, Code, DefaultUser, Font, Fonts, TextObjects},
-    extraction::{multicomment0, Extract},
+    content::{Code, DefaultUser, Font, PageText},
     structure::Page as LivrePage,
-    InMemoryDocument,
-};
-use winnow::{
-    combinator::{iterator, preceded},
-    BStr,
+    Error, InMemoryDocument,
 };
 
 use crate::dto::{
@@ -43,7 +38,7 @@ pub fn analyze(bytes: &[u8]) -> Analysis {
         pages: Vec::new(),
     };
 
-    let doc = match InMemoryDocument::extract(&mut BStr::new(bytes)) {
+    let doc = match InMemoryDocument::from_bytes(bytes) {
         Ok(doc) => doc,
         Err(e) => {
             analysis.document = Some(stage_error(Stage::Document, e));
@@ -91,36 +86,35 @@ fn analyze_page(doc: &InMemoryDocument, index: usize, page: &LivrePage) -> Page 
         error: None,
     };
 
-    let content = page
-        .build_content(doc)
-        .and_then(|content| Ok((content, page.fonts(doc)?)));
-    match content {
-        Ok((content, fonts)) => {
-            out.error = extract_text_objects(&content, &fonts, &mut out.text_objects)
-        }
+    match page.text(doc) {
+        Ok(text) => out.error = extract_text_objects(&text, &mut out.text_objects),
         Err(e) => out.error = Some(stage_error(Stage::Content, e)),
     }
 
     out
 }
 
-/// Push the text objects of `content` onto `text_objects`, returning the error that
+/// Push the text objects of `text` onto `text_objects`, returning the error that
 /// stopped the parse, if any.
-fn extract_text_objects(
-    content: &[u8],
-    fonts: &Fonts,
-    text_objects: &mut Vec<TextObject>,
-) -> Option<StageError> {
-    let mut input = BStr::new(content);
-    let mut it = iterator(&mut input, preceded(multicomment0, Operator::extract));
-    // One per content stream: a `cm` or a `Tf` at the top of the page applies to every
-    // text object below it.
-    let mut objects = TextObjects::new(&mut it, fonts);
+fn extract_text_objects(text: &PageText, text_objects: &mut Vec<TextObject>) -> Option<StageError> {
+    let mut objects = text.text_objects();
 
     loop {
         let mut stream = match objects.next_object() {
             Ok(Some(stream)) => stream,
-            Ok(None) => break,
+            Ok(None) => return None,
+            // An operator livre cannot parse: whatever starts there is shown.
+            Err(Error::Operators { offset, .. }) => {
+                let leftover = &text.content()[offset..];
+                let preview = &leftover[..LEFTOVER_PREVIEW.min(leftover.len())];
+                return Some(StageError {
+                    stage: Stage::Operators,
+                    message: format!(
+                        "unparsed content from: {}",
+                        String::from_utf8_lossy(preview)
+                    ),
+                });
+            }
             Err(e) => return Some(stage_error(Stage::TextObject, e)),
         };
 
@@ -166,25 +160,6 @@ fn extract_text_objects(
         }
         text_objects.push(TextObject { runs });
     }
-
-    if let Err(e) = it.finish() {
-        return Some(stage_error(Stage::Operators, e));
-    }
-
-    // An operator livre cannot parse stops the iterator without an error: whatever
-    // remains past the trailing whitespace is that operator onwards.
-    if multicomment0(&mut input).is_ok() && !input.is_empty() {
-        let preview = &input[..LEFTOVER_PREVIEW.min(input.len())];
-        return Some(StageError {
-            stage: Stage::Operators,
-            message: format!(
-                "unparsed content from: {}",
-                String::from_utf8_lossy(preview)
-            ),
-        });
-    }
-
-    None
 }
 
 fn point(point: livre::content::Point<DefaultUser>) -> Point {

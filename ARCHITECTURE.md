@@ -82,14 +82,21 @@ Execution begins in `crates/livre/src/lib.rs` which exports the main
 `InMemoryDocument` type. The primary entry point for users is:
 
 ```rust
-use livre::{extraction::Extract, InMemoryDocument};
-use winnow::BStr;
+use livre::InMemoryDocument;
 
-let mut input: &BStr = &include_bytes!("document.pdf")[..];
-let doc = InMemoryDocument::extract(&mut input)?;
+let bytes = std::fs::read("document.pdf")?;
+let doc = InMemoryDocument::from_bytes(&bytes)?;
+
+for page in doc.pages()? {
+    let text = page.text(&doc)?;
+    let mut objects = text.text_objects();
+    while let Some(text_object) = objects.next_object()? {
+        for run in text_object { /* run.start, run.end, run.text */ }
+    }
+}
 ```
 
-The `InMemoryDocument::extract` function:
+`InMemoryDocument::from_bytes` wraps `InMemoryDocument::extract`, which:
 
 1. Finds the `startxref` marker at the end of the file
 2. Locates and parses the cross-reference table and trailer
@@ -99,8 +106,11 @@ The `InMemoryDocument::extract` function:
 5. Extracts the catalog (root) object
 6. Returns an `InMemoryDocument` containing the catalog and builder
 
-From there, users can call `doc.pages()` to get the page tree, then iterate over
-pages and extract their content.
+From there, `doc.pages()` flattens the page tree, and `Page::text` gathers what
+reading a page's text takes into a `PageText`: the decoded content and the fonts.
+None of this needs `winnow` in the caller's manifest. The pieces stay public for
+callers that want one stage only: `Page::build_content`, `Page::fonts`,
+`Operators` and `TextObjects`.
 
 ## Code Map
 
@@ -132,8 +142,9 @@ and the root manifest only lists the members and their shared package metadata.
 
 ```text
 ├── src/
-│   ├── lib.rs                 # Main exports: InMemoryDocument, module re-exports
+│   ├── lib.rs                 # Main exports: InMemoryDocument, Error, module re-exports
 │   ├── document.rs            # InMemoryDocument, InMemoryBuilder - the main document types
+│   ├── error.rs               # Error: winnow's parsing error, ContentError and an unparsable operator in one type
 │   ├── filtering.rs           # Stream filters (FlateDecode), each carrying its /DecodeParms
 │   ├── filtering/
 │   │   └── predictor.rs       # Predictor, validated from /DecodeParms; undoes PNG and TIFF after inflation
@@ -191,8 +202,9 @@ and the root manifest only lists the members and their shared package metadata.
 │       │   ├── simple.rs      # Type1, MMType1, TrueType; standard 14 widths when /Widths is absent
 │       │   ├── type3.rs       # Type3
 │       │   └── composite.rs   # Type0: encoding CMap, descendant CIDFont, /ToUnicode
+│       ├── page.rs            # PageText: a page's content and fonts; PageTextObjects
 │       ├── operators/         # Content stream operators
-│       │   ├── mod.rs         # Operator enum and parsing; OperatorName, an unmodelled operator's bytes
+│       │   ├── mod.rs         # Operator enum and parsing; Operators, the iterator over a content stream; OperatorName
 │       │   ├── graphics.rs    # Special graphics state operators (q, Q, cm)
 │       │   └── text/          # Text-specific operators
 │       │       ├── mod.rs     # Text operator categories
@@ -349,6 +361,15 @@ and `next_object()` hands out a `TextObjectStream` borrowing it mutably, which y
 a missing `ET` is reported by the next `next_object()` as `IncompleteTextObject`.
 Showing text with no font selected is `NoFontSelected`.
 
+**`PageText`** (content/page.rs): What `Page::text` returns. It owns the page's
+decoded content and its `Fonts`, which `TextObjects` only borrows, and starts a
+new pass on each call: `operators()` gives an `Operators`, `text_objects()` a
+`PageTextObjects`, a `TextObjects` over that iterator. `Operators` stops at the
+first operator it cannot parse and keeps the error with its byte offset;
+`PageTextObjects::next_object()` returns it as `Error::Operators` once the text
+objects before it have been yielded, in place of the `IncompleteTextObject` it
+causes.
+
 ## Common tasks
 
 - **Add support for a new PDF primitive type**: Implement `Extract` for your type
@@ -406,7 +427,11 @@ Showing text with no font selected is `NoFontSelected`.
 
 **Error handling**: Uses `winnow`'s `ModalResult` type for parsing errors,
 with `ContextError` providing contextual error messages. The `thiserror` crate
-is used for custom error types like `ContentError`.
+is used for custom error types like `ContentError`. `livre::Error` (error.rs)
+gathers both, and an unparsable operator, into one type that implements
+`std::error::Error`: winnow's `ErrMode` does not, and converts into it through
+`?`. The entry points a caller starts from (`InMemoryDocument::from_bytes`,
+`Page::text`, `PageTextObjects::next_object`) return it.
 
 **Type safety**: Every PDF primitive has a dedicated Rust type. References are
 strongly typed via the `Reference<T>` type, ensuring type safety when following
