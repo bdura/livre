@@ -39,7 +39,8 @@ and serves the site, as described below. A type error in the page fails the buil
 ## The built site
 
 `nix build .#demo` assembles the deployable site (page, compiled stylesheet,
-wasm bindings, fixtures and `version.json`) into `result/`. `nix run .#demo`
+wasm bindings, fixtures, `version.json`, and the banner and favicon from
+`assets/`) into `result/`. `nix run .#demo`
 builds it and serves it with `static-web-server` on <http://localhost:8000>;
 set `PORT` to use another port, and any extra arguments are passed to
 `static-web-server`. `nix flake check` builds it too, so a broken demo fails CI,

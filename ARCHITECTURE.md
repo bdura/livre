@@ -119,6 +119,7 @@ and the root manifest only lists the members and their shared package metadata.
 
 ```text
 ├── Cargo.toml                 # Virtual workspace: members, shared package metadata
+├── assets/                    # The logo, its badge and the banner, as SVG
 ├── crates/
 │   ├── livre/                 # The library, with its examples, tests and changelog
 │   ├── livre-derive/          # Proc-macro crate for the derive macros
@@ -132,7 +133,7 @@ and the root manifest only lists the members and their shared package metadata.
     ├── apps.nix               # `nix run .#demo`, `.#fixtures` and `.#release-plz`
     ├── corpus.toml            # The benchmark's real-world PDFs: URL and hash of each
     ├── corpus.nix             # `packages.bench-corpus`: fetches them, adds a qpdf object-stream rewrite
-    ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures
+    ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures, banner and favicon
     ├── demo-test.nix          # Runs the built site's wasm bindings under Node
     ├── fixtures.nix           # Generated test fixtures, written by the app and compared by a check
     └── toolchain.nix          # rust-overlay toolchains, with the wasm32 target

@@ -1,7 +1,8 @@
 # The browser demo as a static site: the page from `demo/` with its stylesheet
 # compiled by the Tailwind CLI and its scripts by `tsc`, livre compiled to
-# wasm32 with its wasm-bindgen glue in `pkg/`, the test PDFs in `fixtures/`, and
-# a `version.json` the inspector footer reads.
+# wasm32 with its wasm-bindgen glue in `pkg/`, the test PDFs in `fixtures/`, the
+# banner and the favicon from `assets/`, and a `version.json` the inspector
+# footer reads.
 {
   pkgs,
   craneLib,
@@ -72,11 +73,15 @@ in
       cp ${src}/crates/livre/tests/resources/$pdf $out/fixtures/
     done
     cp $versionJsonPath $out/version.json
+    # The banner follows the colour scheme, as the page does.
+    cp ${root + "/assets/banner.svg"} $out/banner.svg
+    cp ${root + "/assets/badge.svg"} $out/favicon.svg
 
     # Smoke check: a broken site fails the build, and so `nix flake check`.
     test -s $out/pkg/livre_wasm_bg.wasm
     test -s $out/index.html
     test -s $out/app.js
+    test -s $out/favicon.svg
     grep -q 'layer-chip' $out/style.css
     grep -q '"version"' $out/version.json
   ''
