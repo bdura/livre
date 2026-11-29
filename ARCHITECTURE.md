@@ -494,10 +494,14 @@ tables, `.stderr` snapshots, `Cargo.lock`) are left alone. Prettier reads
 `livre-derive` and `livre-font-data`; `livre-wasm` is excluded in
 `release-plz.toml`. On every push to `main`, `.github/workflows/release-plz.yml`
 runs `nix run .#release-plz` twice: `release-pr` keeps a `chore: release` pull
-request current (version bumps, and `[Unreleased]` turned into a versioned
-changelog section), and `release` publishes every crate whose manifest version
+request current (version bumps, and a changelog section written from the
+subjects of the `feat`, `fix` and `perf` commits since the last release), and
+`release` publishes every crate whose manifest version
 is not on crates.io, then tags it `<crate>-v<version>` and creates the GitHub
-release. Merging the pull request is the only manual step. Publishing uses
+release. Merging the pull request is the only manual step. A commit that
+breaks the API marks its subject with `!`; its migration notes are written by
+hand under `[Unreleased]`, as `### Changed` or `### Removed`, and end up under
+the next version's heading. Publishing uses
 the `CARGO_REGISTRY_TOKEN` repository secret, a crates.io token with the
 `publish-new` and `publish-update` scopes. The app wraps nixpkgs' release-plz with the
 checks' toolchain, which is the one `cargo publish` verifies the crates with.
