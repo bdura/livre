@@ -65,12 +65,11 @@ The system is designed as a layered architecture:
    starts from the built-in encoding of its embedded Type 1 program (`/FontFile`).
    Composite (`Type0`) fonts split strings by their encoding CMap's codespace
    ranges, map each code to a CID for the descendant CIDFont's widths, and decode
-   through `/ToUnicode` only. A font's `WritingMode`,
-   horizontal or vertical, owns the advance arithmetic of 9.4.4: `show` and `TJ`
-   go through it, so a vertical font's glyphs advance down the page. Matrices
-   and points are typed by coordinate space (`Glyph`, `Text`, `User`,
-   `DefaultUser`). This is the highest-level layer for extracting
-   human-readable content.
+   through `/ToUnicode` only. A font's `WritingMode`, horizontal or vertical,
+   owns the advance arithmetic of 9.4.4: `show` and `TJ` go through it,
+   so a vertical font's glyphs advance down the page. Matrices and points
+   are typed by coordinate space (`Glyph`, `Text`, `User`, `DefaultUser`).
+   This is the highest-level layer for extracting human-readable content.
 
 The library deliberately does **not** render PDFs, edit PDFs, or handle encryption.
 It focuses solely on reading and extracting data from existing PDF files in a
@@ -108,8 +107,8 @@ for page in doc.pages()? {
 
 From there, `doc.pages()` flattens the page tree, and `Page::text` gathers what
 reading a page's text takes into a `PageText`: the decoded content and the fonts.
-None of this needs `winnow` in the caller's manifest. The pieces stay public for
-callers that want one stage only: `Page::build_content`, `Page::fonts`,
+None of this needs `winnow` in the caller's manifest. The pieces stay public
+for callers that want one stage only: `Page::build_content`, `Page::fonts`,
 `Operators` and `TextObjects`.
 
 ## Code Map
@@ -136,7 +135,9 @@ and the root manifest only lists the members and their shared package metadata.
     ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures, banner and favicon
     ├── demo-test.nix          # Runs the built site's wasm bindings under Node
     ├── fixtures.nix           # Generated test fixtures, written by the app and compared by a check
-    └── toolchain.nix          # rust-overlay toolchains, with the wasm32 target
+    ├── toolchain.nix          # rust-overlay toolchains, with the wasm32 target
+    └── tools/
+        └── reflow.nix         # The Markdown rewrapper, built from source (not in nixpkgs)
 ```
 
 ### `crates/livre/`
@@ -318,12 +319,12 @@ and a builder that can resolve references. Provides the `pages()` method to acce
 the page tree.
 
 **`InMemoryBuilder`** (document.rs): Implements the `Builder` trait to resolve
-references by looking up byte offsets in the cross-reference table and parsing
-the referenced objects from the raw input. An object compressed in an object
-stream is read from that stream, decoded once and kept in the builder's
-`ObjectStreamCache` for the other objects it holds. A stream whose dictionary
-refers to one of its own objects is an error: the cache records the streams
-being decoded, per thread, and refuses to start one twice.
+references by looking up byte offsets in the cross-reference table and parsing the
+referenced objects from the raw input. An object compressed in an object stream is
+read from that stream, decoded once and kept in the builder's `ObjectStreamCache`
+for the other objects it holds. A stream whose dictionary refers to one of its
+own objects is an error: the cache records the streams being decoded, per thread,
+and refuses to start one twice.
 
 **`Extract` trait** (extraction/mod.rs): Defines how to parse a type from a byte
 stream. Implemented for all primitive PDF types and can be derived for custom types.
@@ -347,11 +348,11 @@ and decoding text needs: splitting strings into codes, glyph widths,
 and `Font::decode`, the text a code stands for. Simple and `Type3` fonts carry a
 `Decoder`, which owns the precedence of ISO 32000-2 9.10.2: `/ToUnicode`, then the
 glyph name their `Encoding` gives the code, through `livre-font-data`'s glyph list.
-A symbolic simple font with no predefined `/Encoding` takes its base names from its
-`/FontFile` program, which the descriptor keeps as an unresolved `FontFile` reference:
-only such a font inflates its program, while every other font leaves it unread.
-A composite font maps each code to a CID through its `EncodingCMap` and reads
-its widths from the descendant `CidFont`; `Font::writing_mode` and
+A symbolic simple font with no predefined `/Encoding` takes its base names from
+its `/FontFile` program, which the descriptor keeps as an unresolved `FontFile`
+reference: only such a font inflates its program, while every other font leaves
+it unread. A composite font maps each code to a CID through its `EncodingCMap`
+and reads its widths from the descendant `CidFont`; `Font::writing_mode` and
 `Font::glyph_displacement` give the axis and size-1 displacement the advance uses.
 
 **`TextObjects`** (content/state/text.rs): The entry point for text extraction.
@@ -363,10 +364,10 @@ a missing `ET` is reported by the next `next_object()` as `IncompleteTextObject`
 Showing text with no font selected is `NoFontSelected`.
 
 **`PageText`** (content/page.rs): What `Page::text` returns. It owns the page's
-decoded content and its `Fonts`, which `TextObjects` only borrows, and starts a
-new pass on each call: `operators()` gives an `Operators`, `text_objects()` a
-`PageTextObjects`, a `TextObjects` over that iterator. `Operators` stops at the
-first operator it cannot parse and keeps the error with its byte offset;
+decoded content and its `Fonts`, which `TextObjects` only borrows, and starts
+a new pass on each call: `operators()` gives an `Operators`, `text_objects()`
+a `PageTextObjects`, a `TextObjects` over that iterator. `Operators` stops at
+the first operator it cannot parse and keeps the error with its byte offset;
 `PageTextObjects::next_object()` returns it as `Error::Operators` once the text
 objects before it have been yielded, in place of the `IncompleteTextObject` it
 causes.
@@ -400,29 +401,29 @@ causes.
   `content/font/cmap/cid.rs`, which today knows only `Identity-H` and `Identity-V`
   and warns on every other name.
 - **Add a new stream filter**: In `filtering.rs`, add a variant to `Filter`,
-  backed by a type implementing `Filtering::decode(&self, bytes)`. The filter is
-  extracted from its `/Filter` name; if it takes parameters, its arm of
-  `Filter::with_params` validates its `/DecodeParms` entry and stores it in the
-  filter, where `decode` reads it.
+  backed by a type implementing `Filtering::decode(&self, bytes)`.
+  The filter is extracted from its `/Filter` name; if it takes parameters,
+  its arm of `Filter::with_params` validates its `/DecodeParms` entry and stores
+  it in the filter, where `decode` reads it.
 - **Create a custom builder**: Implement the `Builder` trait for your type to
   provide a custom reference resolution strategy.
 - **Update the font data**: Replace the file under `crates/livre-font-data/data/`,
   then follow the crate's README to rebuild the blobs.
 - **Run the benchmark**: Inside the dev shell (`nix develop`), which sets
-  `LIVRE_BENCH_CORPUS`, run `cargo bench -p livre --bench extraction` for the
-  timings (filter steps with a trailing `-- text`) and
-  `cargo bench -p livre --bench allocations` for the allocation table, which
-  is deterministic and compares between runs with `diff`. To compare two states
-  of the code, run `cargo bench -p livre --bench extraction -- --save-baseline before`
-  on the first, then `cargo bench -p livre --bench extraction -- --baseline before`
-  on the second. Trust only the `fonts`, `text` and `end_to_end` changes: the
-  sub-millisecond `open` and `content` benches settle on a different level in
-  each run, up to 13% apart on unchanged code.
-- **Add a document to the benchmark**: Add a `[[document]]` entry with
-  `bench = true` to `nix/corpus.toml` (a URL that names a fixed version, and its
-  sha256), then a row for it in `EXPECTED` in `crates/livre/benches/common/mod.rs`
-  with its pages, failing pages and characters. Both bench targets check every
-  document against its row before measuring anything.
+  `LIVRE_BENCH_CORPUS`, run `cargo bench -p livre --bench extraction`
+  for the timings (filter steps with a trailing `-- text`) and
+  `cargo bench -p livre --bench allocations` for the allocation table, which is
+  deterministic and compares between runs with `diff`. To compare two states of the
+  code, run `cargo bench -p livre --bench extraction -- --save-baseline before` on
+  the first, then `cargo bench -p livre --bench extraction -- --baseline before`
+  on the second. Trust only the `fonts`, `text` and `end_to_end` changes:
+  the sub-millisecond `open` and `content` benches settle on a different level
+  in each run, up to 13% apart on unchanged code.
+- **Add a document to the benchmark**: Add a `[[document]]` entry with `bench = true`
+  to `nix/corpus.toml` (a URL that names a fixed version, and its sha256), then a
+  row for it in `EXPECTED` in `crates/livre/benches/common/mod.rs` with its pages,
+  failing pages and characters. Both bench targets check every document against
+  its row before measuring anything.
 
 ## Cross-cutting concerns
 
@@ -430,9 +431,9 @@ causes.
 with `ContextError` providing contextual error messages. The `thiserror` crate
 is used for custom error types like `ContentError`. `livre::Error` (error.rs)
 gathers both, and an unparsable operator, into one type that implements
-`std::error::Error`: winnow's `ErrMode` does not, and converts into it through
-`?`. The entry points a caller starts from (`InMemoryDocument::from_bytes`,
-`Page::text`, `PageTextObjects::next_object`) return it.
+`std::error::Error`: winnow's `ErrMode` does not, and converts into it through `?`.
+The entry points a caller starts from (`InMemoryDocument::from_bytes`, `Page::text`,
+`PageTextObjects::next_object`) return it.
 
 **Type safety**: Every PDF primitive has a dedicated Rust type. References are
 strongly typed via the `Reference<T>` type, ensuring type safety when following
@@ -447,27 +448,26 @@ literal, closure or expression; applied after `from`) and `flatten`.
 Generated code uses absolute `::livre::` and `::winnow::` paths; `livre` itself
 declares `extern crate self as livre` so those paths resolve inside the crate too.
 Misuse is a spanned compile error, checked by the trybuild cases in `tests/ui`.
-Every `BuildFromRawDict` field builds through `Built<T>`, as do the items of
-`Option`, `Vec`, arrays and `MaybeArray`, so any value may be written as a
-reference and is followed. A type that holds a reference itself sets
-`Build::FOLLOW` to `false` and is never followed: `Reference<T>`, `OptRef<T>`
-and `Object`. `Option<T>` sets it too, leaving the reference to its item. A field
-keeps a reference unresolved by being typed as one, as `FontDescriptor::font_file`
-and `ObjectStreamDict::extends` are. A dictionary value must be read whole
-(`RawValue::extract` and `RawValue::build`), so `10 0 R` is never taken for the
-integer `10`.
+Every `BuildFromRawDict` field builds through `Built<T>`, as do the items of `Option`,
+`Vec`, arrays and `MaybeArray`, so any value may be written as a reference and is
+followed. A type that holds a reference itself sets `Build::FOLLOW` to `false` and is
+never followed: `Reference<T>`, `OptRef<T>` and `Object`. `Option<T>` sets it too,
+leaving the reference to its item. A field keeps a reference unresolved by being
+typed as one, as `FontDescriptor::font_file` and `ObjectStreamDict::extends` are.
+A dictionary value must be read whole (`RawValue::extract` and `RawValue::build`),
+so `10 0 R` is never taken for the integer `10`.
 
 **Memory model**: `InMemoryDocument` loads the entire PDF into memory.
-The `InMemoryBuilder` holds the raw bytes and cross-reference table, allowing
-lazy resolution of objects without reparsing. It also caches decoded object
-streams by stream number, so a stream holding many objects is inflated and its
-header parsed once per builder rather than once per object. The cache is a
-`Mutex<HashMap<usize, Arc<ObjectStream>>>`, which keeps the builder `Send` and
-`Sync`. No lock is held while a stream is built, since building re-enters
+The `InMemoryBuilder` holds the raw bytes and cross-reference table,
+allowing lazy resolution of objects without reparsing. It also caches decoded
+object streams by stream number, so a stream holding many objects is inflated
+and its header parsed once per builder rather than once per object. The cache
+is a `Mutex<HashMap<usize, Arc<ObjectStream>>>`, which keeps the builder `Send`
+and `Sync`. No lock is held while a stream is built, since building re-enters
 `build_reference`: two threads may each build the same stream, and the first
-one stored is kept. Failed builds are not cached, and nothing is evicted. The
-cache is derived from the input rather than part of the builder's value: a
-clone starts with an empty cache, and two builders compare equal whatever their
+one stored is kept. Failed builds are not cached, and nothing is evicted.
+The cache is derived from the input rather than part of the builder's value:
+a clone starts with an empty cache, and two builders compare equal whatever their
 caches hold.
 
 **Stream decoding**: The `Filtering` trait abstracts over different compression
@@ -475,62 +475,63 @@ algorithms. Currently only `FlateDecode` (zlib) is implemented; others return
 unsupported errors. When the stream dictionary is read, `StreamConfig` pairs
 each `/Filter` entry with its `/DecodeParms` entry (a single dictionary or an
 array parallel to it, `null` for no parameters) and validates the parameters,
-so invalid ones fail there, before the content is read. A `/DecodeParms` of
-another length than `/Filter` is warned and tolerated. FlateDecode carries a
-`Predictor` and undoes PNG (10 to 15) and TIFF (2) predictors after inflating.
+so invalid ones fail there, before the content is read. A `/DecodeParms` of another
+length than `/Filter` is warned and tolerated. FlateDecode carries a `Predictor`
+and undoes PNG (10 to 15) and TIFF (2) predictors after inflating.
 
-**Browser demo**: `crates/livre-wasm` (unpublished) exposes `analyze_pdf`,
-which runs livre on a PDF's bytes and returns plain DTOs (`dto.rs`), so serde
-stays out of livre. The DTOs derive `tsify::Tsify`: the page's TypeScript is
-type-checked against the generated declarations, so a DTO change that breaks
-it fails the build. `nix/demo.nix` assembles the site (wasm, `tsc`, Tailwind,
-fixtures), which is a flake check, deployed to GitHub Pages and served locally
-by `nix run .#demo`. The page overlays livre's runs on pdf.js's text layer,
-the visual harness for the font work. It opens a bundled sample, a local file
-or a link (a field, or `?url=` in the address, kept in step with the shown
-document so it can be shared). The browser fetches links itself, so only hosts
-that send CORS headers work; github.com file pages are rewritten to
-`raw.githubusercontent.com`. Opened files and links join the document menu
-without their bytes: picking one reads the `File` or fetches the link again.
+**Browser demo**: `crates/livre-wasm` (unpublished) exposes `analyze_pdf`, which
+runs livre on a PDF's bytes and returns plain DTOs (`dto.rs`), so serde stays out
+of livre. The DTOs derive `tsify::Tsify`: the page's TypeScript is type-checked
+against the generated declarations, so a DTO change that breaks it fails the
+build. `nix/demo.nix` assembles the site (wasm, `tsc`, Tailwind, fixtures), which
+is a flake check, deployed to GitHub Pages and served locally by `nix run .#demo`.
+The page overlays livre's runs on pdf.js's text layer, the visual harness for
+the font work. It opens a bundled sample, a local file or a link (a field, or
+`?url=` in the address, kept in step with the shown document so it can be shared).
+The browser fetches links itself, so only hosts that send CORS headers work;
+github.com file pages are rewritten to `raw.githubusercontent.com`. Opened files
+and links join the document menu without their bytes: picking one reads the `File`
+or fetches the link again.
 
-**Benchmark**: Two bench targets in `crates/livre/benches/` measure text
-extraction in steps (open, fonts, content, text, and end to end): `extraction`
-times them with criterion, `allocations` counts the allocations and bytes each
-step allocates. The documents are real-world PDFs that Nix fetches by hash from
-`nix/corpus.toml` (`nix/corpus.nix`), plus two fixtures of `tests/resources/`;
-none of the fetched ones is in the repository. The flake's test check runs each
-target once, which checks every document's expected outcome, but no timing or
-count is asserted: the benchmark informs optimisation work, it is not a
-regression guard. The expected character counts include U+FFFD, one per code
-without text, so they do not detect a decoding regression.
+**Benchmark**: Two bench targets in `crates/livre/benches/` measure text extraction
+in steps (open, fonts, content, text, and end to end): `extraction` times them with
+criterion, `allocations` counts the allocations and bytes each step allocates.
+The documents are real-world PDFs that Nix fetches by hash from `nix/corpus.toml`
+(`nix/corpus.nix`), plus two fixtures of `tests/resources/`; none of the fetched
+ones is in the repository. The flake's test check runs each target once, which
+checks every document's expected outcome, but no timing or count is asserted:
+the benchmark informs optimisation work, it is not a regression guard.
+The expected character counts include U+FFFD, one per code without text,
+so they do not detect a decoding regression.
 
 **Nix**: The flake builds everything for x86_64-linux, aarch64-linux and
-aarch64-darwin with `nixpkgs.lib.genAttrs`. `perSystem` in `flake.nix` builds
-what the outputs share once per system (pkgs with rust-overlay, toolchains,
-crane, sources, fixtures, corpus, demo, formatter); `nix/checks.nix` and
-`nix/apps.nix` take that set whole. `nix flake check` is the single quality
-gate: CI runs it, and so does a prek `pre-push` hook, which takes about a
-minute after a Rust edit and a few seconds otherwise, since Nix reuses every
-check whose inputs did not change. `nix fmt` formats every source file type;
-the changelogs (written by release-plz) and data files (PDFs, AFM, glyph list,
-tables, `.stderr` snapshots, `Cargo.lock`) are left alone. Prettier reads
-`.prettierrc.toml` (100 columns, as rustfmt).
+aarch64-darwin with `nixpkgs.lib.genAttrs`. `perSystem` in `flake.nix` builds what
+the outputs share once per system (pkgs with rust-overlay, toolchains, crane,
+sources, fixtures, corpus, demo, formatter); `nix/checks.nix` and `nix/apps.nix`
+take that set whole. `nix flake check` is the single quality gate: CI runs it, and
+so does a prek `pre-push` hook, which takes about a minute after a Rust edit and a
+few seconds otherwise, since Nix reuses every check whose inputs did not change.
+`nix fmt` formats every source file type; the changelogs (written by release-plz)
+and data files (PDFs, AFM, glyph list, tables, `.stderr` snapshots, `Cargo.lock`)
+are left alone. Prettier reads `.prettierrc.toml` (100 columns, as rustfmt).
+Markdown goes through rumdl's fixes, then reflow, which rewraps prose to a soft
+80-column limit and leaves code, tables and headings alone. reflow is not in
+nixpkgs: `nix/tools/reflow.nix` builds it from a pinned Codeberg revision.
 
-**Releases**: [release-plz](https://release-plz.dev) releases `livre`,
-`livre-derive` and `livre-font-data`; `livre-wasm` is excluded in
-`release-plz.toml`. On every push to `main`, `.github/workflows/release-plz.yml`
-runs `nix run .#release-plz` twice: `release-pr` keeps a `chore: release` pull
-request current (version bumps, and a changelog section written from the
-subjects of the `feat`, `fix` and `perf` commits since the last release), and
-`release` publishes every crate whose manifest version
-is not on crates.io, then tags it `<crate>-v<version>` and creates the GitHub
-release. Merging the pull request is the only manual step. A commit that
-breaks the API marks its subject with `!`; its migration notes are written by
-hand under `[Unreleased]`, as `### Changed` or `### Removed`, and end up under
-the next version's heading. Publishing uses
-the `CARGO_REGISTRY_TOKEN` repository secret, a crates.io token with the
-`publish-new` and `publish-update` scopes. The app wraps nixpkgs' release-plz with the
-checks' toolchain, which is the one `cargo publish` verifies the crates with.
+**Releases**: [release-plz](https://release-plz.dev) releases `livre`, `livre-derive`
+and `livre-font-data`; `livre-wasm` is excluded in `release-plz.toml`. On every
+push to `main`, `.github/workflows/release-plz.yml` runs `nix run .#release-plz`
+twice: `release-pr` keeps a `chore: release` pull request current (version bumps,
+and a changelog section written from the subjects of the `feat`, `fix` and
+`perf` commits since the last release), and `release` publishes every crate
+whose manifest version is not on crates.io, then tags it `<crate>-v<version>`
+and creates the GitHub release. Merging the pull request is the only manual step.
+A commit that breaks the API marks its subject with `!`; its migration notes are
+written by hand under `[Unreleased]`, as `### Changed` or `### Removed`, and end
+up under the next version's heading. Publishing uses the `CARGO_REGISTRY_TOKEN`
+repository secret, a crates.io token with the `publish-new` and `publish-update`
+scopes. The app wraps nixpkgs' release-plz with the checks' toolchain, which is
+the one `cargo publish` verifies the crates with.
 
 **Invariants**:
 

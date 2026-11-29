@@ -10,16 +10,16 @@ the hovered or pinned run, the page's text objects (each expands into its runs,
 and hovering one fades the others on the page) and livre's JSON for the page,
 and an amber strip names each stage that failed. Nothing is uploaded anywhere.
 
-The top bar also takes a link to a PDF, which the browser fetches itself, so it
-works only for hosts that allow cross-origin requests (GitHub's raw files and
-arXiv do, many sites don't; a strip then says so). github.com does not, so a
-link to a file page there (`/blob/` or `/raw/`) is fetched from
-`raw.githubusercontent.com` instead. The link goes in the address
-as `?url=`, so `…/livre/?url=https://…/file.pdf` opens that document directly
-and can be shared, in a bug report say. The files and links opened join the
-samples in the document menu. Only the shown document is kept in memory:
-switching back to a file reads it from disk again (a strip asks to open it again
-if it moved or changed), and to a link fetches it again.
+The top bar also takes a link to a PDF, which the browser fetches itself,
+so it works only for hosts that allow cross-origin requests (GitHub's raw files
+and arXiv do, many sites don't; a strip then says so). github.com does not,
+so a link to a file page there (`/blob/` or `/raw/`) is fetched from
+`raw.githubusercontent.com` instead. The link goes in the address as `?url=`, so
+`…/livre/?url=https://…/file.pdf` opens that document directly and can be shared,
+in a bug report say. The files and links opened join the samples in the document
+menu. Only the shown document is kept in memory: switching back to a file reads
+it from disk again (a strip asks to open it again if it moved or changed),
+and to a link fetches it again.
 
 No framework and no bundler. The scripts are TypeScript: `tsc` compiles each `.ts`
 file into the `.js` beside it, which `index.html` loads as an ES module as is.
@@ -39,16 +39,15 @@ and serves the site, as described below. A type error in the page fails the buil
 ## The built site
 
 `nix build .#demo` assembles the deployable site (page, compiled stylesheet,
-wasm bindings, fixtures, `version.json`, and the banner and favicon from
-`assets/`) into `result/`. `nix run .#demo`
-builds it and serves it with `static-web-server` on <http://localhost:8000>;
-set `PORT` to use another port, and any extra arguments are passed to
-`static-web-server`. `nix flake check` builds it too, so a broken demo fails CI,
-and its `demo-test` check runs `test/site.test.mjs` under Node against the built
-site: the shipped wasm must analyse every sample the page offers without a stage
-error, and every asset the page loads must be there. The inspector's footer shows
-the livre version and the commit it was built from, linked on GitHub (suffixed
-`-dirty` for an uncommitted tree).
+wasm bindings, fixtures, `version.json`, and the banner and favicon from `assets/`)
+into `result/`. `nix run .#demo` builds it and serves it with `static-web-server`
+on <http://localhost:8000>; set `PORT` to use another port, and any extra
+arguments are passed to `static-web-server`. `nix flake check` builds it too,
+so a broken demo fails CI, and its `demo-test` check runs `test/site.test.mjs`
+under Node against the built site: the shipped wasm must analyse every sample the
+page offers without a stage error, and every asset the page loads must be there.
+The inspector's footer shows the livre version and the commit it was built from,
+linked on GitHub (suffixed `-dirty` for an uncommitted tree).
 
 ## Deployment
 
