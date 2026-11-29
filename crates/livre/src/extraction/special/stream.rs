@@ -10,7 +10,7 @@ use winnow::{
 
 use crate::{
     extraction::{extract, multicomment0, Extract, FromRawDict},
-    filtering::{Filter, Filtering, FlateParams},
+    filtering::{Crypt, DecodeParms, Filter, Filtering},
     follow_refs::{Build, BuildFromRawDict, Builder, BuilderParser, StreamCrypt},
 };
 
@@ -37,8 +37,8 @@ struct StreamKeys {
     #[livre(from = MaybeArray<Filter>, default)]
     filter: Vec<Filter>,
     /// `None` where an array entry is `null`.
-    #[livre(from = MaybeArray<Option<FlateParams>>, default)]
-    decode_parms: Vec<Option<FlateParams>>,
+    #[livre(from = MaybeArray<Option<DecodeParms>>, default)]
+    decode_parms: Vec<Option<DecodeParms>>,
 }
 
 impl TryFrom<StreamKeys> for StreamConfig {
@@ -98,6 +98,17 @@ impl BuildFromRawDict for StreamConfig {
 }
 
 impl StreamConfig {
+    /// The stream's `/Crypt` filter, if it has one.
+    ///
+    /// ISO 32000-2, 7.4.10, puts it first in `/Filter`; the first one found is taken wherever it
+    /// stands.
+    pub(crate) fn crypt_filter(&self) -> Option<&Crypt> {
+        self.filters.iter().find_map(|filter| match filter {
+            Filter::Crypt(crypt) => Some(crypt),
+            _ => None,
+        })
+    }
+
     /// Take the `stream … endstream` block and return the `/Length` bytes it holds, as written.
     fn take_content<'i>(&self, input: &mut &'i BStr) -> ModalResult<&'i [u8]> {
         trace(
@@ -201,11 +212,17 @@ impl<T> Stream<T> {
             };
             // ISO 32000-2, 7.5.8.2: a cross-reference stream is never encrypted.
             let decrypter = decrypter.filter(|_| !is_type(b"XRef"));
-            let crypt = StreamCrypt {
-                metadata: decrypter.is_some() && is_type(b"Metadata"),
-                ..StreamCrypt::default()
-            };
+            let metadata = decrypter.is_some() && is_type(b"Metadata");
             let StreamDict { config, structured } = read_dict(&mut dict)?;
+
+            let crypt_filter = config.crypt_filter();
+            // ISO 32000-2, 7.4.10: a `/Crypt` filter without `/Name` is `/Identity`, which
+            // leaves the stream as written.
+            let decrypter = decrypter.filter(|_| crypt_filter.is_none_or(|c| c.name().is_some()));
+            let crypt = StreamCrypt {
+                filter: crypt_filter.and_then(Crypt::name),
+                metadata,
+            };
 
             let raw = config.take_content(i)?;
             let content = match decrypter {
@@ -290,14 +307,14 @@ mod tests {
 
     use crate::{
         extraction::{extract, Name, ReferenceId},
-        filtering::FlateDecode,
+        filtering::{FlateDecode, FlateParams},
         follow_refs::testing::XorBuilder,
     };
 
     use super::*;
 
     /// A `/FlateDecode` filter per entry of `decode_parms`, each with that entry attached.
-    fn flate_config(length: usize, decode_parms: Vec<Option<FlateParams>>) -> StreamConfig {
+    fn flate_config(length: usize, decode_parms: Vec<Option<DecodeParms>>) -> StreamConfig {
         // An absent `/DecodeParms` still means one filter.
         let decode_parms = if decode_parms.is_empty() {
             vec![None]
@@ -317,13 +334,22 @@ mod tests {
         StreamConfig { length, filters }
     }
 
-    fn params(predictor: u8, columns: usize) -> FlateParams {
-        FlateParams {
-            predictor,
-            colors: 1,
-            bits_per_component: 8,
-            columns,
+    fn params(predictor: u8, columns: usize) -> DecodeParms {
+        DecodeParms {
+            name: None,
+            flate: FlateParams {
+                predictor,
+                colors: 1,
+                bits_per_component: 8,
+                columns,
+            },
         }
+    }
+
+    fn crypt(name: Option<&str>) -> Filter {
+        Filter::Crypt(Crypt {
+            name: name.map(Name::from),
+        })
     }
 
     #[rstest]
@@ -370,6 +396,25 @@ mod tests {
         StreamConfig {
             length: 3,
             filters: vec![Filter::FlateDecode(FlateDecode::default())],
+        },
+    )]
+    #[case::crypt(
+        b"<</Length 3/Filter /Crypt>>",
+        StreamConfig { length: 3, filters: vec![crypt(None)] },
+    )]
+    #[case::crypt_identity(
+        b"<</Length 3/Filter /Crypt /DecodeParms <</Name /Identity>>>>",
+        StreamConfig { length: 3, filters: vec![crypt(Some("Identity"))] },
+    )]
+    // Each filter keeps its own entry: no `/Name` on Flate, no predictor on Crypt.
+    #[case::crypt_then_flate(
+        b"<</Length 3/Filter [/Crypt /FlateDecode] /DecodeParms [<</Name /StdCF>> <</Predictor 12/Columns 4>>]>>",
+        StreamConfig {
+            length: 3,
+            filters: vec![
+                crypt(Some("StdCF")),
+                Filter::FlateDecode(FlateDecode::default()).with_params(params(12, 4)).unwrap(),
+            ],
         },
     )]
     fn stream_config(#[case] input: &[u8], #[case] expected: StreamConfig) {
@@ -529,6 +574,48 @@ mod tests {
         assert_eq!(streams.len(), 1);
         assert_eq!(streams[0].metadata, metadata);
         assert_eq!(streams[0].filter, None);
+    }
+
+    /// It failed as an unsupported filter before `/Crypt` was known.
+    #[test]
+    fn crypt_stream_extracts_unchanged() {
+        let input = raw_stream("/Filter/Crypt", b"0123456789");
+
+        let Stream { content, .. }: Stream<()> = extract(&mut input.as_slice().as_ref()).unwrap();
+
+        assert_eq!(content, b"0123456789");
+    }
+
+    #[rstest]
+    #[case::unnamed("/Filter/Crypt")]
+    #[case::identity("/Filter/Crypt/DecodeParms<</Name/Identity>>")]
+    fn build_does_not_decrypt_an_identity_crypt_filter(#[case] entries: &str) {
+        let input = raw_stream(entries, b"0123456789");
+        let builder = XorBuilder::default();
+
+        let Stream { content, .. }: Stream<()> =
+            Stream::build(&mut input.as_slice().as_ref(), &builder).unwrap();
+
+        assert_eq!(content, b"0123456789");
+        assert!(builder.streams.borrow().is_empty());
+    }
+
+    #[test]
+    fn build_hands_the_crypt_filter_name_to_the_hook() {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(b"0123456789").unwrap();
+        let compressed = encoder.finish().unwrap();
+        let input = raw_stream(
+            "/Filter[/Crypt/FlateDecode]/DecodeParms[<</Name/StdCF>> null]",
+            &XorBuilder::xor(&compressed),
+        );
+        let builder = XorBuilder::default();
+
+        let Stream { content, .. }: Stream<()> =
+            Stream::build(&mut input.as_slice().as_ref(), &builder).unwrap();
+
+        assert_eq!(content, b"0123456789");
+        assert_eq!(builder.streams.borrow()[0].filter, Some("StdCF".into()));
     }
 
     /// `/Type` is read without being taken: the structured part still sees it.

@@ -413,8 +413,9 @@ causes.
 - **Add a new stream filter**: In `filtering.rs`, add a variant to `Filter`,
   backed by a type implementing `Filtering::decode(&self, bytes)`.
   The filter is extracted from its `/Filter` name; if it takes parameters,
-  its arm of `Filter::with_params` validates its `/DecodeParms` entry and stores
-  it in the filter, where `decode` reads it.
+  add their keys to `DecodeParms`, the one dictionary type every `/DecodeParms`
+  entry is read as, and have the filter's arm of `Filter::with_params` validate
+  the keys it reads and store them in the filter, where `decode` reads them.
 - **Create a custom builder**: Implement the `Builder` trait for your type to
   provide a custom reference resolution strategy.
 - **Update the font data**: Replace the file under `crates/livre-font-data/data/`,
@@ -481,13 +482,18 @@ a clone starts with an empty cache, and two builders compare equal whatever thei
 caches hold.
 
 **Stream decoding**: The `Filtering` trait abstracts over different compression
-algorithms. Currently only `FlateDecode` (zlib) is implemented; others return
-unsupported errors. When the stream dictionary is read, `StreamConfig` pairs
+algorithms. Currently `FlateDecode` (zlib) and `Crypt` are implemented; others
+return unsupported errors. When the stream dictionary is read, `StreamConfig` pairs
 each `/Filter` entry with its `/DecodeParms` entry (a single dictionary or an
 array parallel to it, `null` for no parameters) and validates the parameters,
-so invalid ones fail there, before the content is read. A `/DecodeParms` of another
+so invalid ones fail there, before the content is read. Each entry is read as one
+`DecodeParms` type, from which each filter keeps only its own keys: the predictor
+for `FlateDecode`, `/Name` for `Crypt`. A `/DecodeParms` of another
 length than `/Filter` is warned and tolerated. FlateDecode carries a `Predictor`
-and undoes PNG (10 to 15) and TIFF (2) predictors after inflating.
+and undoes PNG (10 to 15) and TIFF (2) predictors after inflating. `Crypt`
+passes bytes through, since a stream is decrypted before its filters run; its
+`/Name` reaches `Builder::decrypt_stream` as `StreamCrypt::filter`, and a
+`/Crypt` filter that is `/Identity` or unnamed skips the hook altogether.
 
 **Browser demo**: `crates/livre-wasm` (unpublished) exposes `analyze_pdf`, which
 runs livre on a PDF's bytes and returns plain DTOs (`dto.rs`), so serde stays out
