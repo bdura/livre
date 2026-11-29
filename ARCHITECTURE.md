@@ -95,8 +95,8 @@ for page in doc.pages()? {
 }
 ```
 
-`InMemoryDocument::from_bytes` and `InMemoryDocument::extract` share one reading routine,
-which:
+`InMemoryDocument::from_bytes` and `InMemoryDocument::extract` share one reading
+routine, which:
 
 1. Finds the `startxref` marker at the end of the file
 2. Locates and parses the cross-reference table and trailer, and stops with
