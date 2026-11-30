@@ -450,9 +450,9 @@ causes.
 - **Add a security handler version**: In `encryption/state.rs`, add a variant to
   `Method` with its decryption, accept the `/V`–`/R` pair in `Encryption::open`'s
   version match (and, for a new crypt filter method, map its `CryptFilterMethod`
-  variant, adding one in `encryption/dictionary.rs` if Table 25 lacks it, in `methods`),
-  and add the key derivation and password check it needs to `encryption/key.rs`.
-  The builder hooks and the scoped builder need no change.
+  variant, adding one in `encryption/dictionary.rs` if Table 25 lacks it,
+  in `methods`), and add the key derivation and password check it needs to
+  `encryption/key.rs`. The builder hooks and the scoped builder need no change.
 - **Create a custom builder**: Implement the `Builder` trait for your type to
   provide a custom reference resolution strategy.
 - **Update the font data**: Replace the file under `crates/livre-font-data/data/`,
