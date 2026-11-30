@@ -16,7 +16,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   filter method, or a password required
 - `InMemoryDocument::permissions()`, which reports `/P` as `Permissions`, not enforced
 - `structure::EncryptionDictionary` and `structure::CryptFilterDictionary`, read
-  through `Trailer::encrypt`, an `Option<OptRef<EncryptionDictionary>>`
+  through `Trailer::encrypt`, an `Option<OptRef<EncryptionDictionary>>`; `/P` reads
+  as `Permissions` and `/CFM` as `structure::CryptFilterMethod`
 - `Object` builds through the builder, so the strings and streams it holds are
   decrypted
 

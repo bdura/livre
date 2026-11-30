@@ -163,7 +163,7 @@ and the root manifest only lists the members and their shared package metadata.
 │   ├── error.rs               # Error: winnow's parsing error, ContentError, an unparsable operator and EncryptionError in one type
 │   ├── encryption/            # The Standard security handler, revisions 2 to 4
 │   │   ├── mod.rs             # Module docs and exports
-│   │   ├── dictionary.rs      # EncryptionDictionary (/Encrypt as written), CryptFilterDictionary (/CF entries); public as livre::structure::*
+│   │   ├── dictionary.rs      # EncryptionDictionary (/Encrypt as written), CryptFilterDictionary (/CF entries), CryptFilterMethod (/CFM, unknown names kept); public as livre::structure::*
 │   │   ├── state.rs           # Encryption: the open checks, file key, per-stream and per-string Method; a test-only AES encryptor
 │   │   ├── key.rs             # File key (Algorithm 2), /U check (4 and 5), object key (Algorithm 1); uses md-5
 │   │   ├── decrypt.rs         # RC4 and AES-128-CBC decryption, lenient on padding; uses rc4, aes and cbc
@@ -449,7 +449,8 @@ causes.
   and store them in the filter, where `decode` reads them.
 - **Add a security handler version**: In `encryption/state.rs`, add a variant to
   `Method` with its decryption, accept the `/V`–`/R` pair in `Encryption::open`'s
-  version match (and, for a new crypt filter method, its `/CFM` name in `methods`),
+  version match (and, for a new crypt filter method, map its `CryptFilterMethod`
+  variant, adding one in `encryption/dictionary.rs` if Table 25 lacks it, in `methods`),
   and add the key derivation and password check it needs to `encryption/key.rs`.
   The builder hooks and the scoped builder need no change.
 - **Create a custom builder**: Implement the `Builder` trait for your type to

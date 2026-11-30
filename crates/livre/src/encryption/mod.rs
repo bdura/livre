@@ -19,7 +19,7 @@ mod key;
 mod permissions;
 mod state;
 
-pub use dictionary::{CryptFilterDictionary, EncryptionDictionary};
+pub use dictionary::{CryptFilterDictionary, CryptFilterMethod, EncryptionDictionary};
 pub use permissions::Permissions;
 pub(crate) use state::Encryption;
 #[cfg(test)]

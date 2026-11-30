@@ -1,5 +1,12 @@
 //! The user access permissions of `/P` (ISO 32000-2, 7.6.4.2, Table 22).
 
+use winnow::{BStr, ModalResult, Parser};
+
+use crate::{
+    extraction::{extract, Extract},
+    follow_refs::build_via_extract,
+};
+
 /// What the encryption dictionary's `/P` grants a user who opened the document with the user
 /// password, which is the only way livre opens one.
 ///
@@ -79,6 +86,15 @@ impl Permissions {
     }
 }
 
+/// `/P` keeps its low 32 bits, so a value written signed or unsigned reads the same.
+impl Extract<'_> for Permissions {
+    fn extract(input: &mut &BStr) -> ModalResult<Self> {
+        extract.map(|p: i64| Self::new(p as u32)).parse_next(input)
+    }
+}
+
+build_via_extract!(Permissions);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +154,13 @@ mod tests {
     #[test]
     fn bits_3_to_6_and_9_to_12_clear_grant_nothing() {
         assert_eq!(accessors(from_p(-3904)), [false; 7]);
+    }
+
+    #[rstest::rstest]
+    #[case::signed(b"-4")]
+    #[case::unsigned(b"4294967292")]
+    fn reads_p_signed_or_unsigned(#[case] input: &[u8]) {
+        let permissions: Permissions = extract(&mut input.as_ref()).unwrap();
+        assert_eq!(permissions.bits(), 0xFFFF_FFFC);
     }
 }

@@ -9,7 +9,7 @@ use winnow::{
 
 use super::{
     authenticates, decrypt_aes, decrypt_rc4, file_key, object_key, CryptFilterDictionary,
-    EncryptionDictionary, Permissions,
+    CryptFilterMethod, EncryptionDictionary, Permissions,
 };
 use crate::{
     extraction::{Id, Map, Name, PDFString, ReferenceId},
@@ -138,9 +138,8 @@ impl Encryption {
             user.as_ref(),
             "encryption /U missing or shorter than 32 bytes",
         )?;
-        // `/P` is an unsigned 32-bit quantity, written signed: the low 32 bits are the flags.
         let permissions =
-            permissions.ok_or_else(|| malformed("encryption dictionary without /P"))? as u32;
+            permissions.ok_or_else(|| malformed("encryption dictionary without /P"))?;
         let id = id
             .ok_or_else(|| malformed("encrypted document without /ID"))?
             .creation();
@@ -153,7 +152,7 @@ impl Encryption {
         })?;
         let key = file_key(
             owner,
-            permissions,
+            permissions.bits(),
             id,
             revision,
             key_length,
@@ -169,7 +168,7 @@ impl Encryption {
             strings,
             filters,
             encrypt_metadata,
-            permissions: Permissions::new(permissions),
+            permissions,
         })
     }
 
@@ -236,14 +235,14 @@ fn methods(filters: Option<&Map<CryptFilterDictionary>>) -> crate::Result<HashMa
         .iter()
         .map(|(name, CryptFilterDictionary { method, .. })| {
             let method = match method {
-                Some(method) if method.0 == b"V2" => Method::Rc4,
-                Some(method) if method.0 == b"AESV2" => Method::Aes128,
-                Some(method) if method.0 != b"None" => {
+                Some(CryptFilterMethod::V2) => Method::Rc4,
+                Some(CryptFilterMethod::AesV2) => Method::Aes128,
+                Some(unsupported @ (CryptFilterMethod::AesV3 | CryptFilterMethod::Other(_))) => {
                     return Err(Error::Encrypted(EncryptionError::UnsupportedCryptFilter(
-                        method.clone(),
+                        unsupported.name(),
                     )))
                 }
-                _ => {
+                Some(CryptFilterMethod::None) | None => {
                     tracing::warn!(filter = %name, "crypt filter without a method, read as /Identity");
                     Method::Identity
                 }

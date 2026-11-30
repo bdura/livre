@@ -1,17 +1,21 @@
 //! The encryption dictionary, as written in the file.
 
+use winnow::{BStr, ModalResult, Parser};
+
+use super::Permissions;
 use crate::{
-    extraction::{FromRawDict, Map, Name, PDFString},
-    follow_refs::BuildFromRawDict,
+    extraction::{extract, Extract, FromRawDict, Map, Name, PDFString},
+    follow_refs::{build_via_extract, BuildFromRawDict},
 };
 
 /// A document's encryption dictionary, the value of the trailer's `/Encrypt` entry
 /// (ISO 32000-2, 7.6.2, Tables 20 and 21).
 ///
-/// Only the entries livre needs to decrypt the `/Standard` security handler are read, and
-/// each is kept as written: whether livre supports them is decided when the document is
-/// opened. The entries specific to the Standard handler are optional here so that a
-/// dictionary of another handler still reads, and is refused for its `/Filter`.
+/// Only the entries livre needs to decrypt the `/Standard` security handler are read.
+/// Whether livre supports them is decided when the document is opened, so reading accepts
+/// any value: `/V`, `/R` and `/Length` are kept as written, and a crypt filter's unknown
+/// method is kept by name. The entries specific to the Standard handler are optional here
+/// so that a dictionary of another handler still reads, and is refused for its `/Filter`.
 ///
 /// Its strings are never encrypted (7.6.2): build it with a builder that does not decrypt.
 #[derive(Debug, Clone, PartialEq, FromRawDict, BuildFromRawDict)]
@@ -34,10 +38,9 @@ pub struct EncryptionDictionary {
     /// `/U`, derived from the user password; checks it.
     #[livre(rename = "U")]
     pub user: Option<PDFString>,
-    /// `/P`, the permission flags, an unsigned 32-bit quantity usually written as a negative
-    /// number (7.6.4.2, Table 22).
+    /// `/P`, the permission flags (7.6.4.2, Table 22).
     #[livre(rename = "P")]
-    pub permissions: Option<i64>,
+    pub permissions: Option<Permissions>,
     /// `/CF`, the crypt filters of version 4, by name. `Identity` is reserved and need not
     /// appear.
     #[livre(rename = "CF")]
@@ -57,12 +60,58 @@ pub struct EncryptionDictionary {
 #[derive(Debug, Clone, PartialEq, FromRawDict, BuildFromRawDict)]
 #[non_exhaustive]
 pub struct CryptFilterDictionary {
-    /// `/CFM`, the method: `None`, `V2` (RC4), `AESV2` (AES-128) or `AESV3` (AES-256).
+    /// `/CFM`, the method.
     #[livre(rename = "CFM")]
-    pub method: Option<Name>,
+    pub method: Option<CryptFilterMethod>,
     /// The key length. In **bytes** for the Standard handler, though some writers use bits.
     pub length: Option<i64>,
 }
+
+/// A crypt filter's `/CFM`, the method that decrypts its data (ISO 32000-2, 7.6.6, Table 25).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CryptFilterMethod {
+    /// `None`: the application decrypts the data itself.
+    None,
+    /// `V2`: RC4.
+    V2,
+    /// `AESV2`: AES-128-CBC.
+    AesV2,
+    /// `AESV3`: AES-256-CBC, from version 5.
+    AesV3,
+    /// Any other name, kept as written.
+    Other(Name),
+}
+
+impl CryptFilterMethod {
+    /// The name the method is written as.
+    pub fn name(&self) -> Name {
+        match self {
+            Self::None => "None".into(),
+            Self::V2 => "V2".into(),
+            Self::AesV2 => "AESV2".into(),
+            Self::AesV3 => "AESV3".into(),
+            Self::Other(name) => name.clone(),
+        }
+    }
+}
+
+/// Any name reads: one Table 25 does not list is [`CryptFilterMethod::Other`].
+impl Extract<'_> for CryptFilterMethod {
+    fn extract(input: &mut &BStr) -> ModalResult<Self> {
+        extract
+            .map(|name: Name| match name.0.as_slice() {
+                b"None" => Self::None,
+                b"V2" => Self::V2,
+                b"AESV2" => Self::AesV2,
+                b"AESV3" => Self::AesV3,
+                _ => Self::Other(name),
+            })
+            .parse_next(input)
+    }
+}
+
+build_via_extract!(CryptFilterMethod);
 
 #[cfg(test)]
 mod tests {
@@ -83,7 +132,7 @@ mod tests {
                 length: Some(128),
                 owner: Some(PDFString(vec![1, 2])),
                 user: Some(PDFString(b"ab".to_vec())),
-                permissions: Some(-4),
+                permissions: Some(Permissions::new(0xFFFF_FFFC)),
                 crypt_filters: None,
                 stream_filter: "Identity".into(),
                 string_filter: "Identity".into(),
@@ -102,7 +151,7 @@ mod tests {
         assert_eq!(
             filters[b"StdCF".as_slice()],
             CryptFilterDictionary {
-                method: Some("AESV2".into()),
+                method: Some(CryptFilterMethod::AesV2),
                 length: Some(16),
             }
         );
@@ -116,6 +165,18 @@ mod tests {
         assert_eq!(dictionary.stream_filter, "StdCF".into());
         assert_eq!(dictionary.string_filter, "Other".into());
         assert!(!dictionary.encrypt_metadata);
+    }
+
+    #[rstest::rstest]
+    #[case(b"/None", CryptFilterMethod::None)]
+    #[case(b"/V2", CryptFilterMethod::V2)]
+    #[case(b"/AESV2", CryptFilterMethod::AesV2)]
+    #[case(b"/AESV3", CryptFilterMethod::AesV3)]
+    #[case(b"/Foo", CryptFilterMethod::Other("Foo".into()))]
+    fn reads_any_method(#[case] input: &[u8], #[case] expected: CryptFilterMethod) {
+        let method: CryptFilterMethod = extract(&mut input.as_ref()).unwrap();
+        assert_eq!(method.name(), expected.name());
+        assert_eq!(method, expected);
     }
 
     #[test]
