@@ -492,21 +492,20 @@ or `PasswordRequired`. A malformed encryption dictionary is an `Error::Parse`.
 **Encryption**: Every string and stream of an indirect object read at a file offset
 is decrypted with that object's key (`encryption/`, through the scoped builder
 of `InMemoryBuilder`); a stream before its filters, a string after its escapes.
-The file key is derived once, at open, from the encryption dictionary and the first
-`/ID` string. Most of what the specification leaves unencrypted needs no special
-case, because it never reaches a scoped builder: the trailer and its `/ID` are read with
-`Extract`; cross-reference streams are read with `Extract` at open, and `Stream`
-skips the hook for `/Type /XRef` should one be built; objects of an object stream
-are parsed with the document's builder, since the stream was decrypted whole;
-content-stream strings are read with `Extract`. The one guard is the encryption
-dictionary's own object: `Encryption` keeps its id, and `InMemoryBuilder` asks
-`Encryption::decrypts` before scoping an object, so that one is parsed without
-decrypting. Two exceptions of ISO 32000-2, 7.6.2, are not handled, as livre reads
-neither: a signature dictionary's `/Contents` and a stream stored in an external
-file would be decrypted. A metadata stream is left as is when `/EncryptMetadata`
-is false.
-`InMemoryDocument::permissions()` reports `/P` as `Permissions`, which livre does
-not enforce.
+The file key is derived once, at open, from the encryption dictionary and the
+first `/ID` string. Most of what the specification leaves unencrypted needs no
+special case, because it never reaches a scoped builder: the trailer and its
+`/ID` are read with `Extract`; cross-reference streams are read with `Extract`
+at open, and `Stream` skips the hook for `/Type /XRef` should one be built;
+objects of an object stream are parsed with the document's builder, since the
+stream was decrypted whole; content-stream strings are read with `Extract`.
+The one guard is the encryption dictionary's own object: `Encryption` keeps its
+id, and `InMemoryBuilder` asks `Encryption::decrypts` before scoping an object,
+so that one is parsed without decrypting. Two exceptions of ISO 32000-2, 7.6.2,
+are not handled, as livre reads neither: a signature dictionary's `/Contents`
+and a stream stored in an external file would be decrypted. A metadata stream is
+left as is when `/EncryptMetadata` is false. `InMemoryDocument::permissions()`
+reports `/P` as `Permissions`, which livre does not enforce.
 
 **Type safety**: Every PDF primitive has a dedicated Rust type. References are
 strongly typed via the `Reference<T>` type, ensuring type safety when following
