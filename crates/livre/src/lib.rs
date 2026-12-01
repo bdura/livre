@@ -10,11 +10,13 @@ pub mod follow_refs;
 pub mod structure;
 
 mod document;
+mod encryption;
 mod error;
 mod filtering;
 
 pub use document::InMemoryDocument;
-pub use error::{Error, Result};
+pub use encryption::Permissions;
+pub use error::{EncryptionError, Error, Result};
 
 /// The version of this crate, as published.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -34,6 +34,12 @@ impl Id {
     pub fn was_modified(&self) -> bool {
         self.creation != self.modification
     }
+
+    /// The first identifier, the permanent one. The Standard security handler mixes it into
+    /// the file key (ISO 32000-2, 7.6.4.3.2, Algorithm 2).
+    pub fn creation(&self) -> &[u8] {
+        &self.creation
+    }
 }
 
 impl Extract<'_> for Id {

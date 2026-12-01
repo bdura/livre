@@ -1,9 +1,11 @@
+use std::borrow::Cow;
+
 use winnow::{
     error::{ContextError, ErrMode},
     BStr, ModalResult, Parser,
 };
 
-use crate::extraction::Reference;
+use crate::extraction::{Name, Reference};
 
 use super::Build;
 
@@ -32,6 +34,59 @@ pub trait Builder: Sized {
     fn build_reference<T>(&self, reference: Reference<T>) -> ModalResult<T>
     where
         T: Build;
+
+    /// Decrypt the raw content of a stream, before its filters run.
+    ///
+    /// `bytes` are exactly the stream's `/Length` bytes, as written in the file. The stream
+    /// parser does not call this hook:
+    ///
+    /// - for a cross-reference stream (ISO 32000-2, 7.5.8.2);
+    /// - for a stream whose `/Crypt` filter has no `/Name`, or names `/Identity` (7.4.10
+    ///   and Table 26), which leaves it as written;
+    /// - on the [`Extract`](crate::extraction::Extract) path, which has no builder.
+    ///
+    /// The default returns `bytes` unchanged and borrowed, which is right for an unencrypted
+    /// document.
+    ///
+    /// # Errors
+    ///
+    /// An `Err` fails the whole stream.
+    fn decrypt_stream<'a>(
+        &self,
+        bytes: &'a [u8],
+        stream: StreamCrypt<'_>,
+    ) -> ModalResult<Cow<'a, [u8]>> {
+        let _ = stream;
+        Ok(Cow::Borrowed(bytes))
+    }
+
+    /// Decrypt a string, after its escapes or hexadecimal digits are decoded.
+    ///
+    /// [`Build`] calls it for [`LiteralString`](crate::extraction::LiteralString),
+    /// [`HexadecimalString`](crate::extraction::HexadecimalString) and
+    /// [`PDFString`](crate::extraction::PDFString). Strings read with
+    /// [`Extract`](crate::extraction::Extract), such as those of a content stream, never reach
+    /// it.
+    ///
+    /// The default returns `bytes` unchanged, which is right for an unencrypted document.
+    ///
+    /// # Errors
+    ///
+    /// An `Err` fails the string, and with it the object holding it.
+    fn decrypt_string(&self, bytes: Vec<u8>) -> ModalResult<Vec<u8>> {
+        Ok(bytes)
+    }
+}
+
+/// What a stream's dictionary says about its own encryption, as handed to
+/// [`Builder::decrypt_stream`].
+#[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
+pub struct StreamCrypt<'a> {
+    /// The `/Name` of the stream's `/Crypt` filter, unless it is `/Identity` or absent.
+    pub filter: Option<&'a Name>,
+    /// Whether the stream's `/Type` is `/Metadata`.
+    pub metadata: bool,
 }
 
 /// The unit type is a context-less builder, making `().as_parser` somewhat equivalent to

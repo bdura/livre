@@ -14,6 +14,11 @@ const TEXT_XREF_STREAM: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../livre/tests/resources/text-xref-stream.pdf"
 ));
+/// `text.pdf` encrypted with AES-128 by qpdf, empty user password.
+const TEXT_AES_128: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../livre/tests/resources/text-aes-128.pdf"
+));
 /// Text state set outside or before `BT`, carried into later text objects.
 const FONT_BEFORE_BT: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -110,6 +115,25 @@ fn xref_stream_pdf_parses_without_errors() {
     let analysis = analyze(TEXT_XREF_STREAM);
     assert_clean(&analysis, 1);
     assert_eq!(first_page_runs(&analysis), first_page_runs(&analyze(TEXT)));
+}
+
+/// The runs of every page.
+fn all_runs(analysis: &Analysis) -> Vec<&Run> {
+    analysis
+        .pages
+        .iter()
+        .flat_map(|page| &page.text_objects)
+        .flat_map(|object| &object.runs)
+        .collect()
+}
+
+#[test]
+fn aes_128_pdf_decrypts_like_text_pdf() {
+    let analysis = analyze(TEXT_AES_128);
+    assert_eq!(analysis.document, None);
+    let expected = all_runs(&analyze(TEXT)).len();
+    assert!(expected > 0);
+    assert_eq!(all_runs(&analysis).len(), expected);
 }
 
 #[test]
@@ -363,8 +387,8 @@ fn run_carries_the_font_size_as_drawn() {
     assert_eq!(run.across, Point { x: 13.0, y: 0.0 });
 }
 
-#[test]
-fn encrypted_document_is_a_document_error_that_says_so() {
+/// A one-page-tree document whose trailer carries `encrypt`, an `/Encrypt` value.
+fn document_with_encrypt(encrypt: &str) -> String {
     let mut pdf = String::from("%PDF-1.7\n");
     let catalog = pdf.len();
     pdf += "1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n";
@@ -373,16 +397,36 @@ fn encrypted_document_is_a_document_error_that_says_so() {
     let xref = pdf.len();
     pdf += &format!(
         "xref\n0 3\n0000000000 65535 f \n{catalog:010} 00000 n \n{pages:010} 00000 n \n\
-         trailer\n<</Size 3/Root 1 0 R/Encrypt 9 0 R>>\nstartxref\n{xref}\n%%EOF\n"
+         trailer\n<</Size 3/Root 1 0 R{encrypt}>>\nstartxref\n{xref}\n%%EOF\n"
     );
+    pdf
+}
 
+/// The message of the document-stage error of `pdf`.
+fn document_error(pdf: &str) -> String {
     let analysis = analyze(pdf.as_bytes());
     let Some(StageError {
         stage: Stage::Document,
         message,
     }) = analysis.document
     else {
-        panic!("an encrypted document is a document error");
+        panic!("a document error");
     };
+    message
+}
+
+#[test]
+fn unsupported_encryption_is_a_document_error_that_says_so() {
+    let message = document_error(&document_with_encrypt(
+        "/Encrypt<</Filter/Standard/V 5/R 6>>/ID[<00><00>]",
+    ));
     assert!(message.contains("encrypted"), "{message}");
+    assert!(message.contains("version 5"), "{message}");
+}
+
+/// The encryption dictionary must be read to know whether livre can decrypt: one that
+/// cannot be found fails the document as unreadable.
+#[test]
+fn unresolvable_encryption_dictionary_is_a_document_error() {
+    document_error(&document_with_encrypt("/Encrypt 9 0 R"));
 }

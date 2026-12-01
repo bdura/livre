@@ -3,7 +3,7 @@ use std::{fs::File, io::Read};
 use livre::{
     content::{operators::Operator, DefaultUser, Point, Run, TextObjects},
     extraction::{multicomment0, Extract},
-    InMemoryDocument,
+    EncryptionError, Error, InMemoryDocument,
 };
 use rstest::rstest;
 use winnow::{
@@ -41,10 +41,50 @@ fn runs(path: &str) -> Vec<Run> {
 #[case("tests/resources/letter.pdf")]
 #[case("tests/resources/text.pdf")]
 #[case("tests/resources/text-xref-stream.pdf")]
+#[case("tests/resources/text-rc4-40.pdf")]
+#[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
 fn test_content(#[case] path: &str) {
     for Run { start, text, .. } in runs(path) {
         println!("- {:?} {:?}", start, text);
     }
+}
+
+/// The encrypted rewrites of `text.pdf` decrypt to the same content: run for run, the same
+/// text at the same place.
+#[rstest]
+#[case("tests/resources/text-rc4-40.pdf")]
+#[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
+fn encrypted_runs_match_text_pdf(#[case] path: &str) {
+    let summary = |runs: Vec<Run>| -> Vec<_> {
+        runs.into_iter()
+            .map(
+                |Run {
+                     start, end, text, ..
+                 }| (start, end, text),
+            )
+            .collect()
+    };
+
+    let expected = summary(runs("tests/resources/text.pdf"));
+    assert!(!expected.is_empty());
+    assert_eq!(summary(runs(path)), expected);
+}
+
+/// `text-aes-128-user.pdf` has a user password: livre, which only tries the empty one, says so.
+#[test]
+fn user_password_is_required() {
+    let bytes = std::fs::read("tests/resources/text-aes-128-user.pdf").unwrap();
+    let result = InMemoryDocument::from_bytes(&bytes);
+    assert!(matches!(
+        result,
+        Err(Error::Encrypted(EncryptionError::PasswordRequired))
+    ));
 }
 
 /// `text.pdf` (Skia output) flips the page with `1 0 0 -1 0 792 cm` and positions every line
@@ -55,6 +95,11 @@ fn test_content(#[case] path: &str) {
 #[rstest]
 #[case("tests/resources/text.pdf")]
 #[case("tests/resources/text-xref-stream.pdf")]
+#[case("tests/resources/text-rc4-40.pdf")]
+#[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
 fn runs_are_positioned_through_the_ctm(#[case] path: &str) {
     let runs = runs(path);
 
@@ -429,6 +474,11 @@ fn composite_runs_advance_by_their_cid_widths() {
 #[rstest]
 #[case("tests/resources/text.pdf")]
 #[case("tests/resources/text-xref-stream.pdf")]
+#[case("tests/resources/text-rc4-40.pdf")]
+#[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
 fn text_pdf_first_line_matches_pdfjs(#[case] path: &str) {
     const LINE: &str =
         "Longtemps, je me suis couché de bonne heure. Parfois, à peine ma bougie éteinte, mes yeux";

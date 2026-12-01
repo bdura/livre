@@ -1,6 +1,6 @@
 use crate::{
-    extraction::{FromRawDict, Id, Object, Reference},
-    structure::Catalog,
+    extraction::{FromRawDict, Id, OptRef, Reference},
+    structure::{Catalog, EncryptionDictionary},
 };
 
 /// PDF file trailer.
@@ -39,8 +39,12 @@ pub struct Trailer {
     pub root: Reference<Catalog>,
 
     /// The document's encryption dictionary, present if and only if the document is encrypted
-    /// (ISO 32000-2, 7.5.5, Table 15). Held only to know it is there: livre does not decrypt.
-    pub encrypt: Option<Object>,
+    /// (ISO 32000-2, 7.5.5, Table 15).
+    ///
+    /// It may be written as a reference, which the trailer cannot follow: the document
+    /// resolves it once the cross-reference table is complete, with a builder that does not
+    /// decrypt, since the dictionary's strings are not encrypted (7.6.2).
+    pub encrypt: Option<OptRef<EncryptionDictionary>>,
 
     // The PDF file’s [information dictionary](Info).
     // Not required.

@@ -9,7 +9,7 @@ use winnow::{
 
 use crate::extraction::{
     extract, multicomment0, multicomment1, HexadecimalString, Id, LiteralString, MaybeArray, Name,
-    Object, Rectangle,
+    Object, PDFString, Rectangle,
 };
 
 use super::{Builder, BuilderParser, Built};
@@ -52,7 +52,9 @@ pub trait Build: Sized {
 }
 
 /// Implements [`Build`] by delegating to [`Extract`](crate::extraction::Extract), for types
-/// that hold no reference; see [`Build`] for why this is not a blanket impl.
+/// that hold no reference, string or stream; see [`Build`] for why this is not a blanket impl.
+/// A string or stream inside such a type is extracted, so it skips the builder's decryption
+/// hooks.
 macro_rules! build_via_extract {
     ($($t:ty)+) => {
         $(
@@ -78,21 +80,41 @@ build_via_extract!(
   u8 u16 u32 u64 u128 usize
   f32 f64
   bool
-  LiteralString HexadecimalString
   Id
   Name
   Rectangle
 );
 
-/// An `Object` holds a reference as [`Object::Indirect`], at any depth.
+/// Implements [`Build`] for a string type: extract it, then pass its bytes through
+/// [`Builder::decrypt_string`].
+macro_rules! build_string {
+    ($($t:ident)+) => {
+        $(
+            impl Build for $t {
+                fn build<B>(input: &mut &BStr, builder: &B) -> ModalResult<Self>
+                where
+                    B: Builder,
+                {
+                    let $t(bytes) = extract(input)?;
+                    builder.decrypt_string(bytes).map($t)
+                }
+            }
+        )+
+    };
+}
+
+build_string!(LiteralString HexadecimalString PDFString);
+
+/// An `Object` holds a reference as [`Object::Indirect`], at any depth. The builder decrypts
+/// its strings and streams, and follows a stream's `/Length` written as a reference.
 impl Build for Object {
     const FOLLOW: bool = false;
 
-    fn build<B>(input: &mut &BStr, _: &B) -> ModalResult<Self>
+    fn build<B>(input: &mut &BStr, builder: &B) -> ModalResult<Self>
     where
         B: Builder,
     {
-        extract(input)
+        Object::parse(input, builder)
     }
 }
 
@@ -230,7 +252,10 @@ mod tests {
 
     use rstest::rstest;
 
-    use crate::extraction::{OptRef, Reference, ReferenceId};
+    use crate::{
+        extraction::{OptRef, Reference, ReferenceId},
+        follow_refs::{testing::XorBuilder, BuildFromRawDict},
+    };
 
     use super::*;
 
@@ -321,6 +346,80 @@ mod tests {
     #[case::direct(b"7", OptRef::Direct(7))]
     fn option_keeps_an_optref_item_as_written(#[case] input: &[u8], #[case] expected: OptRef<u32>) {
         assert_eq!(build::<Option<OptRef<u32>>>(input).unwrap(), Some(expected));
+    }
+
+    fn xor_build<T: Build>(input: &[u8]) -> T {
+        let builder = XorBuilder::new([((9, 0).into(), b"9 0 obj\n(abc)\nendobj".as_slice())]);
+        T::build(&mut input.into(), &builder).unwrap()
+    }
+
+    #[test]
+    fn strings_pass_through_decrypt_string() {
+        let xored = XorBuilder::xor(b"abc");
+
+        assert_eq!(xor_build::<LiteralString>(b"(abc)").0, xored);
+        assert_eq!(xor_build::<HexadecimalString>(b"<616263>").0, xored);
+        assert_eq!(xor_build::<PDFString>(b"(abc)").0, xored);
+        assert_eq!(xor_build::<PDFString>(b"<616263>").0, xored);
+    }
+
+    /// Escapes and hex digits are decoded before the hook sees the bytes.
+    #[test]
+    fn strings_are_decrypted_after_decoding() {
+        assert_eq!(
+            xor_build::<LiteralString>(br"(a\050)").0,
+            XorBuilder::xor(b"a(")
+        );
+        assert_eq!(
+            xor_build::<HexadecimalString>(b"<616>").0,
+            XorBuilder::xor(&[0x61, 0x60])
+        );
+    }
+
+    #[test]
+    fn strings_in_containers_pass_through_decrypt_string() {
+        let xored = PDFString(XorBuilder::xor(b"abc"));
+
+        assert_eq!(
+            xor_build::<Vec<PDFString>>(b"[(abc) <616263> 9 0 R]"),
+            [xored.clone(), xored.clone(), xored]
+        );
+        assert_eq!(
+            xor_build::<Vec<LiteralString>>(b"[(abc)]"),
+            [LiteralString(XorBuilder::xor(b"abc"))]
+        );
+        assert_eq!(
+            xor_build::<Vec<HexadecimalString>>(b"[<616263>]"),
+            [HexadecimalString(XorBuilder::xor(b"abc"))]
+        );
+    }
+
+    #[derive(Debug, PartialEq, BuildFromRawDict)]
+    struct Titled {
+        title: PDFString,
+        subtitle: Option<PDFString>,
+    }
+
+    #[test]
+    fn derived_string_fields_pass_through_decrypt_string() {
+        let xored = PDFString(XorBuilder::xor(b"abc"));
+
+        assert_eq!(
+            xor_build::<Titled>(b"<</Title (abc) /Subtitle 9 0 R>>"),
+            Titled {
+                title: xored.clone(),
+                subtitle: Some(xored),
+            }
+        );
+    }
+
+    /// `Id` holds two hexadecimal strings, and ISO 32000-2, 7.6.2, leaves `/ID` unencrypted.
+    #[test]
+    fn id_is_not_decrypted() {
+        assert_eq!(
+            xor_build::<Id>(b"[<616263> <616263>]"),
+            extract(&mut b"[<616263> <616263>]".as_slice().into()).unwrap()
+        );
     }
 
     #[test]

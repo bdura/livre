@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 edition = "2021"
 authors = ["Basile Dura"]
-rust-version = "1.85.0"
+rust-version = "1.89.0"
 repository = "https://github.com/bdura/livre"
 license = "MIT"
 keywords = ["pdf"]

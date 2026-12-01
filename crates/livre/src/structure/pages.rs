@@ -26,7 +26,7 @@ pub struct Resources {
 /// A `/Font` resource dictionary, mapping resource names to font dictionaries.
 pub type FontMap = HashMap<Name, Reference<Font>>;
 
-build_via_extract!(Resources FontMap);
+build_via_extract!(Resources);
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum RotationAngle {

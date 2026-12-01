@@ -1,4 +1,8 @@
-use std::{borrow::Cow, fmt::Debug, ops::Deref};
+use std::{
+    borrow::{Borrow, Cow},
+    fmt::Debug,
+    ops::Deref,
+};
 
 use winnow::{
     ascii::hex_uint,
@@ -65,6 +69,13 @@ impl Debug for Name {
     }
 }
 
+/// The name's bytes as text, without the leading `/`; invalid UTF-8 is replaced.
+impl std::fmt::Display for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&String::from_utf8_lossy(&self.0))
+    }
+}
+
 impl<'de> Extract<'de> for Name {
     fn recognize(input: &mut &'de BStr) -> ModalResult<&'de [u8]> {
         trace(
@@ -75,16 +86,37 @@ impl<'de> Extract<'de> for Name {
     }
 
     fn extract(input: &mut &'de BStr) -> ModalResult<Self> {
+        Self::extract_borrowed
+            .map(|name| Self(name.into_owned()))
+            .parse_next(input)
+    }
+}
+
+impl Name {
+    /// Extract a name's decoded bytes, borrowed from the input unless it holds `#` escapes.
+    ///
+    /// # Errors
+    ///
+    /// Every failure backtracks, with the `name` label: input that is not a name, and a `#`
+    /// not followed by two hexadecimal digits alike.
+    pub(crate) fn extract_borrowed<'de>(input: &mut &'de BStr) -> ModalResult<Cow<'de, [u8]>> {
         trace("livre-name", move |i: &mut &'de BStr| {
             let content = preceded(b'/', take_till(1.., b"\r\n \t/<>[](%")).parse_next(i)?;
 
             escaped_sequence(take_till(0.., b'#'), b'#'.void(), escape_name)
-                .map(|name| Self(name.to_vec()))
                 .parse_next(&mut content.as_ref())
         })
         .context(StrContext::Label("name"))
         .parse_next(input)
         .map_err(ErrMode::Backtrack)
+    }
+}
+
+/// Sound because `Vec<u8>` and `[u8]` hash and compare alike. Lets a map keyed by `Name` be
+/// queried with a byte slice, without allocating a key.
+impl Borrow<[u8]> for Name {
+    fn borrow(&self) -> &[u8] {
+        &self.0
     }
 }
 

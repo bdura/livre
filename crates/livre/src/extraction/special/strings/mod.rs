@@ -79,10 +79,12 @@ impl PDFString {
 
         if bytes.starts_with(&[0xFE, 0xFF]) {
             // Skip the two-byte BOM, then group remaining bytes into u16 pairs.
-            // Odd trailing bytes (malformed input) are silently dropped by chunks_exact.
+            // Odd trailing bytes (malformed input) are silently dropped by as_chunks.
             let utf16_units: Vec<u16> = bytes[2..]
-                .chunks_exact(2)
-                .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&pair| u16::from_be_bytes(pair))
                 .collect();
 
             char::decode_utf16(utf16_units)
