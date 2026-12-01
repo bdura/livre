@@ -133,15 +133,9 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-
-    /// The bytes written in `s`, two hexadecimal digits each, spaces ignored.
-    fn hex(s: &str) -> Vec<u8> {
-        let s = s.replace(' ', "");
-        (0..s.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-            .collect()
-    }
+    use crate::encryption::testing::{
+        unhex, AES_O, AES_U, CLEARTEXT_U, QPDF_ID, RC4_40_O, RC4_40_U,
+    };
 
     /// The parameters of one document's encryption dictionary and `/ID`.
     struct Params {
@@ -172,26 +166,23 @@ mod tests {
     /// Adobe's `PDF32000_2008.pdf`.
     fn adobe() -> Params {
         Params {
-            owner: hex("63981688733872DEC7983D3C6EB1F412CC535EA2DAA2AB171E2BBC4E36B21887"),
-            user: hex("D64AB15C7434FFE1732E6388274F64C428BF4E5E4E758A4164004E56FFFA0108"),
+            owner: unhex("63981688733872DEC7983D3C6EB1F412CC535EA2DAA2AB171E2BBC4E36B21887"),
+            user: unhex("D64AB15C7434FFE1732E6388274F64C428BF4E5E4E758A4164004E56FFFA0108"),
             permissions: -28,
-            id: hex("9597C618BC90AFA4A078CA72B2DD061C"),
+            id: unhex("9597C618BC90AFA4A078CA72B2DD061C"),
             revision: Revision::R3,
             length: 5,
             encrypt_metadata: true,
         }
     }
 
-    /// The `/ID` qpdf writes with `--static-id`, in every fixture.
-    const QPDF_ID: &str = "31415926535897932384626433832795";
-
     /// `tests/resources/text-rc4-40.pdf`.
     fn rc4_40() -> Params {
         Params {
-            owner: hex("c92422687facee686e373f10b5c7d04738053152f7e2ee30e11c69ec442576ab"),
-            user: hex("b3d9fa366906ef42f354c6deb74c59075eaf334eb7c04356ba0d7f3dd8b51d0a"),
+            owner: unhex(RC4_40_O),
+            user: unhex(RC4_40_U),
             permissions: -4,
-            id: hex(QPDF_ID),
+            id: unhex(QPDF_ID),
             revision: Revision::R2,
             length: 5,
             encrypt_metadata: true,
@@ -201,10 +192,10 @@ mod tests {
     /// `tests/resources/text-aes-128.pdf`.
     fn aes_128() -> Params {
         Params {
-            owner: hex("566fa873ee33c797cd3b904fdadf814afa34df9a38f6ed41b984e2c6da2aa6f5"),
-            user: hex("e21cc3d13b0faa9934db7d20f11e333e0021446990b9e4114071a4d9104984c1"),
+            owner: unhex(AES_O),
+            user: unhex(AES_U),
             permissions: -4,
-            id: hex(QPDF_ID),
+            id: unhex(QPDF_ID),
             revision: Revision::R4,
             length: 16,
             encrypt_metadata: true,
@@ -214,10 +205,10 @@ mod tests {
     /// `tests/resources/text-aes-128-cleartext.pdf`, with `/EncryptMetadata false`.
     fn aes_128_cleartext() -> Params {
         Params {
-            owner: hex("566fa873ee33c797cd3b904fdadf814afa34df9a38f6ed41b984e2c6da2aa6f5"),
-            user: hex("b7ae61ae5fe831ccd7979c155d4f926c0021446990b9e4114071a4d9104984c1"),
+            owner: unhex(AES_O),
+            user: unhex(CLEARTEXT_U),
             permissions: -4,
-            id: hex(QPDF_ID),
+            id: unhex(QPDF_ID),
             revision: Revision::R4,
             length: 16,
             encrypt_metadata: false,
@@ -227,10 +218,10 @@ mod tests {
     /// `tests/resources/text-aes-128-user.pdf`, whose user password is not empty.
     fn aes_128_user() -> Params {
         Params {
-            owner: hex("0ba3835f88f90388e74e54584125ce142be0de24c6b0d37746e075b891756671"),
-            user: hex("763f954d16622015ee88b60b3eb8f7590021446990b9e4114071a4d9104984c1"),
+            owner: unhex("0ba3835f88f90388e74e54584125ce142be0de24c6b0d37746e075b891756671"),
+            user: unhex("763f954d16622015ee88b60b3eb8f7590021446990b9e4114071a4d9104984c1"),
             permissions: -4,
-            id: hex(QPDF_ID),
+            id: unhex(QPDF_ID),
             revision: Revision::R4,
             length: 16,
             encrypt_metadata: true,
@@ -241,7 +232,7 @@ mod tests {
     fn padding_matches_the_specification() {
         assert_eq!(
             PADDING.as_slice(),
-            hex("28 BF 4E 5E 4E 75 8A 41 64 00 4E 56 FF FA 01 08 2E 2E 00 B6 D0 68 3E 80 2F 0C A9 FE 64 53 69 7A"),
+            unhex("28 BF 4E 5E 4E 75 8A 41 64 00 4E 56 FF FA 01 08 2E 2E 00 B6 D0 68 3E 80 2F 0C A9 FE 64 53 69 7A"),
         );
     }
 

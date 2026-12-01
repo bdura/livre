@@ -55,6 +55,9 @@ pub(crate) struct Encryption {
     /// Whether streams of `/Type /Metadata` are encrypted: `/EncryptMetadata`, from revision 4.
     encrypt_metadata: bool,
     permissions: Permissions,
+    /// The indirect object holding the encryption dictionary, whose strings are not encrypted
+    /// (ISO 32000-2, 7.6.2); `None` when the trailer holds the dictionary itself.
+    dictionary: Option<ReferenceId>,
 }
 
 impl fmt::Debug for Encryption {
@@ -65,6 +68,7 @@ impl fmt::Debug for Encryption {
             .field("filters", &self.filters)
             .field("encrypt_metadata", &self.encrypt_metadata)
             .field("permissions", &self.permissions)
+            .field("dictionary", &self.dictionary)
             .finish_non_exhaustive()
     }
 }
@@ -72,6 +76,9 @@ impl fmt::Debug for Encryption {
 impl Encryption {
     /// Check that livre can decrypt the document described by `dictionary` and `id`, its
     /// trailer's `/ID`, then derive its key and authenticate the empty user password.
+    ///
+    /// `object` is the indirect object `dictionary` was read from, if the trailer refers to
+    /// it: the state [`decrypts`](Self::decrypts) every object but that one.
     ///
     /// Version 4 resolves `/StmF` and `/StrF` through `/CF`. A filter without `/CFM`, with
     /// `/CFM /None`, or a name `/CF` lacks, is read as `/Identity`, with a warning.
@@ -85,7 +92,11 @@ impl Encryption {
     /// `/P` or `/ID` is missing, if `/O` or `/U` is shorter than 32 bytes, or if the key length
     /// is not 40 to 128 bits; [`EncryptionError::PasswordRequired`] if the empty password does
     /// not authenticate.
-    pub(crate) fn open(dictionary: &EncryptionDictionary, id: Option<&Id>) -> crate::Result<Self> {
+    pub(crate) fn open(
+        dictionary: &EncryptionDictionary,
+        object: Option<ReferenceId>,
+        id: Option<&Id>,
+    ) -> crate::Result<Self> {
         let EncryptionDictionary {
             filter,
             version,
@@ -169,7 +180,14 @@ impl Encryption {
             filters,
             encrypt_metadata,
             permissions,
+            dictionary: object,
         })
+    }
+
+    /// Whether the strings and streams of the indirect object `id` are encrypted: all are, but
+    /// those of the encryption dictionary's own object.
+    pub(crate) fn decrypts(&self, id: ReferenceId) -> bool {
+        self.dictionary != Some(id)
     }
 
     /// What `/P` grants.
@@ -307,16 +325,6 @@ fn malformed(label: &'static str) -> Error {
 
 #[cfg(test)]
 impl Encryption {
-    /// The methods of streams and strings, in that order.
-    pub(crate) fn methods(&self) -> (Method, Method) {
-        (self.streams, self.strings)
-    }
-
-    /// The file key's length in bytes.
-    pub(crate) fn key_length(&self) -> usize {
-        self.key.len()
-    }
-
     /// `plaintext` encrypted with `method` as a string or stream of the indirect object `id`;
     /// AES pads it and uses a zero initialisation vector.
     pub(crate) fn encrypt(&self, method: Method, id: ReferenceId, plaintext: &[u8]) -> Vec<u8> {
@@ -342,5 +350,86 @@ impl Encryption {
                 [[0; 16].as_slice(), &bytes].concat()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+    use tracing_test::traced_test;
+
+    use super::*;
+    use crate::encryption::testing::{open_v4, AES_U};
+
+    #[rstest]
+    #[case::aes(
+        "/Length 128/CF<</StdCF<</CFM/AESV2/Length 16>>>>/StmF/StdCF/StrF/StdCF",
+        (Method::Aes128, Method::Aes128)
+    )]
+    // No top-level `/Length`: the crypt filter's, in bytes, sets the key length.
+    #[case::rc4_16_bytes(
+        "/CF<</StdCF<</CFM/V2/Length 16>>>>/StmF/StdCF/StrF/StdCF",
+        (Method::Rc4, Method::Rc4)
+    )]
+    // Some writers give the crypt filter's `/Length` in bits.
+    #[case::length_in_bits(
+        "/CF<</StdCF<</CFM/V2/Length 128>>>>/StmF/StdCF/StrF/StdCF",
+        (Method::Rc4, Method::Rc4)
+    )]
+    // No `/Length` anywhere: 16 bytes.
+    #[case::no_length(
+        "/CF<</StdCF<</CFM/AESV2>>>>/StmF/StdCF/StrF/StdCF",
+        (Method::Aes128, Method::Aes128)
+    )]
+    #[case::identity_strings(
+        "/CF<</StdCF<</CFM/AESV2/Length 16>>>>/StmF/StdCF/StrF/Identity",
+        (Method::Aes128, Method::Identity)
+    )]
+    #[case::defaults("", (Method::Identity, Method::Identity))]
+    fn crypt_filters_resolve(#[case] entries: &str, #[case] expected: (Method, Method)) {
+        let encryption = open_v4(entries, AES_U).unwrap();
+        assert_eq!((encryption.streams, encryption.strings), expected);
+        assert_eq!(encryption.key.len(), 16);
+    }
+
+    #[traced_test]
+    #[rstest]
+    #[case::method_none(
+        "/CF<</StdCF<</CFM/None>>>>/StmF/StdCF/StrF/StdCF",
+        "crypt filter without a method"
+    )]
+    #[case::no_method(
+        "/CF<</StdCF<</Length 16>>>>/StmF/StdCF/StrF/StdCF",
+        "crypt filter without a method"
+    )]
+    #[case::missing(
+        "/CF<</StdCF<</CFM/AESV2>>>>/StmF/Missing/StrF/Missing",
+        "crypt filter missing from /CF"
+    )]
+    fn unusable_crypt_filter_is_identity(#[case] entries: &str, #[case] warning: &str) {
+        let encryption = open_v4(entries, AES_U).unwrap();
+        assert_eq!(
+            (encryption.streams, encryption.strings),
+            (Method::Identity, Method::Identity)
+        );
+        assert!(logs_contain(warning));
+    }
+
+    #[test]
+    fn debug_does_not_print_the_key() {
+        let debug = format!("{:?}", open_v4("", AES_U).unwrap());
+        assert!(debug.starts_with("Encryption {"), "{debug}");
+        assert!(!debug.contains("key"), "{debug}");
+    }
+
+    #[test]
+    fn every_object_is_decrypted_but_the_encryption_dictionary() {
+        let dictionary = ReferenceId::new(12, 0);
+        let encryption = Encryption {
+            dictionary: Some(dictionary),
+            ..open_v4("", AES_U).unwrap()
+        };
+        assert!(!encryption.decrypts(dictionary));
+        assert!(encryption.decrypts(ReferenceId::new(2, 0)));
     }
 }
