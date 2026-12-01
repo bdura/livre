@@ -57,7 +57,7 @@ impl Permissions {
     /// Bit 5: copy or otherwise extract text and graphics.
     ///
     /// Table 22 makes an exception for assistive technology: a reader serving it "should
-    /// behave as if this bit was set".
+    /// behave as if this bit was set to 1".
     pub fn copy(self) -> bool {
         self.bit(5)
     }

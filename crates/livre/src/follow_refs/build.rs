@@ -413,7 +413,7 @@ mod tests {
         );
     }
 
-    /// `Id` holds two hexadecimal strings, and ISO 32000-2, 7.6.1, leaves `/ID` unencrypted.
+    /// `Id` holds two hexadecimal strings, and ISO 32000-2, 7.6.2, leaves `/ID` unencrypted.
     #[test]
     fn id_is_not_decrypted() {
         assert_eq!(

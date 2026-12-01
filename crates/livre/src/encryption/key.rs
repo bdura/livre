@@ -1,4 +1,4 @@
-//! Key derivation and the user password check (Algorithms 1, 2, 4 and 5).
+//! Key derivation and the user password check (Algorithms 1, 2 and 6).
 
 use md5::{Digest, Md5};
 use winnow::ModalResult;
@@ -68,7 +68,8 @@ pub(crate) fn file_key(
 }
 
 /// Whether `key`, from [`file_key`], opens the document: the user password
-/// check of Algorithms 4 (revision 2) and 5 (revisions 3 and 4) against `/U`.
+/// check of Algorithm 6 against `/U`, through Algorithms 4 (revision 2) and 5
+/// (revisions 3 and 4).
 ///
 /// Revision 2 compares all 32 bytes of `/U`, later revisions only the first
 /// 16. A `/U` too short for the comparison does not authenticate.

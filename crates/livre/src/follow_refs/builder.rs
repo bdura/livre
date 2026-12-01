@@ -41,8 +41,8 @@ pub trait Builder: Sized {
     /// parser does not call this hook:
     ///
     /// - for a cross-reference stream (ISO 32000-2, 7.5.8.2);
-    /// - for a stream whose `/Crypt` filter has no `/Name`, or names `/Identity` (7.4.10),
-    ///   which leaves it as written;
+    /// - for a stream whose `/Crypt` filter has no `/Name`, or names `/Identity` (7.4.10
+    ///   and Table 26), which leaves it as written;
     /// - on the [`Extract`](crate::extraction::Extract) path, which has no builder.
     ///
     /// The default returns `bytes` unchanged and borrowed, which is right for an unencrypted

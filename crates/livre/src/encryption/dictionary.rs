@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// A document's encryption dictionary, the value of the trailer's `/Encrypt` entry
-/// (ISO 32000-2, 7.6.2, Tables 20 and 21).
+/// (ISO 32000-2, 7.6.2, Table 20, and 7.6.4.2, Table 21).
 ///
 /// Only the entries livre needs to decrypt the `/Standard` security handler are read.
 /// Whether livre supports them is decided when the document is opened, so reading accepts
@@ -35,7 +35,7 @@ pub struct EncryptionDictionary {
     /// `/O`, derived from the owner and user passwords.
     #[livre(rename = "O")]
     pub owner: Option<PDFString>,
-    /// `/U`, derived from the user password; checks it.
+    /// `/U`, derived from the user password and `/O`; checks the user password.
     #[livre(rename = "U")]
     pub user: Option<PDFString>,
     /// `/P`, the permission flags (7.6.4.2, Table 22).
@@ -63,7 +63,8 @@ pub struct CryptFilterDictionary {
     /// `/CFM`, the method.
     #[livre(rename = "CFM")]
     pub method: Option<CryptFilterMethod>,
-    /// The key length. In **bytes** for the Standard handler, though some writers use bits.
+    /// The key length. Table 25 contradicts itself: in **bytes** for the Standard handler,
+    /// yet 128, in bits, when `/CFM` is `AESV2`. Writers use both.
     pub length: Option<i64>,
 }
 
@@ -71,7 +72,7 @@ pub struct CryptFilterDictionary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CryptFilterMethod {
-    /// `None`: the application decrypts the data itself.
+    /// `None`: the application does not decrypt the data, the security handler does.
     None,
     /// `V2`: RC4.
     V2,
