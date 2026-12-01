@@ -109,12 +109,12 @@ routine, which:
 3. Follows any previous cross-reference table links to build the complete xref
    mapping
 4. Constructs an `InMemoryBuilder` with the cross-reference data and raw input
-5. If the document is encrypted, opens it: resolves the encryption dictionary
-   with that builder, which does not decrypt yet, and records its object id
-   so it is never decrypted later; `Encryption::open` checks the handler,
+5. If the document is encrypted, opens it: resolves the encryption dictionary with
+   that builder, which does not decrypt yet; `Encryption::open` checks the handler,
    version and crypt filters, derives the file key from the empty user password
    and `/ID` and authenticates it against `/U`, or fails with `Error::Encrypted`;
-   the resulting state goes into the builder, and the object stream cache filled
+   the resulting state keeps the id of the dictionary's own object, so it is never
+   decrypted later, and goes into the builder; the object stream cache filled
    while reading the dictionary is emptied
 6. Builds the catalog (root) object, decrypted from here on
 7. Returns an `InMemoryDocument` containing the catalog and builder
@@ -164,10 +164,11 @@ and the root manifest only lists the members and their shared package metadata.
 │   ├── encryption/            # The Standard security handler, revisions 2 to 4
 │   │   ├── mod.rs             # Module docs and exports
 │   │   ├── dictionary.rs      # EncryptionDictionary (/Encrypt as written), CryptFilterDictionary (/CF entries), CryptFilterMethod (/CFM, unknown names kept); public as livre::structure::*
-│   │   ├── state.rs           # Encryption: the open checks, file key, per-stream and per-string Method; a test-only AES encryptor
-│   │   ├── key.rs             # File key (Algorithm 2), /U check (4 and 5), object key (Algorithm 1); uses md-5
+│   │   ├── state.rs           # Encryption: the open checks, file key, per-stream and per-string Method, the dictionary's own object id; a test-only AES encryptor
+│   │   ├── key.rs             # Revision (R2 to R4), file key (Algorithm 2), /U check (4 and 5), object key (Algorithm 1); uses md-5
 │   │   ├── decrypt.rs         # RC4 and AES-128-CBC decryption, lenient on padding; uses rc4, aes and cbc
-│   │   └── permissions.rs     # Permissions: the /P flags, exposed and not enforced
+│   │   ├── permissions.rs     # Permissions: the /P flags, exposed and not enforced
+│   │   └── testing.rs         # Test-only: the qpdf fixtures' /O, /U and /ID, hex helpers, a version 4 state opened from them
 │   ├── filtering.rs           # Stream filters (FlateDecode, Crypt), each carrying its /DecodeParms
 │   ├── filtering/
 │   │   └── predictor.rs       # Predictor, validated from /DecodeParms; undoes PNG and TIFF after inflation
@@ -447,12 +448,14 @@ causes.
   `DecodeParms`, the one dictionary type every `/DecodeParms` entry is read as,
   and have the filter's arm of `Filter::with_params` validate the keys it reads
   and store them in the filter, where `decode` reads them.
-- **Add a security handler version**: In `encryption/state.rs`, add a variant to
-  `Method` with its decryption, accept the `/V`–`/R` pair in `Encryption::open`'s
-  version match (and, for a new crypt filter method, map its `CryptFilterMethod`
-  variant, adding one in `encryption/dictionary.rs` if Table 25 lacks it,
-  in `methods`), and add the key derivation and password check it needs to
-  `encryption/key.rs`. The builder hooks and the scoped builder need no change.
+- **Add a security handler version**: In `encryption/state.rs`, add a variant
+  to `Method` with its decryption, map the `/V`–`/R` pair to a `Revision` in
+  `Encryption::open`'s version match (and, for a new crypt filter method,
+  map its `CryptFilterMethod` variant, adding one in `encryption/dictionary.rs`
+  if Table 25 lacks it, in `methods`), and add the `Revision` variant,
+  with the key derivation and password check it needs, to `encryption/key.rs`:
+  the matches on `Revision` then point at what is left to decide. The builder
+  hooks and the scoped builder need no change.
 - **Create a custom builder**: Implement the `Builder` trait for your type to
   provide a custom reference resolution strategy.
 - **Update the font data**: Replace the file under `crates/livre-font-data/data/`,
@@ -496,7 +499,8 @@ because it never reaches a scoped builder: the trailer and its `/ID` are read wi
 skips the hook for `/Type /XRef` should one be built; objects of an object stream
 are parsed with the document's builder, since the stream was decrypted whole;
 content-stream strings are read with `Extract`. The one guard is the encryption
-dictionary's own object, whose id `InMemoryBuilder` records and parses without
+dictionary's own object: `Encryption` keeps its id, and `InMemoryBuilder` asks
+`Encryption::decrypts` before scoping an object, so that one is parsed without
 decrypting. A metadata stream is left as is when `/EncryptMetadata` is false.
 `InMemoryDocument::permissions()` reports `/P` as `Permissions`, which livre does
 not enforce.
@@ -552,6 +556,8 @@ another length than `/Filter` is warned and tolerated. FlateDecode carries a
 `Crypt` passes bytes through, since a stream is decrypted before its filters run;
 its `/Name` reaches `Builder::decrypt_stream` as `StreamCrypt::filter`,
 and a `/Crypt` filter that is `/Identity` or unnamed skips the hook altogether.
+`Extract` and `Build` share one stream routine: extracting is building with the
+unit builder `()`, whose hooks are the identity.
 
 **Browser demo**: `crates/livre-wasm` (unpublished) exposes `analyze_pdf`, which
 runs livre on a PDF's bytes and returns plain DTOs (`dto.rs`), so serde stays out
