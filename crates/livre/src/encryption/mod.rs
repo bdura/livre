@@ -26,7 +26,7 @@ pub(crate) use state::Encryption;
 pub(crate) use state::Method;
 
 use decrypt::{decrypt_aes, decrypt_rc4};
-use key::{authenticates, file_key, object_key};
+use key::{authenticates, file_key, object_key, Revision};
 
 /// The error for a key the ciphers refuse, which no retry can mend.
 fn invalid_key() -> ErrMode<ContextError> {
@@ -39,7 +39,7 @@ fn invalid_key() -> ErrMode<ContextError> {
 /// `/P` `permissions` and the first `/ID` element `id` (Algorithm 4).
 #[cfg(test)]
 pub(crate) fn revision_2_user(owner: &[u8], permissions: u32, id: &[u8]) -> Vec<u8> {
-    let key = file_key(owner, permissions, id, 2, 5, true).unwrap();
+    let key = file_key(owner, permissions, id, Revision::R2, 5, true).unwrap();
     let mut user = key::PADDING.to_vec();
     decrypt_rc4(&key, &mut user).unwrap();
     user

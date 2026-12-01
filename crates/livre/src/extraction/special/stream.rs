@@ -190,15 +190,15 @@ where
 impl<T> Stream<T> {
     /// Parses a stream, turning its raw dictionary into a [`StreamDict`] with `read_dict`.
     ///
-    /// `Extract` and `Build` differ in that step, and in `decrypter`: the builder whose
-    /// [`decrypt_stream`](Builder::decrypt_stream) runs on the raw content before the filters,
-    /// `None` on the `Extract` path. The `livre-stream` trace and the content extraction are
-    /// shared here.
+    /// `Extract` and `Build` differ in that step, and in `builder`, whose
+    /// [`decrypt_stream`](Builder::decrypt_stream) runs on the raw content before the filters:
+    /// the `Extract` path passes `()`, which leaves it as written. The `livre-stream` trace and
+    /// the content extraction are shared here.
     fn parse_with<'de, B>(
         input: &mut &'de BStr,
         // `FnMut`, not `FnOnce`: `trace` needs a parser it can call repeatedly.
         mut read_dict: impl FnMut(&mut RawDict<'de>) -> ModalResult<StreamDict<T>>,
-        decrypter: Option<&B>,
+        builder: &B,
     ) -> ModalResult<Self>
     where
         B: Builder,
@@ -210,24 +210,25 @@ impl<T> Stream<T> {
                 dict.get(b"Type".as_slice())
                     .is_some_and(|kind| kind.is_name(name))
             };
-            // ISO 32000-2, 7.5.8.2: a cross-reference stream is never encrypted.
-            let decrypter = decrypter.filter(|_| !is_type(b"XRef"));
-            let metadata = decrypter.is_some() && is_type(b"Metadata");
+            let cross_reference = is_type(b"XRef");
+            let metadata = is_type(b"Metadata");
             let StreamDict { config, structured } = read_dict(&mut dict)?;
 
             let crypt_filter = config.crypt_filter();
-            // ISO 32000-2, 7.4.10: a `/Crypt` filter without `/Name` is `/Identity`, which
-            // leaves the stream as written.
-            let decrypter = decrypter.filter(|_| crypt_filter.is_none_or(|c| c.name().is_some()));
-            let crypt = StreamCrypt {
-                filter: crypt_filter.and_then(Crypt::name),
-                metadata,
-            };
+            // ISO 32000-2, 7.5.8.2: a cross-reference stream is never encrypted. 7.4.10: a
+            // `/Crypt` filter without `/Name` is `/Identity`, which leaves the stream as written.
+            let as_written =
+                cross_reference || crypt_filter.is_some_and(|crypt| crypt.name().is_none());
 
             let raw = config.take_content(i)?;
-            let content = match decrypter {
-                Some(builder) => builder.decrypt_stream(raw, crypt)?,
-                None => Cow::Borrowed(raw),
+            let content = if as_written {
+                Cow::Borrowed(raw)
+            } else {
+                let crypt = StreamCrypt {
+                    filter: crypt_filter.and_then(Crypt::name),
+                    metadata,
+                };
+                builder.decrypt_stream(raw, crypt)?
             };
             let content = config.decode(content)?;
 
@@ -245,7 +246,7 @@ where
     T: FromRawDict<'de>,
 {
     fn extract(input: &mut &'de BStr) -> ModalResult<Self> {
-        Self::parse_with(input, StreamDict::from_raw_dict, None::<&()>)
+        Self::parse_with(input, StreamDict::from_raw_dict, &())
     }
 }
 
@@ -260,7 +261,7 @@ where
         Self::parse_with(
             input,
             |dict| StreamDict::build_from_raw_dict(dict, builder),
-            Some(builder),
+            builder,
         )
     }
 }

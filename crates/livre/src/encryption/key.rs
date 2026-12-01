@@ -16,6 +16,14 @@ pub(crate) const PADDING: [u8; 32] = [
 /// Appended to the object key's input when the cipher is AES (Algorithm 1, step b).
 const AES_SALT: [u8; 4] = *b"sAlT";
 
+/// A revision of the Standard security handler livre reads: the `/R` its algorithms branch on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Revision {
+    R2,
+    R3,
+    R4,
+}
+
 /// The file key of revisions 2 to 4 for the empty user password (Algorithm 2).
 ///
 /// `owner` is `/O`, `permissions` is `/P` read as an unsigned 32-bit number,
@@ -28,7 +36,7 @@ pub(crate) fn file_key(
     owner: &[u8],
     permissions: u32,
     id: &[u8],
-    revision: u8,
+    revision: Revision,
     length: usize,
     encrypt_metadata: bool,
 ) -> ModalResult<Vec<u8>> {
@@ -41,13 +49,13 @@ pub(crate) fn file_key(
     hasher.update(owner);
     hasher.update(permissions.to_le_bytes());
     hasher.update(id);
-    if revision >= 4 && !encrypt_metadata {
+    if revision == Revision::R4 && !encrypt_metadata {
         hasher.update([0xFF; 4]);
     }
     let mut digest = hasher.finalize();
 
     let key = digest.get(..length).ok_or_else(invalid_key)?;
-    if revision < 3 {
+    if revision == Revision::R2 {
         return Ok(key.to_vec());
     }
 
@@ -66,8 +74,13 @@ pub(crate) fn file_key(
 /// 16. A `/U` too short for the comparison does not authenticate.
 ///
 /// Fails with a cut error if RC4 refuses `key`.
-pub(crate) fn authenticates(key: &[u8], user: &[u8], id: &[u8], revision: u8) -> ModalResult<bool> {
-    if revision < 3 {
+pub(crate) fn authenticates(
+    key: &[u8],
+    user: &[u8],
+    id: &[u8],
+    revision: Revision,
+) -> ModalResult<bool> {
+    if revision == Revision::R2 {
         let mut expected = PADDING;
         decrypt_rc4(key, &mut expected)?;
         return Ok(user == expected);
@@ -136,7 +149,7 @@ mod tests {
         user: Vec<u8>,
         permissions: i32,
         id: Vec<u8>,
-        revision: u8,
+        revision: Revision,
         length: usize,
         encrypt_metadata: bool,
     }
@@ -163,7 +176,7 @@ mod tests {
             user: hex("D64AB15C7434FFE1732E6388274F64C428BF4E5E4E758A4164004E56FFFA0108"),
             permissions: -28,
             id: hex("9597C618BC90AFA4A078CA72B2DD061C"),
-            revision: 3,
+            revision: Revision::R3,
             length: 5,
             encrypt_metadata: true,
         }
@@ -179,7 +192,7 @@ mod tests {
             user: hex("b3d9fa366906ef42f354c6deb74c59075eaf334eb7c04356ba0d7f3dd8b51d0a"),
             permissions: -4,
             id: hex(QPDF_ID),
-            revision: 2,
+            revision: Revision::R2,
             length: 5,
             encrypt_metadata: true,
         }
@@ -192,7 +205,7 @@ mod tests {
             user: hex("e21cc3d13b0faa9934db7d20f11e333e0021446990b9e4114071a4d9104984c1"),
             permissions: -4,
             id: hex(QPDF_ID),
-            revision: 4,
+            revision: Revision::R4,
             length: 16,
             encrypt_metadata: true,
         }
@@ -205,7 +218,7 @@ mod tests {
             user: hex("b7ae61ae5fe831ccd7979c155d4f926c0021446990b9e4114071a4d9104984c1"),
             permissions: -4,
             id: hex(QPDF_ID),
-            revision: 4,
+            revision: Revision::R4,
             length: 16,
             encrypt_metadata: false,
         }
@@ -218,7 +231,7 @@ mod tests {
             user: hex("763f954d16622015ee88b60b3eb8f7590021446990b9e4114071a4d9104984c1"),
             permissions: -4,
             id: hex(QPDF_ID),
-            revision: 4,
+            revision: Revision::R4,
             length: 16,
             encrypt_metadata: true,
         }
@@ -254,7 +267,7 @@ mod tests {
     #[case(0)]
     #[case(17)]
     fn a_key_length_outside_the_digest_is_an_error(#[case] length: usize) {
-        assert!(file_key(b"", 0, b"", 3, length, true).is_err());
+        assert!(file_key(b"", 0, b"", Revision::R3, length, true).is_err());
     }
 
     #[test]
@@ -264,12 +277,12 @@ mod tests {
             &params.owner,
             params.permissions as u32,
             &params.id,
-            4,
+            Revision::R4,
             16,
             true,
         )
         .unwrap();
-        assert!(!authenticates(&key, &params.user[..15], &params.id, 4).unwrap());
+        assert!(!authenticates(&key, &params.user[..15], &params.id, Revision::R4).unwrap());
     }
 
     #[test]

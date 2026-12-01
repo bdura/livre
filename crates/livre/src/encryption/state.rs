@@ -9,7 +9,7 @@ use winnow::{
 
 use super::{
     authenticates, decrypt_aes, decrypt_rc4, file_key, object_key, CryptFilterDictionary,
-    CryptFilterMethod, EncryptionDictionary, Permissions,
+    CryptFilterMethod, EncryptionDictionary, Permissions, Revision,
 };
 use crate::{
     extraction::{Id, Map, Name, PDFString, ReferenceId},
@@ -109,9 +109,9 @@ impl Encryption {
         let revision = revision.ok_or_else(|| malformed("encryption dictionary without /R"))?;
         // Adobe's own PDF 32000 pairs `/V 1` with `/R 3`.
         let revision = match (version, revision) {
-            (1 | 2, 2) => 2,
-            (1 | 2, 3) => 3,
-            (4, 4) => 4,
+            (1 | 2, 2) => Revision::R2,
+            (1 | 2, 3) => Revision::R3,
+            (4, 4) => Revision::R4,
             _ => {
                 return Err(Error::Encrypted(EncryptionError::UnsupportedVersion {
                     version: *version,
@@ -121,13 +121,14 @@ impl Encryption {
         };
 
         // Before version 4, `/CF`, `/StmF`, `/StrF` and `/EncryptMetadata` mean nothing.
-        let (filters, streams, strings, encrypt_metadata) = if revision == 4 {
-            let filters = methods(crypt_filters.as_ref())?;
-            let streams = resolve(stream_filter, &filters);
-            let strings = resolve(string_filter, &filters);
-            (filters, streams, strings, *encrypt_metadata)
-        } else {
-            (HashMap::new(), Method::Rc4, Method::Rc4, true)
+        let (filters, streams, strings, encrypt_metadata) = match revision {
+            Revision::R2 | Revision::R3 => (HashMap::new(), Method::Rc4, Method::Rc4, true),
+            Revision::R4 => {
+                let filters = methods(crypt_filters.as_ref())?;
+                let streams = resolve(stream_filter, &filters);
+                let strings = resolve(string_filter, &filters);
+                (filters, streams, strings, *encrypt_metadata)
+            }
         };
 
         let owner = first_32_bytes(
@@ -144,12 +145,11 @@ impl Encryption {
             .ok_or_else(|| malformed("encrypted document without /ID"))?
             .creation();
 
-        let key_length = key_length(revision, *length, || {
-            crypt_filters
-                .as_ref()
-                .and_then(|filters| filters.get(stream_filter))
-                .and_then(|filter| filter.length)
-        })?;
+        let stream_filter_length = crypt_filters
+            .as_ref()
+            .and_then(|filters| filters.get(stream_filter))
+            .and_then(|filter| filter.length);
+        let key_length = key_length(revision, *length, stream_filter_length)?;
         let key = file_key(
             owner,
             permissions.bits(),
@@ -266,24 +266,20 @@ fn resolve(name: &Name, filters: &HashMap<Name, Method>) -> Method {
 
 /// The file key's length in bytes (ISO 32000-2, Algorithm 2, and pdf.js): always 5 for
 /// revision 2, else `/Length / 8`. Absent, 5 before revision 4; from revision 4, the
-/// `/Length` of the `/StmF` crypt filter, `stream_filter`, in bytes when below 40 and in bits
-/// otherwise, else 16.
+/// `/Length` of the `/StmF` crypt filter, `stream_filter_length`, in bytes when below 40 and in
+/// bits otherwise, else 16.
 fn key_length(
-    revision: u8,
+    revision: Revision,
     length: Option<i64>,
-    stream_filter: impl FnOnce() -> Option<i64>,
+    stream_filter_length: Option<i64>,
 ) -> crate::Result<usize> {
-    if revision == 2 {
-        return Ok(5);
-    }
-    let bytes = match (length, revision) {
-        (Some(bits), _) => bits / 8,
-        (None, 4) => match stream_filter() {
-            Some(bytes @ ..40) => bytes,
-            Some(bits) => bits / 8,
-            None => 16,
-        },
-        (None, _) => 5,
+    let bytes = match (revision, length, stream_filter_length) {
+        (Revision::R2, _, _) => 5,
+        (_, Some(bits), _) => bits / 8,
+        (Revision::R3, None, _) => 5,
+        (Revision::R4, None, Some(bytes @ ..40)) => bytes,
+        (Revision::R4, None, Some(bits)) => bits / 8,
+        (Revision::R4, None, None) => 16,
     };
     match usize::try_from(bytes) {
         Ok(bytes @ 5..=16) => Ok(bytes),

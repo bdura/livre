@@ -305,8 +305,7 @@ impl InMemoryDocument {
 
         // Sections are visited newest-first, so the first entry seen for an object wins.
         let mut cross_references = HashMap::new();
-        let mut root = None;
-        // The newest trailer's: an update repeats the whole trailer.
+        // The newest trailer's `/Root`, `/Encrypt` and `/ID`: an update repeats the whole trailer.
         let mut newest = None;
         let mut visited = HashSet::new();
         let mut next = Some(start);
@@ -325,23 +324,21 @@ impl InMemoryDocument {
                     Trailer {
                         size: _,
                         prev,
-                        root: section_root,
+                        root,
                         id,
                         encrypt,
                     },
             } = extract(i)?;
-            newest.get_or_insert((encrypt, id));
+            newest.get_or_insert((root, encrypt, id));
             for (id, location) in xrefs {
                 cross_references.entry(id).or_insert(location);
             }
-            root.get_or_insert(section_root);
 
             next = prev;
         }
 
-        // The first turn always runs, so `root` is set; erroring keeps the crate panic-free.
-        let root = root.ok_or(ErrMode::Cut(ContextError::new()))?;
-        let (encrypt, id) = newest.ok_or(ErrMode::Cut(ContextError::new()))?;
+        // The first turn always runs, so `newest` is set; erroring keeps the crate panic-free.
+        let (root, encrypt, id) = newest.ok_or(ErrMode::Cut(ContextError::new()))?;
 
         let mut builder = InMemoryBuilder {
             input: input.to_vec(),
