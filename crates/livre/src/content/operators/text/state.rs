@@ -97,11 +97,13 @@ impl TextStateOperation for SetFontAndFontSize {
     /// [`ContentError::UnknownFont`] if `fonts` has no font under that name.
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, fonts: &'f Fonts) -> Result<()> {
         let SetFontAndFontSize(name, size) = self;
-        let font = fonts
-            .get(&name)
+        let (id, font) = fonts
+            .id(&name)
+            .and_then(|id| Some((id, fonts.font(id)?)))
             .ok_or_else(|| ContentError::UnknownFont(name.clone()))?;
         parameters.font = Some(SelectedFont {
             name,
+            id,
             font,
             size: FontSize(size),
         });
@@ -168,6 +170,7 @@ mod tests {
             TextStateParameters {
                 font: Some(SelectedFont {
                     name: Name(b"F1".to_vec()),
+                    id: fonts.id(&Name(b"F1".to_vec())).unwrap(),
                     font: fonts.get(&Name(b"F1".to_vec())).unwrap(),
                     size: FontSize(12.0),
                 }),

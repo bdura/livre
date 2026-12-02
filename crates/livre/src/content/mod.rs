@@ -24,9 +24,9 @@ mod state;
 pub use error::ContentError;
 pub use font::{
     CMap, Cid, CidFont, CidFontSubtype, CidWidths, Code, Codes, CodespaceRange, CompositeFont,
-    Decoder, Encoding, EncodingCMap, Flags, Font, FontDescriptor, Fonts, GlyphName, GlyphWidth,
-    SimpleFont, SimpleWidths, ToUnicode, Type3Font, UnicodeText, VerticalMetric, VerticalMetrics,
-    Widths, WritingMode,
+    Decoder, Encoding, EncodingCMap, Flags, Font, FontDescriptor, FontId, Fonts, GlyphName,
+    GlyphWidth, SimpleFont, SimpleWidths, ToUnicode, Type3Font, UnicodeText, VerticalMetric,
+    VerticalMetrics, Widths, WritingMode,
 };
 pub use page::{PageText, PageTextObjects};
 pub use state::{

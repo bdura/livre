@@ -6,7 +6,7 @@ use winnow::{
 };
 
 use crate::{
-    content::{Font, Fonts, PageText},
+    content::{Font, FontId, Fonts, PageText},
     extraction::{
         extract, Extract, FromRawDict, MaybeArray, Name, OptRef, RawDict, Rectangle, Reference,
         ReferenceId, Stream,
@@ -258,10 +258,12 @@ impl Page {
             return Ok(Fonts::empty());
         };
 
-        resolve(font, builder)?
-            .iter()
-            .map(|(name, &reference)| Ok((name.clone(), builder.build_reference(reference)?)))
-            .collect()
+        let map = resolve(font, builder)?;
+        Fonts::try_build(
+            map.iter()
+                .map(|(name, &reference)| (name.clone(), FontId::from(reference.id), reference)),
+            |reference| builder.build_reference(reference),
+        )
     }
 }
 
@@ -517,6 +519,80 @@ mod tests {
         let width = |name: &str| fonts.get(&name.into()).unwrap().width(Code::one_byte(65));
         assert_eq!(width("F1"), GlyphWidth(667.0));
         assert_eq!(width("F2"), GlyphWidth(722.0));
+    }
+
+    /// Objects 7 and 9 hold the same font dictionary.
+    fn twin_fonts() -> HashMap<ReferenceId, &'static BStr> {
+        [
+            (
+                (7, 0).into(),
+                b"7 0 obj\n<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 65/LastChar 65/Widths[667]>>\nendobj"
+                    .as_slice()
+                    .as_ref(),
+            ),
+            (
+                (9, 0).into(),
+                b"9 0 obj\n<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 65/LastChar 65/Widths[667]>>\nendobj"
+                    .as_slice()
+                    .as_ref(),
+            ),
+        ]
+        .into()
+    }
+
+    #[test]
+    fn pages_naming_one_font_object_give_one_font_id() {
+        let objects = twin_fonts();
+        let first = Page::extract(
+            &mut b"<</Type/Page/Resources<</Font<</F1 7 0 R>>>>>>"
+                .as_slice()
+                .as_ref(),
+        )
+        .unwrap();
+        let second = Page::extract(
+            &mut b"<</Type/Page/Resources<</Font<</TT3 7 0 R>>>>>>"
+                .as_slice()
+                .as_ref(),
+        )
+        .unwrap();
+
+        let first = first.fonts(&objects).unwrap().id(&"F1".into()).unwrap();
+        let second = second.fonts(&objects).unwrap().id(&"TT3".into()).unwrap();
+
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn identical_dictionaries_in_two_objects_give_two_font_ids() {
+        let objects = twin_fonts();
+        let page = Page::extract(
+            &mut b"<</Type/Page/Resources<</Font<</F1 7 0 R/F2 9 0 R>>>>>>"
+                .as_slice()
+                .as_ref(),
+        )
+        .unwrap();
+
+        let fonts = page.fonts(&objects).unwrap();
+
+        assert_eq!(fonts.get(&"F1".into()), fonts.get(&"F2".into()));
+        assert_ne!(fonts.id(&"F1".into()), fonts.id(&"F2".into()));
+    }
+
+    #[test]
+    fn page_fonts_share_the_id_of_a_reference_under_two_names() {
+        let objects = twin_fonts();
+        let page = Page::extract(
+            &mut b"<</Type/Page/Resources<</Font<</F2 7 0 R/F1 7 0 R>>>>>>"
+                .as_slice()
+                .as_ref(),
+        )
+        .unwrap();
+
+        let fonts = page.fonts(&objects).unwrap();
+
+        let id = fonts.id(&"F1".into()).unwrap();
+        assert_eq!(fonts.id(&"F2".into()), Some(id));
+        assert_eq!(fonts.names(id), [&Name::from("F1"), &Name::from("F2")]);
     }
 
     #[test]

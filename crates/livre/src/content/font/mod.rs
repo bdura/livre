@@ -17,7 +17,11 @@ mod simple;
 mod type3;
 mod widths;
 
-use std::{borrow::Cow, collections::HashMap, fmt};
+use std::{
+    borrow::Cow,
+    collections::{hash_map::Entry, HashMap},
+    fmt,
+};
 
 use winnow::{
     error::{ContextError, ErrMode, FromExternalError, StrContext},
@@ -36,7 +40,7 @@ pub use widths::{GlyphWidth, Widths};
 
 use crate::{
     content::{Displacement, Glyph, Matrix, Text},
-    extraction::{FromRawDict, Name, RawDict},
+    extraction::{FromRawDict, Name, RawDict, ReferenceId},
     follow_refs::{BuildFromRawDict, Builder},
 };
 
@@ -51,10 +55,35 @@ pub enum Font {
     Composite(CompositeFont),
 }
 
-/// The fonts a page's content stream can select with `Tf`, by resource name: the page's
-/// `/Resources /Font` map with every reference resolved.
+/// A font's identity across the whole document: the indirect reference of its dictionary.
+///
+/// The guarantee is one-way:
+///
+/// - equal identifiers are the same font object, on every page of the document;
+/// - different identifiers are no proof of different fonts, since one typeface can be
+///   written as several objects (merged documents, a subset per page).
+///
+/// A resource name such as `/F1` is no identity: it is local to one page's resources, and
+/// two pages can give it to different fonts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FontId(ReferenceId);
+
+impl From<ReferenceId> for FontId {
+    fn from(reference: ReferenceId) -> Self {
+        Self(reference)
+    }
+}
+
+/// The fonts a page's content stream can select with `Tf`: the page's `/Resources /Font`
+/// map with every reference resolved.
+///
+/// Maps resource names to [`FontId`]s and identifiers to fonts. Two names may share an
+/// identifier, in which case the font is stored once.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Fonts(HashMap<Name, Font>);
+pub struct Fonts {
+    ids: HashMap<Name, FontId>,
+    fonts: HashMap<FontId, Font>,
+}
 
 impl Fonts {
     /// No fonts: a page whose resources have no `/Font` entry.
@@ -64,13 +93,59 @@ impl Fonts {
 
     /// The font under the resource name `name`, as `Tf` spells it.
     pub fn get(&self, name: &Name) -> Option<&Font> {
-        self.0.get(name)
+        self.id(name).and_then(|id| self.font(id))
+    }
+
+    /// The identifier of the font under the resource name `name`.
+    pub fn id(&self, name: &Name) -> Option<FontId> {
+        self.ids.get(name).copied()
+    }
+
+    /// The font identified by `id`.
+    pub fn font(&self, id: FontId) -> Option<&Font> {
+        self.fonts.get(&id)
+    }
+
+    /// The resource names that select the font `id`, in byte order. Empty for an identifier
+    /// these fonts do not hold.
+    pub fn names(&self, id: FontId) -> Vec<&Name> {
+        let mut names: Vec<&Name> = self
+            .ids
+            .iter()
+            .filter(|&(_, &named)| named == id)
+            .map(|(name, _)| name)
+            .collect();
+        names.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        names
+    }
+
+    /// The fonts of `entries`, each a resource name, an identifier and what `build` makes the
+    /// font from. `build` runs once per identifier, for its first entry.
+    ///
+    /// # Errors
+    ///
+    /// The first error of `build`.
+    pub(crate) fn try_build<S, E>(
+        entries: impl IntoIterator<Item = (Name, FontId, S)>,
+        mut build: impl FnMut(S) -> Result<Font, E>,
+    ) -> Result<Self, E> {
+        let mut fonts = Self::default();
+        for (name, id, source) in entries {
+            fonts.ids.insert(name, id);
+            if let Entry::Vacant(entry) = fonts.fonts.entry(id) {
+                entry.insert(build(source)?);
+            }
+        }
+        Ok(fonts)
     }
 }
 
-impl FromIterator<(Name, Font)> for Fonts {
-    fn from_iter<I: IntoIterator<Item = (Name, Font)>>(iter: I) -> Self {
-        Self(iter.into_iter().collect())
+/// Entries sharing an identifier keep the first entry's font: an identifier names one object,
+/// so its font is stored once.
+impl FromIterator<(Name, FontId, Font)> for Fonts {
+    fn from_iter<I: IntoIterator<Item = (Name, FontId, Font)>>(iter: I) -> Self {
+        let Ok(fonts) = Self::try_build(iter, Ok::<_, std::convert::Infallible>);
+        fonts
     }
 }
 
@@ -259,12 +334,19 @@ pub(crate) mod tests {
     /// `StandardEncoding`.
     pub(crate) const HELVETICA_STANDARD: &[u8] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>";
 
-    /// The fonts of a page, each given by its resource name and its dictionary literal.
+    /// The fonts of a page, each given by its resource name and its dictionary literal. Each
+    /// entry has an identifier of its own, from object numbers counting from 1.
     pub(crate) fn fonts(entries: &[(&str, &[u8])]) -> Fonts {
         entries
             .iter()
-            .map(|&(name, input)| (Name::from(name), font(input)))
+            .enumerate()
+            .map(|(index, &(name, input))| (Name::from(name), id(index + 1), font(input)))
             .collect()
+    }
+
+    /// The identifier of object `object`, generation 0.
+    pub(crate) fn id(object: usize) -> FontId {
+        ReferenceId::first(object).into()
     }
 
     #[test]
@@ -273,6 +355,46 @@ pub(crate) mod tests {
         assert!(fonts.get(&"F1".into()).is_some());
         assert!(fonts.get(&"F2".into()).is_none());
         assert!(Fonts::empty().get(&"F1".into()).is_none());
+    }
+
+    #[test]
+    fn fonts_id_then_font_is_get() {
+        let fonts = fonts(&[("F1", HELVETICA), ("F2", HELVETICA_STANDARD)]);
+        for name in ["F1", "F2"] {
+            let name = Name::from(name);
+            let id = fonts.id(&name).unwrap();
+            assert!(std::ptr::eq(
+                fonts.font(id).unwrap(),
+                fonts.get(&name).unwrap()
+            ));
+        }
+        assert_ne!(fonts.id(&"F1".into()), fonts.id(&"F2".into()));
+    }
+
+    #[test]
+    fn fonts_unknown_name_or_id_is_none() {
+        let fonts = fonts(&[("F1", HELVETICA)]);
+        assert_eq!(fonts.id(&"F2".into()), None);
+        assert_eq!(fonts.font(id(2)), None);
+        assert!(fonts.names(id(2)).is_empty());
+    }
+
+    #[test]
+    fn fonts_two_names_share_an_id() {
+        let fonts: Fonts = [
+            (Name::from("F2"), id(7), font(HELVETICA)),
+            (Name::from("F1"), id(7), font(HELVETICA)),
+        ]
+        .into_iter()
+        .collect();
+
+        assert_eq!(fonts.id(&"F1".into()), Some(id(7)));
+        assert_eq!(fonts.id(&"F2".into()), Some(id(7)));
+        assert!(std::ptr::eq(
+            fonts.get(&"F1".into()).unwrap(),
+            fonts.get(&"F2".into()).unwrap()
+        ));
+        assert_eq!(fonts.names(id(7)), [&Name::from("F1"), &Name::from("F2")]);
     }
 
     #[test]
