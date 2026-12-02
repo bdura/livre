@@ -148,7 +148,7 @@ pub struct InMemoryBuilder {
     /// The entire input slice
     input: Vec<u8>,
     /// The cross-reference table
-    pub xrefs: HashMap<ReferenceId, RefLocation>,
+    xrefs: HashMap<ReferenceId, RefLocation>,
     /// Object streams decoded so far
     object_streams: ObjectStreamCache,
     /// How to decrypt the document, if it is encrypted
@@ -197,11 +197,7 @@ impl Builder for InMemoryBuilder {
 
                 Ok(inner)
             }
-            RefLocation::Compressed {
-                stream_id,
-                // `index` is already contained within the stream.
-                index: _,
-            } => {
+            RefLocation::Compressed { stream_id } => {
                 // Parsed with `self`, which does not decrypt: the object stream was decrypted
                 // as a whole, and the strings it holds are not separately encrypted
                 // (ISO 32000-2, 7.5.7).
@@ -646,13 +642,7 @@ mod tests {
         let builder = InMemoryBuilder {
             input: b"5 0 obj\ntrue\nendobj".to_vec(),
             xrefs: [
-                (
-                    (1, 0).into(),
-                    RefLocation::Compressed {
-                        stream_id: 5,
-                        index: 0,
-                    },
-                ),
+                ((1, 0).into(), RefLocation::Compressed { stream_id: 5 }),
                 ((5, 0).into(), RefLocation::Plain(0)),
             ]
             .into(),
@@ -680,13 +670,7 @@ mod tests {
             input: input.into_bytes(),
             xrefs: [
                 ((7, 0).into(), RefLocation::Plain(0)),
-                (
-                    (8, 0).into(),
-                    RefLocation::Compressed {
-                        stream_id: 7,
-                        index: 0,
-                    },
-                ),
+                ((8, 0).into(), RefLocation::Compressed { stream_id: 7 }),
             ]
             .into(),
             object_streams: ObjectStreamCache::default(),

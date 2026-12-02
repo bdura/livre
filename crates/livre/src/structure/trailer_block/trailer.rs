@@ -15,6 +15,7 @@ use crate::{
 /// shall not be an indirect reference and `/Prev` shall be a direct object, so a reference
 /// written there is an error. `/Root` is the opposite case, it shall be an indirect reference.
 #[derive(Debug, Clone, PartialEq, FromRawDict)]
+#[non_exhaustive]
 pub struct Trailer {
     /// From the specification (ISO 32000-2, 7.5.5, Table 15):
     ///
