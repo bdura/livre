@@ -1,18 +1,20 @@
-//! The text features of the py-pdf benchmark, at the line level.
+//! The text features of the py-pdf benchmark, through `group` and `join`, and the invariants
+//! of the grouping.
 //!
 //! Each fixture isolates one feature of text extraction. The expected texts and the checks
-//! are the benchmark's, from `pdf_benchmark/features.py`: the text of a page is its lines'
-//! texts joined with line feeds.
+//! are the benchmark's, from `pdf_benchmark/features.py`: the text of a page is its runs
+//! grouped into paragraphs and joined.
 //!
 //! The fixtures are not in the repository: Nix generates them (`nix/py-pdf-features.nix`)
 //! and the dev shell names their directory in `LIVRE_PY_PDF_FEATURES`.
 
+use livre::extraction::Rectangle;
 use livre::{
     content::{Font, FontId, Fonts, PageText, Run},
     extraction::{extract, Extract, Name, ReferenceId},
     InMemoryDocument,
 };
-use livre_layout::{lines, Line, Thresholds};
+use livre_layout::{group, join, Paragraph, Thresholds};
 
 /// The variable naming the directory of the fixtures.
 const FEATURES_VARIABLE: &str = "LIVRE_PY_PDF_FEATURES";
@@ -105,19 +107,77 @@ fn page(name: &str) -> (Vec<Run>, Fonts) {
     (runs, text.fonts().clone())
 }
 
-/// The lines of the fixture `name`, with the default thresholds.
-fn page_lines(name: &str) -> Vec<Line> {
+/// The text of the fixture `name`: its runs grouped and joined, with the default thresholds.
+fn text(name: &str) -> String {
     let (runs, fonts) = page(name);
-    lines(&runs, &fonts, &Thresholds::default())
+    join(&group(&runs, &fonts, &Thresholds::default()))
 }
 
-/// The text of the fixture `name`: its lines' texts joined with line feeds.
-fn text(name: &str) -> String {
-    page_lines(name)
+/// The runs and fonts of every page of `livre`'s fixture `../livre/tests/resources/<name>.pdf`,
+/// whose fonts are references.
+///
+/// # Panics
+///
+/// If the file does not parse, or a page's text or runs give an error.
+fn livre_pages(name: &str) -> Vec<(Vec<Run>, Fonts)> {
+    let path = format!("../livre/tests/resources/{name}.pdf");
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let doc = InMemoryDocument::extract(&mut bytes.as_slice().as_ref())
+        .unwrap_or_else(|e| panic!("{path} parses: {e:?}"));
+    let pages = doc.pages().expect("the page tree resolves");
+    pages
         .iter()
-        .map(|line| line.text.as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
+        .map(|page| {
+            let text = page.text(&doc).expect("the page's text resolves");
+            let runs = text
+                .runs()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap_or_else(|e| panic!("{path}: the runs give an error: {e:?}"));
+            (runs, text.fonts().clone())
+        })
+        .collect()
+}
+
+/// Whether `outer` contains `inner`, up to rounding.
+fn contains(outer: &Rectangle, inner: &Rectangle) -> bool {
+    const EPSILON: f32 = 1e-3;
+    outer.xmin <= inner.xmin + EPSILON
+        && outer.ymin <= inner.ymin + EPSILON
+        && outer.xmax >= inner.xmax - EPSILON
+        && outer.ymax >= inner.ymax - EPSILON
+}
+
+/// Checks the invariants of [`group`] on `runs`, and returns the paragraphs.
+///
+/// Every run index appears in exactly one line, the paragraphs come in the order of their
+/// first run, no line or paragraph is empty, and every line lies within its paragraph.
+fn check_invariants(context: &str, runs: &[Run], fonts: &Fonts) -> Vec<Paragraph> {
+    let paragraphs = group(runs, fonts, &Thresholds::default());
+
+    // In order as well as each once: lines and paragraphs keep the order of the runs.
+    let indices: Vec<usize> = paragraphs
+        .iter()
+        .flat_map(|p| &p.lines)
+        .flat_map(|line| line.runs.iter().copied())
+        .collect();
+    assert_eq!(indices, (0..runs.len()).collect::<Vec<_>>(), "{context}");
+
+    let firsts: Vec<usize> = paragraphs
+        .iter()
+        .map(|p| p.lines.first().and_then(|line| line.runs.first()).copied())
+        .collect::<Option<_>>()
+        .unwrap_or_else(|| panic!("{context}: an empty paragraph or line"));
+    assert!(firsts.is_sorted_by(|a, b| a < b), "{context}: {firsts:?}");
+
+    for paragraph in &paragraphs {
+        assert!(!paragraph.lines.is_empty(), "{context}");
+        let bounds = paragraph.bounds();
+        for line in &paragraph.lines {
+            assert!(!line.runs.is_empty(), "{context}");
+            assert!(contains(&bounds, &line.bounds()), "{context}: {line:?}");
+        }
+    }
+    paragraphs
 }
 
 /// The benchmark's `normalize`: drops the invisible marks of text direction, then joins
@@ -182,6 +242,13 @@ fn superscript() {
 fn line_break() {
     let text = text("line-break");
     assert!(has_two_lines(&text), "{text:?}");
+
+    let (runs, fonts) = page("line-break");
+    let paragraphs = group(&runs, &fonts, &Thresholds::default());
+    let [paragraph] = paragraphs.as_slice() else {
+        panic!("{} paragraphs, not one: {text:?}", paragraphs.len());
+    };
+    assert_eq!(paragraph.lines.len(), 2, "{text:?}");
 }
 
 // Fails: the rows are written left, right, left, right, and lines keep the content
@@ -211,14 +278,23 @@ fn fake_bold_is_not_deduplicated() {
 }
 
 #[test]
-fn every_run_is_in_one_line_in_order() {
+fn every_fixture_keeps_the_invariants() {
     for name in FIXTURES {
         let (runs, fonts) = page(name);
-        let indices: Vec<usize> = lines(&runs, &fonts, &Thresholds::default())
-            .into_iter()
-            .flat_map(|line| line.runs)
-            .collect();
-        assert_eq!(indices, (0..runs.len()).collect::<Vec<_>>(), "{name}");
+        check_invariants(name, &runs, &fonts);
+    }
+}
+
+/// `livre`'s fixtures with several runs a page. Their grouped text has not been judged by
+/// eye, so it is printed, under `--nocapture`, rather than compared.
+#[test]
+fn livre_fixtures_keep_the_invariants() {
+    for name in ["letter", "kerned", "composite", "encodings"] {
+        for (number, (runs, fonts)) in livre_pages(name).iter().enumerate() {
+            let context = format!("{name}, page {}", number + 1);
+            let paragraphs = check_invariants(&context, runs, fonts);
+            println!("--- {context} ---\n{}", join(&paragraphs));
+        }
     }
 }
 

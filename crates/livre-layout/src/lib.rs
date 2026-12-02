@@ -7,15 +7,36 @@
 //! reports what the PDF says, this crate's output is heuristic, steered by [`Thresholds`].
 //!
 //! The crate reads runs through `livre`'s public API only.
+//!
+//! A page's plain text is three calls: collect its runs, [`group`] them into paragraphs,
+//! [`join`] the paragraphs.
+//!
+//! ```
+//! use livre::InMemoryDocument;
+//! use livre_layout::{group, join, Thresholds};
+//!
+//! # let path = "../livre/tests/resources/letter.pdf";
+//! let bytes = std::fs::read(path).unwrap();
+//! let doc = InMemoryDocument::from_bytes(&bytes)?;
+//! let pages = doc.pages()?;
+//! let text = pages[0].text(&doc)?;
+//!
+//! let runs = text.runs().collect::<Result<Vec<_>, _>>()?;
+//! let paragraphs = group(&runs, text.fonts(), &Thresholds::default());
+//! println!("{}", join(&paragraphs));
+//! # Ok::<(), livre::Error>(())
+//! ```
 
 #![forbid(unsafe_code)]
 
 mod geometry;
+mod group;
 mod lines;
 mod paragraphs;
 #[cfg(test)]
 mod testing;
 
+pub use group::{group, join};
 pub use lines::{lines, Line};
 pub use paragraphs::{paragraphs, Paragraph};
 
