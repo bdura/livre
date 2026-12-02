@@ -182,13 +182,19 @@ impl Extract<'_> for RenderingMode {
 }
 
 /// One character code of a shown string, as stored in its [`Run`]: read through a
-/// [`Character`] view.
+/// [`Character`] view, which slices its text out of the run's.
 #[derive(Debug, Clone, PartialEq)]
 struct StoredCharacter {
     code: Code,
     start: Point<DefaultUser>,
     end: Point<DefaultUser>,
-    text: Option<Box<str>>,
+    /// The byte range of the code's text in [`Run::text`].
+    text_start: u32,
+    text_end: u32,
+    /// Whether the font maps the code to text. The run's text holds U+FFFD for a code it
+    /// does not map, so the range alone cannot tell that apart from a font mapping the code
+    /// to U+FFFD itself.
+    has_text: bool,
 }
 
 /// One character code of a shown string: the glyph it selected, where that glyph starts and
@@ -198,9 +204,20 @@ struct StoredCharacter {
 /// Named after the specification's "character", a numeric code representing an abstract
 /// symbol (ISO 32000-2, 3.10);
 /// [`Glyph`](super::space::Glyph) is the glyph space marker.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct Character<'a> {
     stored: &'a StoredCharacter,
+    /// The text of the whole run, which the stored range indexes.
+    run_text: &'a str,
+}
+
+// Compares what the accessors give, so that equal characters of two runs are equal
+// wherever they sit in their runs' texts.
+impl PartialEq for Character<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        (self.code(), self.start(), self.end(), self.text())
+            == (other.code(), other.start(), other.end(), other.text())
+    }
 }
 
 impl<'a> Character<'a> {
@@ -224,7 +241,19 @@ impl<'a> Character<'a> {
     /// What the code stands for, through the font's `/ToUnicode` or encoding. `None` when
     /// neither maps the code; [`Run::text`] has U+FFFD in its place.
     pub fn text(&self) -> Option<&'a str> {
-        self.stored.text.as_deref()
+        let StoredCharacter {
+            text_start,
+            text_end,
+            has_text,
+            ..
+        } = *self.stored;
+        if !has_text {
+            return None;
+        }
+        // `TextObject::show` writes the range on character boundaries; `get` keeps a broken
+        // invariant from panicking.
+        self.run_text
+            .get(usize::try_from(text_start).ok()?..usize::try_from(text_end).ok()?)
     }
 }
 
@@ -232,13 +261,17 @@ impl<'a> Character<'a> {
 #[derive(Debug, Clone)]
 pub struct Characters<'a> {
     inner: std::slice::Iter<'a, StoredCharacter>,
+    run_text: &'a str,
 }
 
 impl<'a> Iterator for Characters<'a> {
     type Item = Character<'a>;
 
     fn next(&mut self) -> Option<Character<'a>> {
-        self.inner.next().map(|stored| Character { stored })
+        let run_text = self.run_text;
+        self.inner
+            .next()
+            .map(|stored| Character { stored, run_text })
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -248,7 +281,10 @@ impl<'a> Iterator for Characters<'a> {
 
 impl DoubleEndedIterator for Characters<'_> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.inner.next_back().map(|stored| Character { stored })
+        let run_text = self.run_text;
+        self.inner
+            .next_back()
+            .map(|stored| Character { stored, run_text })
     }
 }
 
@@ -339,6 +375,7 @@ impl Run {
     pub fn characters(&self) -> Characters<'_> {
         Characters {
             inner: self.characters.iter(),
+            run_text: &self.text,
         }
     }
 }
@@ -485,19 +522,25 @@ impl<'a, 'f> TextObject<'a, 'f> {
             self.state.matrix.translate(shift);
             position = self.origin();
 
-            let decoded = font.decode(code);
-            match &decoded {
-                Some(decoded) => text.push_str(decoded),
+            let text_start = text_offset(&text);
+            let has_text = match font.decode(code) {
+                Some(decoded) => {
+                    text.push_str(&decoded);
+                    true
+                }
                 None => {
                     tracing::debug!("No text for code {code:?}: U+FFFD in its place");
                     text.push(char::REPLACEMENT_CHARACTER);
+                    false
                 }
-            }
+            };
             characters.push(StoredCharacter {
                 code,
                 start,
                 end: position,
-                text: decoded.map(Into::into),
+                text_start,
+                text_end: text_offset(&text),
+                has_text,
             });
         }
 
@@ -539,6 +582,12 @@ impl<'a, 'f> TextObject<'a, 'f> {
             }
         }
     }
+}
+
+/// The length of `text` as a byte offset into a run's text. Saturates past `u32::MAX` bytes,
+/// which no shown string reaches in practice; a character there reads as having no text.
+fn text_offset(text: &str) -> u32 {
+    u32::try_from(text.len()).unwrap_or(u32::MAX)
 }
 
 /// The text objects of a content stream, in order.
@@ -1810,6 +1859,74 @@ mod character_tests {
         assert_eq!(c.start(), b.end());
         assert_eq!(run.start(), a.start());
         assert_eq!(run.end(), c.end());
+    }
+
+    /// `F1` is Helvetica with a `/ToUnicode` mapping `f` to the two characters `fi`, `e` to
+    /// the two-byte UTF-8 `é` and `x` to U+FFFD itself. Other codes go through
+    /// `StandardEncoding`, which leaves 0xFE undefined.
+    static TO_UNICODE: std::sync::LazyLock<Fonts> = std::sync::LazyLock::new(|| {
+        let font = crate::content::font::tests::font_with_stream(
+            b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/ToUnicode 9 0 R>>",
+            b"begincmap\n1 begincodespacerange <00> <FF> endcodespacerange\n\
+              3 beginbfchar <66> <00660069> <65> <00E9> <78> <FFFD> endbfchar\nendcmap",
+        );
+        [(Name::from("F1"), crate::content::font::tests::id(1), font)]
+            .into_iter()
+            .collect()
+    });
+
+    /// The single run of a content stream, selecting from [`TO_UNICODE`].
+    fn mapped(input: &[u8]) -> Run {
+        let mut objects = TextObjects::new(super::tests::operators(input).into_iter(), &TO_UNICODE);
+        let mut runs = Vec::new();
+        while let Some(stream) = objects.next_object().unwrap() {
+            runs.extend(stream);
+        }
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        runs.into_iter().next().unwrap()
+    }
+
+    fn texts(run: &Run) -> Vec<Option<&str>> {
+        run.characters().map(|character| character.text()).collect()
+    }
+
+    #[test]
+    fn a_ligature_gives_its_whole_text_and_the_next_starts_after_it() {
+        let run = mapped(b"/F1 12 Tf BT (AfA) Tj ET");
+        assert_eq!(texts(&run), [Some("A"), Some("fi"), Some("A")]);
+        assert_eq!(run.text(), "AfiA");
+    }
+
+    #[test]
+    fn a_multi_byte_character_slices_on_its_boundary() {
+        let run = mapped(b"/F1 12 Tf BT (eAe) Tj ET");
+        assert_eq!(texts(&run), [Some("é"), Some("A"), Some("é")]);
+        assert_eq!(run.text(), "éAé");
+    }
+
+    #[test]
+    fn a_code_without_text_leaves_its_neighbours_alone() {
+        let run = mapped(b"/F1 12 Tf BT <65FE66> Tj ET");
+        assert_eq!(texts(&run), [Some("é"), None, Some("fi")]);
+        assert_eq!(run.text(), "é\u{FFFD}fi");
+    }
+
+    #[test]
+    fn a_code_mapped_to_the_replacement_character_has_text() {
+        let run = mapped(b"/F1 12 Tf BT <78FE> Tj ET");
+        assert_eq!(texts(&run), [Some("\u{FFFD}"), None]);
+        assert_eq!(run.text(), "\u{FFFD}\u{FFFD}");
+    }
+
+    #[test]
+    fn runs_from_the_same_content_are_equal() {
+        let content = b"/F1 12 Tf BT 72 700 Td <65FE66417878> Tj ET";
+        assert_eq!(mapped(content), mapped(content));
+        assert_eq!(characters(&mapped(content)), characters(&mapped(content)));
+        assert_ne!(
+            mapped(content),
+            mapped(b"/F1 12 Tf BT 72 700 Td <65FE66417879> Tj ET")
+        );
     }
 }
 

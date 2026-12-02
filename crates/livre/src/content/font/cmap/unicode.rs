@@ -18,6 +18,11 @@ impl UnicodeText {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The text, as an owned string, without copying it.
+    pub(crate) fn into_string(self) -> String {
+        self.0.into_string()
+    }
 }
 
 impl Deref for UnicodeText {

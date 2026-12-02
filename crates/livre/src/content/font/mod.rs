@@ -187,7 +187,7 @@ impl Font {
                 .to_unicode
                 .as_ref()
                 .and_then(|cmap| cmap.get(code))
-                .map(|text| Cow::Owned(text.as_str().to_owned())),
+                .map(|text| Cow::Owned(text.into_string())),
         }
     }
 
