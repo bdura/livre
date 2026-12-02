@@ -10,8 +10,12 @@
 
 #![forbid(unsafe_code)]
 
+mod geometry;
+mod lines;
 #[cfg(test)]
 mod testing;
+
+pub use lines::{lines, Line};
 
 /// The knobs of the grouping rules.
 ///
