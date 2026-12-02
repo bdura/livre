@@ -57,11 +57,19 @@ The system is designed as a layered architecture:
    by `Page::fonts`, and owns its graphics state: the CTM and the text state
    parameters (font, spacing, leading...), saved and restored together by `q`/`Q`,
    so a `Tf` outside `BT` or in an earlier text object still applies. Each text
-   object it hands out yields `Run { start, end, up, across, characters, text }`,
-   where `end` is `start` advanced past the shown glyphs, both in default user space;
-   `up` and `across` are the font size as drawn, `(0, Tfs)` and `(Tfs × Th, 0)`
-   through Tm × CTM, since producers often write `1 Tf` and put the real size in
-   `Tm`; and each `Character` is one code with its own start, end and decoded text.
+   object it hands out yields `Run`s, one per shown string, whose fields are read
+   through accessors: `start()` and `end()`, where `end` is `start` advanced past
+   the shown glyphs, both in default user space; `up()` and `across()`, the font
+   size as drawn, `(0, Tfs)` and `(Tfs × Th, 0)` through Tm × CTM, since producers
+   often write `1 Tf` and put the real size in `Tm`; `font()`, the `FontId` of the
+   selected font, and `font_size()`, the `Tf` operand rather than the drawn size;
+   `text_object()`, the ordinal of its text object among the page's text objects
+   that show text, so a flat list of runs still tells where text objects break;
+   and `text()` (or `into_text()`) and `characters()`. The run owns its decoded
+   text in one `String`, and each of its characters stores a code, a start, an end
+   and a range into that text: `characters()` yields `Character` views over them,
+   so a run allocates twice however many characters it has. Text state parameters
+   are plain public fields, the horizontal scaling a ratio (`50 Tz` is 0.5).
    Simple and `Type3` fonts decode codes through `/ToUnicode`, then their encoding
    and the Adobe Glyph List; a symbolic simple font without a predefined encoding
    starts from the built-in encoding of its embedded Type 1 program (`/FontFile`).
@@ -92,10 +100,8 @@ let bytes = std::fs::read("document.pdf")?;
 let doc = InMemoryDocument::from_bytes(&bytes)?;
 
 for page in doc.pages()? {
-    let text = page.text(&doc)?;
-    let mut objects = text.text_objects();
-    while let Some(text_object) = objects.next_object()? {
-        for run in text_object { /* run.start, run.end, run.text */ }
+    for run in page.text(&doc)?.runs() {
+        let run = run?; /* run.start(), run.end(), run.text(), run.text_object() */
     }
 }
 ```
@@ -121,6 +127,7 @@ routine, which:
 
 From there, `doc.pages()` flattens the page tree, and `Page::text` gathers what
 reading a page's text takes into a `PageText`: the decoded content and the fonts.
+`PageText::runs` lists the page's runs flat, across its text objects.
 None of this needs `winnow` in the caller's manifest. The pieces stay public
 for callers that want one stage only: `Page::build_content`, `Page::fonts`,
 `Operators` and `TextObjects`.
@@ -208,7 +215,7 @@ and the root manifest only lists the members and their shared package metadata.
 │       ├── mod.rs             # Module exports
 │       ├── error.rs           # Content parsing errors
 │       ├── font/              # Font dictionaries, as far as positioning and decoding text needs
-│       │   ├── mod.rs         # Font, dispatching on /Subtype, and Fonts
+│       │   ├── mod.rs         # Font, dispatching on /Subtype, FontId and Fonts
 │       │   ├── code.rs        # Splitting a shown string into character codes, by codespace ranges
 │       │   ├── widths.rs      # Glyph widths
 │       │   ├── cid.rs         # CidFont: a Type0 descendant, /W, /DW, /W2, /DW2
@@ -227,7 +234,7 @@ and the root manifest only lists the members and their shared package metadata.
 │       │   ├── simple.rs      # Type1, MMType1, TrueType; standard 14 widths when /Widths is absent
 │       │   ├── type3.rs       # Type3
 │       │   └── composite.rs   # Type0: encoding CMap, descendant CIDFont, /ToUnicode
-│       ├── page.rs            # PageText: a page's content and fonts; PageTextObjects
+│       ├── page.rs            # PageText: a page's content and fonts; PageRuns, PageTextObjects
 │       ├── operators/         # Content stream operators
 │       │   ├── mod.rs         # Operator enum and parsing; Operators, the iterator over a content stream; OperatorName
 │       │   ├── graphics.rs    # Special graphics state operators (q, Q, cm)
@@ -242,7 +249,7 @@ and the root manifest only lists the members and their shared package metadata.
 │           ├── matrix.rs      # Matrix<From, To>: transformation matrices between spaces
 │           ├── space.rs       # Coordinate space markers, Point<Space> and Displacement<Space>
 │           ├── graphics.rs    # GraphicsState: CTM, text state and their q/Q stack
-│           └── text.rs        # TextObjects, TextObject, TextObjectStream, Run, text state
+│           └── text.rs        # TextObjects, TextObject, TextObjectStream, Run, Character, text state
 │
 ├── examples/                  # Runnable examples
 │   ├── content.rs            # Extract raw content streams
@@ -395,6 +402,16 @@ it unread. A composite font maps each code to a CID through its `EncodingCMap`
 and reads its widths from the descendant `CidFont`; `Font::writing_mode` and
 `Font::glyph_displacement` give the axis and size-1 displacement the advance uses.
 
+**`FontId`** and **`Fonts`** (content/font/mod.rs): A `FontId` is the indirect
+reference of a font's dictionary, so it holds across a document's pages, where a
+resource name such as `/F1` is local to one page's resources. The guarantee is
+one-way: equal identifiers are the same font object, while different identifiers
+may still be one typeface written as several objects (merged documents,
+a subset per page). `Fonts`, a page's `/Resources /Font` resolved, maps resource
+names to identifiers (`id`) and identifiers to fonts (`font`); `get` goes through
+both and `names` goes back. A font under two names is built and stored once.
+Outside a document, `Fonts` is collected from `(Name, FontId, Font)` entries.
+
 **`TextObjects`** (content/state/text.rs): The entry point for text extraction.
 It wraps a page's operator iterator and owns the graphics state for the whole
 content stream: text state operators and `q`/`Q`/`cm` met outside `BT` update it,
@@ -410,7 +427,10 @@ a `PageTextObjects`, a `TextObjects` over that iterator. `Operators` stops at
 the first operator it cannot parse and keeps the error with its byte offset;
 `PageTextObjects::next_object()` returns it as `Error::Operators` once the text
 objects before it have been yielded, in place of the `IncompleteTextObject` it
-causes.
+causes. `runs()` gives a `PageRuns`, an `Iterator` of `Result<Run>` over the same
+text objects, flattened, with the same errors: a page failing partway yields its
+earlier runs, then the error, then nothing. The text state in force between runs
+is only read through the loop over `text_objects()`.
 
 ## Common tasks
 

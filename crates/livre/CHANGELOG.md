@@ -24,6 +24,38 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Changed
 
 - the minimum supported Rust version is 1.89
+- `Run`'s fields are private, read through accessors: `start()`, `end()`, `up()`,
+  `across()`, `text()` and `characters()`, plus `into_text()` to take the text without
+  copying it. Each run also carries `font()`, the `FontId` of its font, `font_size()`,
+  the size the `Tf` operator wrote (the size drawn on the page is the length of `up()`),
+  and `text_object()`, the ordinal of its text object among the page's
+- `Run::characters()` returns `Characters`, an iterator of `Character<'_>` views into
+  the run, in place of a `Vec<Character>`. `Character`'s fields are accessors too:
+  `code()`, `start()`, `end()`, and `text()`, now an `Option<&str>`
+- `Fonts` is keyed by `FontId`, a font's indirect reference, as well as by resource
+  name: `id(name)`, `font(id)` and `names(id)` sit beside `get(name)`, and it is
+  collected from `(Name, FontId, Font)` entries instead of `(Name, Font)`. A
+  `FontId` is built from a `ReferenceId`. `SelectedFont` has an `id` field
+- `TextStateParameters::horizontal_scaling` is a ratio, 1 by default, no longer a
+  percentage: `50 Tz` sets 0.5
+- `TextStateParameters`' `character_spacing`, `word_spacing`, `leading` and `rise` are
+  `Length<Text>`, a length of text space, no longer `f32`: build one with
+  `Length::new`, read it through `value`
+- `RotationAngle::Full`, the 180° rotation, is renamed `RotationAngle::Half`
+- `RefLocation::Compressed` has no `index` field: the object is found in its object
+  stream by number. Field 3 of a cross-reference stream's rows is skipped unread, so
+  one whose value overflows a `usize` is accepted
+- `Trailer` has an `encrypt` field and is `#[non_exhaustive]`: build it by extraction,
+  not with a struct literal
+
+### Removed
+
+- the `TextStateParameters` setters `set_font`, `set_character_spacing`,
+  `set_word_spacing`, `set_horizontal_scaling`, `set_leading`, `set_rendering_mode`
+  and `set_rise`: assign the public fields instead
+- `TextObject::show` is no longer public: runs come from a `TextObjectStream`, or from
+  `PageText::runs`
+- `InMemoryBuilder.xrefs` is no longer public
 
 ## [0.6.0](https://github.com/bdura/livre/compare/livre-v0.5.0...livre-v0.6.0) - 2026-11-29
 

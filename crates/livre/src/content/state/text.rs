@@ -292,7 +292,8 @@ impl ExactSizeIterator for Characters<'_> {}
 
 impl std::iter::FusedIterator for Characters<'_> {}
 
-/// A shown string, as yielded by a [`TextObjectStream`].
+/// A shown string, as yielded by a [`TextObjectStream`] or by
+/// [`PageRuns`](crate::content::PageRuns).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
     start: Point<DefaultUser>,
