@@ -1,5 +1,6 @@
 use livre_wasm::{
-    analyze, Analysis, Character, FontKind, Page, Point, Rect, Run, Stage, StageError, TextObject,
+    analyze, Analysis, Character, Document, FontKind, Page, Point, Rect, Run, Stage, StageError,
+    TextObject,
 };
 
 const TEXT: &[u8] = include_bytes!(concat!(
@@ -429,4 +430,28 @@ fn unsupported_encryption_is_a_document_error_that_says_so() {
 #[test]
 fn unresolvable_encryption_dictionary_is_a_document_error() {
     document_error(&document_with_encrypt("/Encrypt 9 0 R"));
+}
+
+/// Opening reads the page tree only: each page, asked for, reads as `analyze` reads it.
+#[test]
+fn document_pages_read_as_analyze_reads_them() {
+    let document = Document::open(COMPOSITE).unwrap();
+    let analysis = analyze(COMPOSITE);
+
+    assert_eq!(document.page_count(), 2);
+    for (index, page) in analysis.pages.iter().enumerate() {
+        assert_eq!(document.page(index).as_ref(), Some(page));
+    }
+    assert_eq!(document.page(2), None);
+}
+
+#[test]
+fn garbage_does_not_open() {
+    assert!(matches!(
+        Document::open(b"not a pdf"),
+        Err(StageError {
+            stage: Stage::Document,
+            ..
+        })
+    ));
 }

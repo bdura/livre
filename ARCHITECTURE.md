@@ -314,11 +314,11 @@ The tests fail when a committed blob no longer matches its source.
 
 ```text
 ├── src/
-│   ├── lib.rs            # `analyze_pdf`, the wasm-bindgen export (wasm32 only)
-│   ├── analyze.rs        # `analyze(&[u8]) -> Analysis`: runs livre stage by stage
+│   ├── lib.rs            # `PdfDocument` and `version`, the wasm-bindgen exports (wasm32 only)
+│   ├── analyze.rs        # `Document` (open once, analyse one page on request) and `analyze`, every page at once
 │   └── dto.rs            # Serialisable mirror of what livre extracted, with TS interfaces (tsify)
 └── tests/
-    └── fixtures.rs       # Native tests of `analyze` on the livre fixtures
+    └── fixtures.rs       # Native tests of `Document` and `analyze` on the livre fixtures
 ```
 
 ### `demo/`
@@ -561,8 +561,10 @@ and a `/Crypt` filter that is `/Identity` or unnamed skips the hook altogether.
 `Extract` and `Build` share one stream routine: extracting is building with the
 unit builder `()`, whose hooks are the identity.
 
-**Browser demo**: `crates/livre-wasm` (unpublished) exposes `analyze_pdf`, which
-runs livre on a PDF's bytes and returns plain DTOs (`dto.rs`), so serde stays out
+**Browser demo**: `crates/livre-wasm` (unpublished) exposes `PdfDocument`, which
+opens a PDF (cross-reference chain, catalog, page tree) and analyses one page on
+request, so a page's content and fonts are read only when it is shown; the page
+caches each page analysed. It returns plain DTOs (`dto.rs`), so serde stays out
 of livre. The DTOs derive `tsify::Tsify`: the page's TypeScript is type-checked
 against the generated declarations, so a DTO change that breaks it fails the
 build. `nix/demo.nix` assembles the site (wasm, `tsc`, Tailwind, fixtures), which

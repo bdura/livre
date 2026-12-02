@@ -1,9 +1,10 @@
-// livre's demo page: livre (as wasm) analyses the whole document once, pdf.js renders
-// the current page underneath, and the overlay <svg> sits on top of the canvas.
+// livre's demo page: livre (as wasm) opens the document once and analyses each page when
+// it is first shown, pdf.js renders the current page underneath, and the overlay <svg>
+// sits on top of the canvas.
 
 import init, {
-  analyze_pdf,
-  type Analysis,
+  PdfDocument,
+  version,
   type Page,
   type Run,
   type StageError,
@@ -99,8 +100,10 @@ interface State {
   /** The link the document was fetched from, null for a sample or a local file. */
   link: string | null;
   bytes: Uint8Array | null;
-  /** livre's analysis; its `pages` may be shorter than the document on failure. */
-  analysis: Analysis | null;
+  /** The document as livre opened it; it may count fewer pages than pdf.js on failure. */
+  livre: PdfDocument | null;
+  /** livre's analysis of each page shown so far, by zero-based index. */
+  livrePages: Map<number, Page>;
   /** Null if pdf.js could not open the file. */
   pdf: PDFDocumentProxy | null;
   /** One-based. */
@@ -122,7 +125,8 @@ export const state: State = {
   key: null,
   link: null,
   bytes: null,
-  analysis: null,
+  livre: null,
+  livrePages: new Map(),
   pdf: null,
   pageNumber: 1,
   numPages: 0,
@@ -203,12 +207,15 @@ async function load(
   const key = sample ? name : link !== null ? `link:${link}` : `file:${name}`;
 
   void loadingTask?.destroy();
+  // livre keeps its own copy of the bytes: release it now rather than at garbage collection.
+  state.livre?.free();
   Object.assign(state, {
     name,
     key,
     link,
     bytes,
-    analysis: analyze_pdf(bytes),
+    livre: new PdfDocument(bytes),
+    livrePages: new Map(),
     pdf: null,
     pageNumber: 1,
     numPages: 0,
@@ -431,9 +438,17 @@ function syncLinkButton(): void {
   ui.urlLoad.textContent = busy ? "Loading…" : shown ? "Shown" : "Load";
 }
 
-/** livre's DTO for the current page, if livre got that far. */
+/** livre's DTO for the current page, if livre got that far, analysed on first request. */
 function livrePage(): Page | null {
-  return state.analysis?.pages[state.pageNumber - 1] ?? null;
+  const { livre, livrePages, pageNumber } = state;
+  const index = pageNumber - 1;
+  let page = livrePages.get(index);
+  if (page === undefined) {
+    page = livre?.page(index);
+    if (page === undefined) return null;
+    livrePages.set(index, page);
+  }
+  return page;
 }
 
 function updatePager(): void {
@@ -592,7 +607,8 @@ function drawOverlays(sheet: Sheet): void {
  */
 function showBanners(page: Page | null, other: string | null): void {
   const banners: HTMLElement[] = [];
-  if (state.analysis?.document) banners.push(stageBanner(state.analysis.document, null));
+  const error = state.livre?.error;
+  if (error) banners.push(stageBanner(error, null));
   if (page?.error) banners.push(stageBanner(page.error, page));
   ui.banners.replaceChildren(...banners, ...(other ? [plainBanner(other)] : []));
 }
@@ -602,7 +618,7 @@ function stageBanner({ stage, message }: StageError, page: Page | null): HTMLEle
   const report = [
     `Stage: ${stage}${where}`,
     `File: ${state.name}`,
-    `livre: ${state.analysis?.version}`,
+    `livre: ${version()}`,
     "",
     "```",
     message,
@@ -678,7 +694,7 @@ function strip(body: HTMLElement[], actions: HTMLElement[]): HTMLElement {
 
 function showJson(): void {
   const page = livrePage();
-  const shown = page ?? state.analysis?.document ?? { error: "livre found no such page" };
+  const shown = page ?? state.livre?.error ?? { error: "livre found no such page" };
   ui.json.textContent = JSON.stringify(shown, null, 2);
 }
 

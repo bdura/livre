@@ -6,7 +6,8 @@
     "target": "es2022",
     "module": "esnext",
     "moduleResolution": "bundler",
-    "lib": ["es2023", "dom", "dom.iterable"],
+    // `esnext.disposable` declares the `Symbol.dispose` method of wasm-bindgen classes.
+    "lib": ["es2023", "esnext.disposable", "dom", "dom.iterable"],
     "types": [],
     "strict": true,
     "noUncheckedIndexedAccess": true,

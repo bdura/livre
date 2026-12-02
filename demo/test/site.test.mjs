@@ -9,7 +9,7 @@ import { before, test } from "node:test";
 const site = process.env.DEMO_SITE;
 assert.ok(site, "DEMO_SITE must point at the built site");
 
-const { analyze_pdf, initSync } = await import(join(site, "pkg/livre_wasm.js"));
+const { PdfDocument, initSync, version } = await import(join(site, "pkg/livre_wasm.js"));
 
 before(() => {
   initSync({ module: readFileSync(join(site, "pkg/livre_wasm_bg.wasm")) });
@@ -18,8 +18,9 @@ before(() => {
 const html = readFileSync(join(site, "index.html"), "utf8");
 const samples = [...html.matchAll(/<option value="([^"]+\.pdf)"/g)].map((match) => match[1]);
 
-const analyze = (name) => analyze_pdf(readFileSync(join(site, "fixtures", name)));
+const open = (name) => new PdfDocument(readFileSync(join(site, "fixtures", name)));
 const runs = (page) => page.text_objects.flatMap((object) => object.runs);
+const firstPage = (name) => open(name).page(0);
 
 test("the page offers samples", () => {
   assert.ok(samples.length > 0);
@@ -35,17 +36,20 @@ test("every relative asset the page loads is in the site", () => {
 
 for (const name of samples) {
   test(`${name} analyses without errors`, () => {
-    const analysis = analyze(name);
+    const doc = open(name);
 
-    // The page tests absent options against `null`, not `undefined`.
-    assert.equal(analysis.document, null);
-    assert.ok(analysis.pages.length > 0);
-    for (const page of analysis.pages) {
-      assert.equal(page.error, null, `page ${page.index}`);
+    assert.equal(doc.error, undefined);
+    assert.ok(doc.page_count > 0);
+    for (let index = 0; index < doc.page_count; index++) {
+      const page = doc.page(index);
+      // The page tests absent options against `null`, not `undefined`.
+      assert.equal(page.error, null, `page ${index}`);
+      assert.equal(page.index, index);
       assert.equal(page.media_box_defaulted, false);
     }
+    assert.equal(doc.page(doc.page_count), undefined);
 
-    const [run] = runs(analysis.pages[0]);
+    const [run] = runs(doc.page(0));
     assert.ok(run, "the first page shows some text");
     assert.equal(typeof run.start.x, "number");
     assert.equal(typeof run.end.x, "number");
@@ -54,25 +58,23 @@ for (const name of samples) {
 }
 
 test("the xref stream sample reads like the plain one", () => {
-  assert.deepEqual(
-    runs(analyze("text-xref-stream.pdf").pages[0]),
-    runs(analyze("text.pdf").pages[0]),
-  );
+  assert.deepEqual(runs(firstPage("text-xref-stream.pdf")), runs(firstPage("text.pdf")));
 });
 
 test("the AES-128 sample decrypts to the plain one", () => {
-  assert.deepEqual(runs(analyze("text-aes-128.pdf").pages[0]), runs(analyze("text.pdf").pages[0]));
+  assert.deepEqual(runs(firstPage("text-aes-128.pdf")), runs(firstPage("text.pdf")));
 });
 
 test("garbage is a document-stage error, not a throw", () => {
-  const analysis = analyze_pdf(new TextEncoder().encode("not a pdf"));
-  assert.equal(analysis.document?.stage, "document");
-  assert.deepEqual(analysis.pages, []);
+  const doc = new PdfDocument(new TextEncoder().encode("not a pdf"));
+  assert.equal(doc.error?.stage, "document");
+  assert.equal(doc.page_count, 0);
+  assert.equal(doc.page(0), undefined);
 });
 
 test("the version file names the crate version", () => {
-  const { version } = JSON.parse(readFileSync(join(site, "version.json"), "utf8"));
-  assert.equal(version, analyze("text.pdf").version);
+  const { version: file } = JSON.parse(readFileSync(join(site, "version.json"), "utf8"));
+  assert.equal(file, version());
 });
 
 const { drawnSize, runCorners, runTicks } = await import(join(site, "run-geometry.js"));
