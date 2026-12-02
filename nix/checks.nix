@@ -47,7 +47,7 @@
     // {
       pname = "${commonArgs.pname}-wasm32";
       CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
-      cargoExtraArgs = "--locked -p livre -p livre-wasm";
+      cargoExtraArgs = "--locked -p livre -p livre-layout -p livre-wasm";
       doCheck = false;
     };
 in {
@@ -118,7 +118,7 @@ in {
   inherit demo;
   demo-test = import ./demo-test.nix {inherit pkgs demo;};
 
-  # livre and its wasm glue compile for the browser.
+  # livre, livre-layout and the wasm glue compile for the browser.
   livre-wasm32 = craneLib.mkCargoDerivation (
     wasm32Args
     // {

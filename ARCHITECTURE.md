@@ -144,6 +144,7 @@ and the root manifest only lists the members and their shared package metadata.
 │   ├── livre/                 # The library, with its examples, tests and changelog
 │   ├── livre-derive/          # Proc-macro crate for the derive macros
 │   ├── livre-font-data/       # Glyph names and standard-font widths, as committed lookup tables
+│   ├── livre-layout/          # Lines and paragraphs from livre's runs, heuristic
 │   └── livre-wasm/            # Unpublished wasm glue behind the browser demo
 ├── demo/                      # Static page of the browser demo (TypeScript, no bundler)
 └── nix/                       # Flake checks (crane), toolchains, generated fixtures, demo site
