@@ -27,7 +27,47 @@ fn stage_error(stage: Stage, error: impl std::fmt::Debug) -> StageError {
     }
 }
 
-/// Extract the text runs of every page of a PDF.
+/// A PDF opened for the demo: its cross-reference chain, catalog and page tree are read,
+/// the content of its pages is not until [`page`](Self::page) asks for one.
+pub struct Document {
+    doc: InMemoryDocument,
+    pages: Vec<LivrePage>,
+}
+
+impl Document {
+    /// Read what showing any page takes: the cross-reference chain, the catalog and the
+    /// page tree.
+    ///
+    /// # Errors
+    ///
+    /// A [`Stage::Document`] error if the document cannot be read, a [`Stage::Pages`] one
+    /// if its page tree cannot be flattened.
+    pub fn open(bytes: &[u8]) -> Result<Self, StageError> {
+        // livre's `Error` displays its own message, and winnow's `Debug` within it.
+        let doc = InMemoryDocument::from_bytes(bytes).map_err(|e| StageError {
+            stage: Stage::Document,
+            message: e.to_string(),
+        })?;
+        let pages = doc.pages().map_err(|e| stage_error(Stage::Pages, e))?;
+        Ok(Self { doc, pages })
+    }
+
+    /// The number of pages in the flattened page tree.
+    pub fn page_count(&self) -> usize {
+        self.pages.len()
+    }
+
+    /// Extract the text runs of the page at zero-based `index`, `None` past the last page.
+    ///
+    /// Never fails and never panics: a failure is recorded as the page's [`StageError`],
+    /// keeping whatever was extracted before it.
+    pub fn page(&self, index: usize) -> Option<Page> {
+        let page = self.pages.get(index)?;
+        Some(analyze_page(&self.doc, index, page))
+    }
+}
+
+/// Extract the text runs of every page of a PDF at once, as [`Document`] would one by one.
 ///
 /// Never fails and never panics on its input: each failure is recorded as a [`StageError`]
 /// on the document or on the page it stopped, keeping whatever was extracted before it.
@@ -38,31 +78,14 @@ pub fn analyze(bytes: &[u8]) -> Analysis {
         pages: Vec::new(),
     };
 
-    let doc = match InMemoryDocument::from_bytes(bytes) {
-        Ok(doc) => doc,
-        // livre's `Error` displays its own message, and winnow's `Debug` within it.
-        Err(e) => {
-            analysis.document = Some(StageError {
-                stage: Stage::Document,
-                message: e.to_string(),
-            });
-            return analysis;
+    match Document::open(bytes) {
+        Ok(document) => {
+            analysis.pages = (0..document.page_count())
+                .filter_map(|index| document.page(index))
+                .collect();
         }
-    };
-
-    let pages = match doc.pages() {
-        Ok(pages) => pages,
-        Err(e) => {
-            analysis.document = Some(stage_error(Stage::Pages, e));
-            return analysis;
-        }
-    };
-
-    analysis.pages = pages
-        .iter()
-        .enumerate()
-        .map(|(index, page)| analyze_page(&doc, index, page))
-        .collect();
+        Err(error) => analysis.document = Some(error),
+    }
 
     analysis
 }

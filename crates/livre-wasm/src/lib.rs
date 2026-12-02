@@ -1,13 +1,13 @@
-//! The wasm glue behind livre's browser demo: one call turns PDF bytes into the
-//! [`Analysis`] the page draws.
+//! The wasm glue behind livre's browser demo: a PDF is opened once, then each page the
+//! page shows is turned into the [`Page`] it draws.
 //!
-//! [`analyze()`] is plain Rust and runs natively; only `analyze_pdf`, built for
-//! wasm32 alone, needs a JS runtime.
+//! [`Document`] and [`analyze()`] are plain Rust and run natively; only `PdfDocument` and
+//! `version`, built for wasm32 alone, need a JS runtime.
 
 mod analyze;
 pub mod dto;
 
-pub use analyze::analyze;
+pub use analyze::{analyze, Document};
 pub use dto::{
     Analysis, Character, FontKind, Page, Point, Rect, Run, Stage, StageError, TextObject,
 };
@@ -15,10 +15,46 @@ pub use dto::{
 #[cfg(target_arch = "wasm32")]
 use {tsify::Ts, wasm_bindgen::prelude::*};
 
-/// [`analyze()`], serialised to a plain JS object declared as the `Analysis` interface.
+/// A [`Document`] for the page, which never throws: a document livre cannot open has no
+/// pages and an [`error`](Self::error).
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
-pub fn analyze_pdf(bytes: &[u8]) -> Ts<Analysis> {
-    // `Analysis` holds only strings, numbers, options and vectors: serialisation cannot fail.
-    Ts::from_rust(&analyze(bytes)).unwrap()
+pub struct PdfDocument(Result<Document, StageError>);
+
+// `Page` and `StageError` hold only strings, numbers, options and vectors: serialising them
+// cannot fail.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+impl PdfDocument {
+    /// Read the cross-reference chain, the catalog and the page tree of `bytes`, which
+    /// are copied: the page keeps its own.
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: &[u8]) -> PdfDocument {
+        PdfDocument(Document::open(bytes))
+    }
+
+    /// Why the document or its page tree could not be read.
+    #[wasm_bindgen(getter)]
+    pub fn error(&self) -> Option<Ts<StageError>> {
+        self.0.as_ref().err().map(|e| Ts::from_rust(e).unwrap())
+    }
+
+    /// The number of pages livre found, 0 with an [`error`](Self::error).
+    #[wasm_bindgen(getter)]
+    pub fn page_count(&self) -> usize {
+        self.0.as_ref().map_or(0, Document::page_count)
+    }
+
+    /// [`Document::page`]: the page at zero-based `index`, extracted on each call.
+    pub fn page(&self, index: usize) -> Option<Ts<Page>> {
+        let page = self.0.as_ref().ok()?.page(index)?;
+        Some(Ts::from_rust(&page).unwrap())
+    }
+}
+
+/// The version of the livre crate the demo runs.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub fn version() -> String {
+    livre::VERSION.to_string()
 }

@@ -1,9 +1,10 @@
-// livre's demo page: livre (as wasm) analyses the whole document once, pdf.js renders
-// the current page underneath, and the overlay <svg> sits on top of the canvas.
+// livre's demo page: livre (as wasm) opens the document once and analyses each page when
+// it is first shown, pdf.js renders the current page underneath, and the overlay <svg>
+// sits on top of the canvas.
 
 import init, {
-  analyze_pdf,
-  type Analysis,
+  PdfDocument,
+  version,
   type Page,
   type Run,
   type StageError,
@@ -99,8 +100,10 @@ interface State {
   /** The link the document was fetched from, null for a sample or a local file. */
   link: string | null;
   bytes: Uint8Array | null;
-  /** livre's analysis; its `pages` may be shorter than the document on failure. */
-  analysis: Analysis | null;
+  /** The document as livre opened it; it may count fewer pages than pdf.js on failure. */
+  livre: PdfDocument | null;
+  /** livre's analysis of each page shown so far, by zero-based index. */
+  livrePages: Map<number, Page>;
   /** Null if pdf.js could not open the file. */
   pdf: PDFDocumentProxy | null;
   /** One-based. */
@@ -122,7 +125,8 @@ export const state: State = {
   key: null,
   link: null,
   bytes: null,
-  analysis: null,
+  livre: null,
+  livrePages: new Map(),
   pdf: null,
   pageNumber: 1,
   numPages: 0,
@@ -190,25 +194,32 @@ let renderGeneration = 0;
 await init();
 
 /**
- * Analyse and open `bytes`, then show page 1. They are a `sample`, or a document fetched
+ * Analyse and open `bytes`, then show `page`. They are a `sample`, or a document fetched
  * from `link` if not null, or a local file. Later loads supersede earlier ones.
  */
 async function load(
   name: string,
   bytes: Uint8Array,
-  { sample = false, link = null }: { sample?: boolean; link?: string | null } = {},
+  {
+    sample = false,
+    link = null,
+    page = 1,
+  }: { sample?: boolean; link?: string | null; page?: number } = {},
 ): Promise<void> {
   const token = ++loadToken;
 
   const key = sample ? name : link !== null ? `link:${link}` : `file:${name}`;
 
   void loadingTask?.destroy();
+  // livre keeps its own copy of the bytes: release it now rather than at garbage collection.
+  state.livre?.free();
   Object.assign(state, {
     name,
     key,
     link,
     bytes,
-    analysis: analyze_pdf(bytes),
+    livre: new PdfDocument(bytes),
+    livrePages: new Map(),
     pdf: null,
     pageNumber: 1,
     numPages: 0,
@@ -236,17 +247,17 @@ async function load(
     pdfError = e;
   }
 
-  await show(1, pdfError);
+  await show(page, pdfError);
 }
 
-async function loadFixture(name: string): Promise<void> {
+async function loadFixture(name: string, page = 1): Promise<void> {
   const response = await fetch(`./fixtures/${encodeURIComponent(name)}`);
   if (!response.ok) {
     selectShown();
     showBanners(null, `could not fetch fixtures/${name}: HTTP ${response.status}`);
     return;
   }
-  await load(name, new Uint8Array(await response.arrayBuffer()), { sample: true });
+  await load(name, new Uint8Array(await response.arrayBuffer()), { sample: true, page });
 }
 
 async function loadFile(file: File): Promise<void> {
@@ -313,8 +324,9 @@ function selectShown(): void {
 /**
  * Fetch the PDF at `url` from the browser and open it. Most hosts send no CORS header,
  * which the browser reports as a bare network error: the banner suggests the way around.
+ * Shows `page` once open.
  */
-async function loadUrl(url: string): Promise<void> {
+async function loadUrl(url: string, page = 1): Promise<void> {
   const token = loadToken;
   // Something else was opened while the link downloaded: it wins.
   const superseded = () => token !== loadToken;
@@ -345,7 +357,7 @@ async function loadUrl(url: string): Promise<void> {
     if (superseded()) return;
     const name = linkName(url);
     remember(`link:${url}`, { name, link: url });
-    await load(name, bytes, { link: url });
+    await load(name, bytes, { link: url, page });
   } finally {
     ui.urlForm.removeAttribute("aria-busy");
     syncLinkButton();
@@ -382,11 +394,17 @@ function linkName(url: string): string {
   }
 }
 
-/** Keep `?url=` in the address bar in step with the document, so a linked PDF can be shared. */
-function setLinkParam(url: string | null): void {
+/**
+ * Keep `?url=` and `?page=` in the address bar in step with the shown document and page,
+ * so a linked PDF can be shared open at a page. Page 1 goes without `?page=`.
+ */
+function syncAddress(): void {
+  const { link, pageNumber } = state;
   const address = new URL(window.location.href);
-  if (url === null) address.searchParams.delete("url");
-  else address.searchParams.set("url", url);
+  if (link === null) address.searchParams.delete("url");
+  else address.searchParams.set("url", link);
+  if (pageNumber === 1) address.searchParams.delete("page");
+  else address.searchParams.set("page", String(pageNumber));
   window.history.replaceState(null, "", address);
 }
 
@@ -397,6 +415,7 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
   hoveredRun = null;
   highlightedObject = null;
   updatePager();
+  syncAddress();
   ui.viewer.scrollTo(0, 0);
   showBanners(
     livrePage(),
@@ -416,7 +435,7 @@ function showSource(): void {
   if (key !== null) ui.fixture.value = key;
   ui.fixture.title = link ?? "";
   ui.url.value = link ?? "";
-  setLinkParam(link);
+  syncAddress();
   syncLinkButton();
 }
 
@@ -431,9 +450,17 @@ function syncLinkButton(): void {
   ui.urlLoad.textContent = busy ? "Loading…" : shown ? "Shown" : "Load";
 }
 
-/** livre's DTO for the current page, if livre got that far. */
+/** livre's DTO for the current page, if livre got that far, analysed on first request. */
 function livrePage(): Page | null {
-  return state.analysis?.pages[state.pageNumber - 1] ?? null;
+  const { livre, livrePages, pageNumber } = state;
+  const index = pageNumber - 1;
+  let page = livrePages.get(index);
+  if (page === undefined) {
+    page = livre?.page(index);
+    if (page === undefined) return null;
+    livrePages.set(index, page);
+  }
+  return page;
 }
 
 function updatePager(): void {
@@ -592,7 +619,8 @@ function drawOverlays(sheet: Sheet): void {
  */
 function showBanners(page: Page | null, other: string | null): void {
   const banners: HTMLElement[] = [];
-  if (state.analysis?.document) banners.push(stageBanner(state.analysis.document, null));
+  const error = state.livre?.error;
+  if (error) banners.push(stageBanner(error, null));
   if (page?.error) banners.push(stageBanner(page.error, page));
   ui.banners.replaceChildren(...banners, ...(other ? [plainBanner(other)] : []));
 }
@@ -602,7 +630,7 @@ function stageBanner({ stage, message }: StageError, page: Page | null): HTMLEle
   const report = [
     `Stage: ${stage}${where}`,
     `File: ${state.name}`,
-    `livre: ${state.analysis?.version}`,
+    `livre: ${version()}`,
     "",
     "```",
     message,
@@ -678,7 +706,7 @@ function strip(body: HTMLElement[], actions: HTMLElement[]): HTMLElement {
 
 function showJson(): void {
   const page = livrePage();
-  const shown = page ?? state.analysis?.document ?? { error: "livre found no such page" };
+  const shown = page ?? state.livre?.error ?? { error: "livre found no such page" };
   ui.json.textContent = JSON.stringify(shown, null, 2);
 }
 
@@ -1027,10 +1055,13 @@ ui.viewer.addEventListener(
 );
 
 void showVersion();
-// `?url=` opens a linked PDF, so that a shared address shows the same document.
-const linked = new URLSearchParams(window.location.search).get("url");
+// `?url=` opens a linked PDF and `?page=` a page of it, so that a shared address shows
+// the same document at the same page. `show` clamps a page past the last one.
+const params = new URLSearchParams(window.location.search);
+const linked = params.get("url");
+const linkedPage = Math.trunc(Number(params.get("page"))) || 1;
 if (linked) {
   // Shown while it downloads, and left there to correct if it fails.
   ui.url.value = linked;
-  await loadUrl(linked);
-} else await loadFixture(ui.fixture.value);
+  await loadUrl(linked, linkedPage);
+} else await loadFixture(ui.fixture.value, linkedPage);
