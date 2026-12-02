@@ -96,12 +96,15 @@ in {
   # The committed generated fixtures are what `nix/fixtures.nix` produces.
   fixtures = pkgs.runCommand "livre-fixtures-check" {} ''
     status=0
-    for pdf in ${fixtures}/*.pdf; do
-      name=$(basename "$pdf")
-      if ! cmp "$pdf" "${src}/crates/livre/tests/resources/$name"; then
-        echo "$name is out of date: run \`nix run .#fixtures\`" >&2
-        status=1
-      fi
+    for dir in ${fixtures}/*/; do
+      crate=$(basename "$dir")
+      for pdf in "$dir"*.pdf; do
+        name=$(basename "$pdf")
+        if ! cmp "$pdf" "${src}/crates/$crate/tests/resources/$name"; then
+          echo "$crate/$name is out of date: run \`nix run .#fixtures\`" >&2
+          status=1
+        fi
+      done
     done
     [ "$status" -eq 0 ]
     touch $out

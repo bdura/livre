@@ -34,16 +34,18 @@ in {
   fixtures = app (pkgs.writeShellApplication {
     name = "fixtures";
     text = ''
-      dest=crates/livre/tests/resources
-      if [ ! -d "$dest" ]; then
-        echo "fixtures: $dest not found; run from the repository root" >&2
-        exit 1
-      fi
-      for pdf in ${fixtures}/*.pdf; do
-        name=$(basename "$pdf")
-        cp "$pdf" "$dest/$name"
-        # Copies of store paths are read-only.
-        chmod u+w "$dest/$name"
+      for dir in ${fixtures}/*/; do
+        dest=crates/$(basename "$dir")/tests/resources
+        if [ ! -d "$dest" ]; then
+          echo "fixtures: $dest not found; run from the repository root" >&2
+          exit 1
+        fi
+        for pdf in "$dir"*.pdf; do
+          name=$(basename "$pdf")
+          cp "$pdf" "$dest/$name"
+          # Copies of store paths are read-only.
+          chmod u+w "$dest/$name"
+        done
       done
     '';
   });
