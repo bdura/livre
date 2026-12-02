@@ -13,6 +13,7 @@ pub use cid::{Cid, EncodingCMap};
 pub(crate) use parse::{Destination, Operand};
 pub use unicode::{ToUnicode, UnicodeText};
 
+use super::code::ByteCount;
 use super::Code;
 use crate::content::{Displacement, FontSize, Text};
 
@@ -21,14 +22,14 @@ use crate::content::{Displacement, FontSize, Text};
 /// `low` and `high` are the values of codes of `byte_count` bytes, inclusive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CodespaceRange {
-    byte_count: u8,
+    byte_count: ByteCount,
     low: u32,
     high: u32,
 }
 
 impl CodespaceRange {
     /// The range of `byte_count`-byte codes from `low` to `high`, inclusive.
-    pub(crate) const fn new(byte_count: u8, low: u32, high: u32) -> Self {
+    pub(crate) const fn new(byte_count: ByteCount, low: u32, high: u32) -> Self {
         Self {
             byte_count,
             low,
@@ -36,8 +37,13 @@ impl CodespaceRange {
         }
     }
 
-    /// The number of bytes of every code in the range.
+    /// The number of bytes of every code in the range, from one to four.
     pub const fn byte_count(&self) -> u8 {
+        self.byte_count as u8
+    }
+
+    /// The number of bytes of every code in the range.
+    pub(crate) const fn length(&self) -> ByteCount {
         self.byte_count
     }
 
@@ -56,25 +62,27 @@ impl CodespaceRange {
     /// The check is byte by byte, not by value (ISO 32000-2, 9.7.6.2): `<8140> <9FFC>` does
     /// not contain `<81FF>`, whose second byte is above `FC`. `false` when the lengths differ.
     pub(crate) fn contains(&self, bytes: &[u8]) -> bool {
-        bytes.len() == usize::from(self.byte_count)
+        bytes.len() == self.byte_count.get()
             && bytes
                 .iter()
-                .enumerate()
-                .all(|(index, &byte)| self.byte_interval(index).contains(&byte))
+                .zip(self.byte_intervals())
+                .all(|(byte, interval)| interval.contains(byte))
     }
 
     /// Whether `byte` lies in the range's interval of first bytes: a partial match
     /// (ISO 32000-2, 9.7.6.3).
     pub(crate) fn first_byte_contains(&self, byte: u8) -> bool {
-        self.byte_interval(0).contains(&byte)
+        self.byte_intervals()
+            .next()
+            .is_some_and(|interval| interval.contains(&byte))
     }
 
-    /// The interval the byte at `index`, counted from the most significant, ranges over.
-    fn byte_interval(&self, index: usize) -> std::ops::RangeInclusive<u8> {
-        let shift = 8 * (usize::from(self.byte_count) - 1 - index);
-        let low = (self.low >> shift) as u8;
-        let high = (self.high >> shift) as u8;
-        low..=high
+    /// The interval each byte of a code ranges over, most significant first: one per byte.
+    fn byte_intervals(&self) -> impl Iterator<Item = std::ops::RangeInclusive<u8>> + '_ {
+        (0..self.byte_count.get()).rev().map(|position| {
+            let shift = 8 * position;
+            (self.low >> shift) as u8..=(self.high >> shift) as u8
+        })
     }
 }
 
@@ -282,7 +290,7 @@ mod tests {
     #[case(&[0x80, 0x50], false)]
     #[case(&[0x81], false)]
     fn contains(#[case] bytes: &[u8], #[case] expected: bool) {
-        let range = CodespaceRange::new(2, 0x8140, 0x9FFC);
+        let range = CodespaceRange::new(ByteCount::Two, 0x8140, 0x9FFC);
 
         assert_eq!(range.contains(bytes), expected);
     }

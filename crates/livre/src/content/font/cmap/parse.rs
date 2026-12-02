@@ -16,7 +16,7 @@ use winnow::{
     BStr, ModalResult, Parser,
 };
 
-use super::{CMap, Code, CodespaceRange, Range, RangeDestination, WritingMode};
+use super::{ByteCount, CMap, Code, CodespaceRange, Range, RangeDestination, WritingMode};
 use crate::extraction::{
     multicomment0, take_till_delimiter, Extract, LiteralString, Name, RawDict,
 };
@@ -145,13 +145,11 @@ fn code(operand: &Operand) -> Option<Code> {
     let Operand::Hex(bytes) = operand else {
         return None;
     };
-    if !(1..=4).contains(&bytes.len()) {
-        return None;
-    }
+    let byte_count = ByteCount::new(bytes.len())?;
     let value = bytes
         .iter()
         .fold(0u32, |value, &byte| value << 8 | u32::from(byte));
-    Some(Code::new(value, bytes.len() as u8))
+    Some(Code::new(value, byte_count))
 }
 
 /// The low and high codes of a range, or `None`, with a warning, if they do not make one.
@@ -269,11 +267,8 @@ impl<D: Destination> Reader<D> {
             unreachable!("chunks of 2")
         };
         if let Some((low, high)) = bounds("codespacerange", low, high) {
-            self.codespace.push(CodespaceRange {
-                byte_count: low.byte_count(),
-                low: low.value(),
-                high: high.value(),
-            });
+            self.codespace
+                .push(CodespaceRange::new(low.length(), low.value(), high.value()));
         }
     }
 
@@ -496,12 +491,12 @@ mod tests {
             cmap.codespace(),
             [
                 CodespaceRange {
-                    byte_count: 1,
+                    byte_count: ByteCount::One,
                     low: 0x00,
                     high: 0x80
                 },
                 CodespaceRange {
-                    byte_count: 2,
+                    byte_count: ByteCount::Two,
                     low: 0x8140,
                     high: 0xFFFC
                 },
@@ -592,5 +587,44 @@ mod tests {
         assert!(logs_contain(
             "bfrange entry <41> <0041> has mismatched byte lengths: dropped"
         ));
+    }
+
+    #[test]
+    #[tracing_test::traced_test]
+    fn an_empty_codespace_range_is_dropped() {
+        let cmap = CMap::<Bytes>::parse(indoc! {b"
+            2 begincodespacerange
+            <> <>
+            <00> <FF>
+            endcodespacerange
+        "});
+
+        assert_eq!(
+            cmap.codespace(),
+            [CodespaceRange::new(ByteCount::One, 0x00, 0xFF)]
+        );
+        assert!(logs_contain("is not a pair of codes: dropped"));
+    }
+
+    #[test]
+    #[tracing_test::traced_test]
+    fn codes_of_more_than_four_bytes_are_dropped() {
+        let cmap = CMap::<Bytes>::parse(indoc! {b"
+            1 begincodespacerange
+            <0000000000> <FFFFFFFFFF>
+            endcodespacerange
+            1 beginbfchar
+            <0000000041> <01>
+            endbfchar
+            1 beginbfrange
+            <0000000041> <0000000042> <01>
+            endbfrange
+        "});
+
+        assert!(cmap.codespace().is_empty());
+        assert!(cmap.is_empty());
+        assert!(logs_contain("codespacerange entry"));
+        assert!(logs_contain("bfchar source"));
+        assert!(logs_contain("bfrange entry"));
     }
 }

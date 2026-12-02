@@ -1379,7 +1379,7 @@ mod advance_tests {
             ..TextStateParameters::default()
         };
         let zero = Displacement::new(0.0, 0.0);
-        assert_eq!(parameters.advance(Code::new(65, 1)), zero);
+        assert_eq!(parameters.advance(Code::one_byte(65)), zero);
         assert_eq!(parameters.adjustment(-500.0), zero);
     }
 

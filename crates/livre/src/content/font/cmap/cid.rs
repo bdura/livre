@@ -1,6 +1,8 @@
 //! The destination of an encoding CMap: CIDs (ISO 32000-2, 9.7.5 and 9.7.6).
 
-use super::{parse::to_hex, CMap, Code, CodespaceRange, Destination, Operand, WritingMode};
+use super::{
+    parse::to_hex, ByteCount, CMap, Code, CodespaceRange, Destination, Operand, WritingMode,
+};
 use crate::extraction::Name;
 
 /// A character identifier: the index a CIDFont's widths and glyphs are keyed by.
@@ -40,7 +42,8 @@ impl Destination for Cid {
 }
 
 /// The codespace of `Identity-H` and `Identity-V`: every two-byte code.
-pub static IDENTITY_CODESPACE: [CodespaceRange; 1] = [CodespaceRange::new(2, 0, 0xFFFF)];
+pub static IDENTITY_CODESPACE: [CodespaceRange; 1] =
+    [CodespaceRange::new(ByteCount::Two, 0, 0xFFFF)];
 
 /// How a `Type0` font's `/Encoding` splits strings into codes and maps them to CIDs
 /// (ISO 32000-2, 9.7.5 and 9.7.6.2).
