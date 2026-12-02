@@ -13,6 +13,6 @@ pub(crate) use graphics::GraphicsState;
 pub use matrix::Matrix;
 pub use space::{DefaultUser, Displacement, Glyph, Length, Point, Text, User};
 pub use text::{
-    Character, FontSize, RenderingMode, Run, SelectedFont, TextObject, TextObjectStream,
-    TextObjects, TextStateParameters,
+    Character, Characters, FontSize, RenderingMode, Run, SelectedFont, TextObject,
+    TextObjectStream, TextObjects, TextStateParameters,
 };

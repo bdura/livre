@@ -238,7 +238,7 @@ pub fn check(document: &Document) {
     let contents = content(&doc, &pages);
     let mut characters = 0;
     let complete = text_with(&contents, &fonts, |run| {
-        characters += run.text.chars().count()
+        characters += run.text().chars().count()
     });
     let failing_pages = complete.iter().filter(|&&complete| !complete).count();
 

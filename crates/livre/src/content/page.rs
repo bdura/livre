@@ -24,7 +24,7 @@ use crate::Error;
 ///     // One text object per `BT … ET`, one run per shown string.
 ///     while let Some(text_object) = objects.next_object()? {
 ///         for run in text_object {
-///             println!("({}, {}): {}", run.start.x, run.start.y, run.text);
+///             println!("({}, {}): {}", run.start().x, run.start().y, run.text());
 ///         }
 ///     }
 /// }
@@ -111,7 +111,7 @@ mod tests {
     use super::*;
     use crate::content::{
         font::tests::{fonts, HELVETICA},
-        ContentError,
+        ContentError, Run,
     };
 
     fn page_text(content: &[u8]) -> PageText {
@@ -124,7 +124,7 @@ mod tests {
         let mut out = Vec::new();
         loop {
             match objects.next_object() {
-                Ok(Some(stream)) => out.push(stream.map(|run| run.text).collect()),
+                Ok(Some(stream)) => out.push(stream.map(Run::into_text).collect()),
                 Ok(None) => return (out, None),
                 Err(error) => return (out, Some(error)),
             }

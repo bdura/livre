@@ -165,26 +165,25 @@ fn extract_text_objects(text: &PageText, text_objects: &mut Vec<TextObject>) -> 
                 None => (String::new(), None, None, 0.0),
             };
             runs.push(Run {
-                start: point(run.start),
-                end: point(run.end),
+                start: point(run.start()),
+                end: point(run.end()),
                 font,
                 font_kind,
                 base_font,
                 size,
-                up: vector(run.up),
-                across: vector(run.across),
-                bytes: run.characters.iter().map(|c| hex(c.code)).collect(),
+                up: vector(run.up()),
+                across: vector(run.across()),
+                bytes: run.characters().map(|c| hex(c.code())).collect(),
                 characters: run
-                    .characters
-                    .iter()
+                    .characters()
                     .map(|c| Character {
-                        code: c.code.value(),
-                        start: point(c.start),
-                        end: point(c.end),
-                        text: c.text.as_deref().map(String::from),
+                        code: c.code().value(),
+                        start: point(c.start()),
+                        end: point(c.end()),
+                        text: c.text().map(String::from),
                     })
                     .collect(),
-                text: run.text,
+                text: run.into_text(),
             });
         }
         text_objects.push(TextObject { runs });
