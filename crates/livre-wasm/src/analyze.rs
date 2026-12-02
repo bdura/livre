@@ -124,10 +124,11 @@ fn analyze_page(doc: &InMemoryDocument, index: usize, page: &LivrePage) -> Page 
 /// Push the text objects of `text` onto `text_objects`, returning the error that
 /// stopped the parse, if any.
 fn extract_text_objects(text: &PageText, text_objects: &mut Vec<TextObject>) -> Option<StageError> {
+    let fonts = text.fonts();
     let mut objects = text.text_objects();
 
     loop {
-        let mut stream = match objects.next_object() {
+        let stream = match objects.next_object() {
             Ok(Some(stream)) => stream,
             Ok(None) => return None,
             // An operator livre cannot parse: whatever starts there is shown.
@@ -146,31 +147,26 @@ fn extract_text_objects(text: &PageText, text_objects: &mut Vec<TextObject>) -> 
         };
 
         let mut runs = Vec::new();
-        while let Some(run) = stream.next() {
-            // The font in effect is the one of the run just yielded.
-            let (font, font_kind, base_font, size) = match &stream.text_object().parameters.font {
-                Some(selected) => {
-                    let (kind, base_font) = match selected.font {
-                        Font::Simple(font) => (FontKind::Simple, Some(&font.base_font)),
-                        Font::Type3(_) => (FontKind::Type3, None),
-                        Font::Composite(font) => (FontKind::Composite, Some(&font.base_font)),
-                    };
-                    (
-                        String::from_utf8_lossy(&selected.name.0).into_owned(),
-                        Some(kind),
-                        base_font.map(|name| String::from_utf8_lossy(&name.0).into_owned()),
-                        selected.size.0,
-                    )
-                }
-                None => (String::new(), None, None, 0.0),
+        for run in stream {
+            // Two resource names may select one font; the demo shows the first in byte order.
+            let font = fonts
+                .names(run.font())
+                .first()
+                .map(|name| String::from_utf8_lossy(&name.0).into_owned())
+                .unwrap_or_default();
+            let (font_kind, base_font) = match fonts.font(run.font()) {
+                Some(Font::Simple(font)) => (Some(FontKind::Simple), Some(&font.base_font)),
+                Some(Font::Type3(_)) => (Some(FontKind::Type3), None),
+                Some(Font::Composite(font)) => (Some(FontKind::Composite), Some(&font.base_font)),
+                None => (None, None),
             };
             runs.push(Run {
                 start: point(run.start()),
                 end: point(run.end()),
                 font,
                 font_kind,
-                base_font,
-                size,
+                base_font: base_font.map(|name| String::from_utf8_lossy(&name.0).into_owned()),
+                size: run.font_size().0,
                 up: vector(run.up()),
                 across: vector(run.across()),
                 bytes: run.characters().map(|c| hex(c.code())).collect(),

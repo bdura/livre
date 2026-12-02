@@ -146,6 +146,24 @@ mod tests {
         assert_eq!(text.operators().count(), 4);
     }
 
+    /// The text object ordinal of every run of `text`.
+    fn ordinals(text: &PageText) -> Vec<u32> {
+        let mut objects = text.text_objects();
+        let mut ordinals = Vec::new();
+        while let Some(stream) = objects.next_object().unwrap() {
+            ordinals.extend(stream.map(|run| run.text_object()));
+        }
+        ordinals
+    }
+
+    #[test]
+    fn text_object_ordinals_restart_for_another_page() {
+        let first = page_text(b"/F1 12 Tf BT (a) Tj ET BT (b) Tj ET");
+        let second = page_text(b"/F1 12 Tf BT (c) Tj ET BT (d) Tj ET");
+        assert_eq!(ordinals(&first), [0, 1]);
+        assert_eq!(ordinals(&second), [0, 1]);
+    }
+
     #[test]
     fn unparsable_operator_between_text_objects_is_reported_after_them() {
         let content = b"/F1 12 Tf BT (a) Tj ET ) BT (b) Tj ET";

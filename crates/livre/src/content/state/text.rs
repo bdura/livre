@@ -263,6 +263,9 @@ pub struct Run {
     end: Point<DefaultUser>,
     up: Displacement<DefaultUser>,
     across: Displacement<DefaultUser>,
+    font: FontId,
+    font_size: FontSize,
+    text_object: u32,
     characters: Vec<StoredCharacter>,
     text: String,
 }
@@ -301,6 +304,27 @@ impl Run {
         self.across
     }
 
+    /// The font selected when the string was shown. Look it up, or its resource names, in
+    /// the page's [`Fonts`].
+    pub fn font(&self) -> FontId {
+        self.font
+    }
+
+    /// The font size `Tfs` as the `Tf` operator wrote it.
+    ///
+    /// Not the size drawn on the page, which is the length of [`up`](Self::up): producers
+    /// often write `1 Tf` and put the real size in the text matrix.
+    pub fn font_size(&self) -> FontSize {
+        self.font_size
+    }
+
+    /// The ordinal of the run's text object among the page's, from 0. Only text objects that
+    /// show text are counted, so ordinals are dense; the runs of one text object share
+    /// theirs.
+    pub fn text_object(&self) -> u32 {
+        self.text_object
+    }
+
     /// The characters' texts concatenated, U+FFFD in place of each code with no text.
     pub fn text(&self) -> &str {
         &self.text
@@ -328,15 +352,19 @@ pub(crate) struct TextObjectState {
     /// The strings and `TJ` offsets of the last showing operator not yet yielded, in order.
     /// `Tj`, `'` and `"` buffer a single string.
     buffer: Option<VecDeque<TextArrayElement>>,
+    /// The text object's ordinal on the page, which its runs carry. Set by [`TextObjects`]
+    /// once the object is known to show text.
+    ordinal: u32,
 }
 
 impl TextObjectState {
-    /// The state at `BT`: identity text and line matrices, nothing to show yet.
+    /// The state at `BT`: identity text and line matrices, nothing to show yet, ordinal 0.
     fn begin() -> Self {
         Self {
             matrix: Matrix::coincident(),
             line_matrix: Matrix::coincident(),
             buffer: None,
+            ordinal: 0,
         }
     }
 }
@@ -442,7 +470,9 @@ impl<'a, 'f> TextObject<'a, 'f> {
     /// only (ISO 32000-2, 9.3.3). `None`, with nothing advanced, when no font is selected.
     fn show(&mut self, string: &PDFString) -> Option<Run> {
         let selected = self.parameters.font.as_ref()?;
-        let (font, size): (&'f Font, f32) = (selected.font, selected.size.0);
+        let (id, font, font_size): (FontId, &'f Font, FontSize) =
+            (selected.id, selected.font, selected.size);
+        let size = font_size.0;
         let start = self.origin();
         // Each glyph starts where the previous one ended: one `origin` per glyph.
         let mut position = start;
@@ -483,6 +513,9 @@ impl<'a, 'f> TextObject<'a, 'f> {
             end: position,
             up,
             across,
+            font: id,
+            font_size,
+            text_object: self.state.ordinal,
             characters,
             text,
         })
@@ -542,6 +575,8 @@ pub struct TextObjects<'f, Ops> {
     fonts: &'f Fonts,
     graphics_state: GraphicsState<'f>,
     status: ObjectStatus,
+    /// The number of text objects handed out so far: the ordinal of the next one.
+    handed_out: u32,
 }
 
 /// Where a [`TextObjects`] stands relative to its text objects, shared with the
@@ -569,6 +604,7 @@ where
             fonts,
             graphics_state: GraphicsState::default(),
             status: ObjectStatus::Closed,
+            handed_out: 0,
         }
     }
 
@@ -675,7 +711,11 @@ where
                         return Err(ContentError::NoFontSelected);
                     }
                     op.apply(&mut text_object);
-                    return Ok(Some(text_object.state));
+                    let mut state = text_object.state;
+                    // Counted once it shows text, so that an empty object takes no ordinal.
+                    state.ordinal = self.handed_out;
+                    self.handed_out = self.handed_out.saturating_add(1);
+                    return Ok(Some(state));
                 }
                 Operator::Text(op) => op.apply(&mut text_object)?,
                 _ => {
@@ -710,7 +750,7 @@ where
 /// A [`TextObject`] and the operators that apply to it, up to its `ET`.
 ///
 /// Iterates over the object's shown strings as [`Run`]s: each carries its start position in
-/// default user space, its characters and its decoded text. The font and other text state
+/// default user space, its characters, its decoded text and its font. The other text state
 /// parameters in force for the run just yielded are read from
 /// [`text_object`](Self::text_object).
 ///
@@ -1095,6 +1135,110 @@ mod tests {
             end.y
         );
         assert!(x > 10.0, "the text matrix did not advance past the run");
+    }
+}
+
+#[cfg(test)]
+mod run_font_tests {
+    use super::tests::{operators, PAGE_FONTS};
+    use super::*;
+
+    /// Every run of a content stream, selecting from [`PAGE_FONTS`].
+    fn runs(input: &[u8]) -> Vec<Run> {
+        let mut objects = TextObjects::new(operators(input).into_iter(), &PAGE_FONTS);
+        let mut runs = Vec::new();
+        while let Some(stream) = objects.next_object().unwrap() {
+            runs.extend(stream);
+        }
+        runs
+    }
+
+    fn id(name: &str) -> FontId {
+        PAGE_FONTS.id(&Name::from(name)).unwrap()
+    }
+
+    fn fonts(runs: &[Run]) -> Vec<FontId> {
+        runs.iter().map(Run::font).collect()
+    }
+
+    fn ordinals(runs: &[Run]) -> Vec<u32> {
+        runs.iter().map(Run::text_object).collect()
+    }
+
+    #[test]
+    fn strings_under_one_tf_share_a_font() {
+        let runs = runs(b"BT /F1 12 Tf (a) Tj (b) Tj ET");
+        assert_eq!(fonts(&runs), [id("F1"), id("F1")]);
+    }
+
+    #[test]
+    fn tf_between_two_strings_changes_the_font() {
+        let runs = runs(b"BT /F1 12 Tf (a) Tj /F2 12 Tf (b) Tj ET");
+        assert_eq!(fonts(&runs), [id("F1"), id("F2")]);
+        assert_ne!(id("F1"), id("F2"));
+    }
+
+    #[test]
+    fn tf_before_bt_gives_the_font() {
+        let runs = runs(b"/F2 12 Tf BT (a) Tj ET");
+        assert_eq!(fonts(&runs), [id("F2")]);
+    }
+
+    #[test]
+    fn tf_in_an_earlier_text_object_gives_the_font() {
+        let runs = runs(b"BT /F4 12 Tf (a) Tj ET BT (b) Tj ET");
+        assert_eq!(fonts(&runs), [id("F4"), id("F4")]);
+    }
+
+    #[test]
+    fn font_size_is_the_tf_operand() {
+        let runs = runs(b"BT /F1 9 Tf (a) Tj /F2 1 Tf 26 0 0 26 100 700 Tm (b) Tj ET");
+        let sizes: Vec<FontSize> = runs.iter().map(Run::font_size).collect();
+        assert_eq!(sizes, [FontSize(9.0), FontSize(1.0)]);
+        // The text matrix scales the drawn size, not the nominal one.
+        assert_eq!(runs[1].up(), Displacement::new(0.0, 26.0));
+    }
+
+    #[test]
+    fn text_objects_are_numbered_from_zero() {
+        let runs = runs(b"/F1 12 Tf BT (a) Tj ET BT (b) Tj (c) Tj ET BT (d) Tj ET");
+        assert_eq!(ordinals(&runs), [0, 1, 1, 2]);
+    }
+
+    #[test]
+    fn runs_of_a_tj_array_share_their_text_object() {
+        let runs = runs(b"/F1 12 Tf BT (a) Tj ET BT [(b) -500 (c) 200 (d)] TJ ET");
+        assert_eq!(ordinals(&runs), [0, 1, 1, 1]);
+    }
+
+    #[test]
+    fn an_empty_text_object_takes_no_ordinal() {
+        let runs = runs(b"/F1 12 Tf BT (a) Tj ET BT 0 10 Td ET BT (b) Tj ET");
+        assert_eq!(ordinals(&runs), [0, 1]);
+    }
+
+    #[test]
+    fn a_text_object_failing_to_open_takes_no_ordinal() {
+        let mut objects = TextObjects::new(
+            operators(b"/F1 12 Tf BT (a) Tj ET BT /F9 12 Tf (b) Tj ET BT /F1 12 Tf (c) Tj ET")
+                .into_iter(),
+            &PAGE_FONTS,
+        );
+        let first: Vec<u32> = objects
+            .next_object()
+            .unwrap()
+            .unwrap()
+            .map(|run| run.text_object())
+            .collect();
+        assert!(matches!(
+            objects.next_object(),
+            Err(ContentError::UnknownFont(_))
+        ));
+        let mut objects_after = Vec::new();
+        while let Ok(Some(stream)) = objects.next_object() {
+            objects_after.extend(stream.map(|run| run.text_object()));
+        }
+        assert_eq!((first, objects_after), (vec![0], vec![1]));
     }
 }
 
