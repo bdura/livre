@@ -22,7 +22,14 @@ const MAX_ANGLE_DEGREES: f32 = 1.0;
 pub struct Line {
     /// Indices of the line's runs into the slice given to [`lines`], increasing.
     pub runs: Vec<usize>,
-    /// The texts of the runs, concatenated as they are.
+    /// The texts of the runs, in order, with a space between two runs that are a word gap
+    /// apart.
+    ///
+    /// The spaces are a judgement, not text from the PDF: a single U+0020 is added where the
+    /// gap from one run's end to the next one's start, along the baseline, exceeds
+    /// [`space_gap`](Thresholds::space_gap) of the earlier run's drawn size, unless the text
+    /// on either side of the gap is empty or already has whitespace there. The runs
+    /// themselves are left as the PDF shows them, and no index points at an added space.
     pub text: String,
     /// The start of the line's first run.
     pub start: Point<DefaultUser>,
@@ -77,6 +84,10 @@ impl Line {
 ///   `p`'s end, along the advance direction. Kerning moves the next string slightly
 ///   backwards; a longer jump back, as in overprinted "fake bold", starts a new line.
 ///
+/// When `r` starts more than [`space_gap`](Thresholds::space_gap) after `p`'s end, its text
+/// is preceded by a space in [`Line::text`]; see there for the exceptions. A run with empty
+/// text joins all the same, and the next gap is measured from its end.
+///
 /// Distances are fractions of `p`'s drawn size. A run with no drawn size or no advance
 /// direction cannot be measured against: it is alone in its line.
 ///
@@ -94,13 +105,16 @@ pub fn lines(runs: &[Run], fonts: &Fonts, thresholds: &Thresholds) -> Vec<Line> 
 
     for (index, run) in runs.iter().enumerate() {
         let frame = Frame::of(run);
-        let joins = match (last, frame, lines.last()) {
-            (Some(p), Some(r), Some(line)) => joins(&p, line.end, run, &r, thresholds),
-            _ => false,
+        let gap = match (last, frame, lines.last()) {
+            (Some(p), Some(r), Some(line)) => gap(&p, line.end, run, &r, thresholds),
+            _ => None,
         };
-        match lines.last_mut() {
-            Some(line) if joins => {
+        match (lines.last_mut(), gap) {
+            (Some(line), Some(gap)) => {
                 line.runs.push(index);
+                if gap > thresholds.space_gap && needs_space(&line.text, run.text()) {
+                    line.text.push(' ');
+                }
                 line.text.push_str(run.text());
                 line.end = run.end();
                 if length(run.up()) > length(line.up) {
@@ -120,20 +134,34 @@ pub fn lines(runs: &[Run], fonts: &Fonts, thresholds: &Thresholds) -> Vec<Line> 
     lines
 }
 
-/// Whether `run`, of frame `r`, continues a line whose last run has frame `p` and ends at
-/// `end`.
-fn joins(
+/// The gap from `end` to the start of `run`, along `p`'s advance direction and as a fraction
+/// of its drawn size, when `run`, of frame `r`, continues a line whose last run has frame `p`
+/// and ends at `end`; `None` when `run` starts a new line.
+fn gap(
     p: &Frame,
     end: Point<DefaultUser>,
     run: &Run,
     r: &Frame,
     thresholds: &Thresholds,
-) -> bool {
+) -> Option<f32> {
     let parallel = dot(p.advance, r.advance) >= MAX_ANGLE_DEGREES.to_radians().cos();
     let offset = difference(end, run.start());
     let across = dot(offset, p.normal) / p.size;
     let along = dot(offset, p.advance) / p.size;
-    parallel && across.abs() <= thresholds.baseline_tolerance && along >= -thresholds.space_gap
+    (parallel && across.abs() <= thresholds.baseline_tolerance && along >= -thresholds.space_gap)
+        .then_some(along)
+}
+
+/// Whether a wide gap between a line's text so far, `before`, and the text of the run joining
+/// it, `after`, becomes a space: not when either side is empty or already has whitespace at
+/// the gap.
+fn needs_space(before: &str, after: &str) -> bool {
+    let ends_open = before
+        .chars()
+        .next_back()
+        .is_some_and(|c| !c.is_whitespace());
+    let starts_open = after.chars().next().is_some_and(|c| !c.is_whitespace());
+    ends_open && starts_open
 }
 
 #[cfg(test)]
@@ -206,10 +234,10 @@ mod tests {
     }
 
     #[test]
-    fn text_objects_at_one_height_form_one_line() {
+    fn text_objects_a_word_gap_apart_form_one_line_with_a_space() {
         let (_, lines) =
             lines_of(b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET BT /F1 12 Tf 110 700 Td (World) Tj ET");
-        assert_eq!(texts(&lines), ["HelloWorld"]);
+        assert_eq!(texts(&lines), ["Hello World"]);
     }
 
     #[test]
@@ -261,5 +289,88 @@ mod tests {
             b"BT /F1 12 Tf 72 700 Td (a) Tj 0 0 0 0 80 700 Tm (b) Tj 1 0 0 1 80 700 Tm (c) Tj ET",
         );
         assert_eq!(texts(&lines), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn tj_offset_of_a_word_gap_gives_a_space() {
+        let (runs, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td [(Hello) -500 (World)] TJ ET");
+        assert_eq!(texts(&lines), ["Hello World"]);
+        let run_texts: Vec<&str> = runs.iter().map(Run::text).collect();
+        assert_eq!(run_texts, ["Hello", "World"]);
+        assert_eq!(lines[0].runs, [0, 1]);
+    }
+
+    #[test]
+    fn kerning_in_a_tj_array_gives_no_space() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td [(W) 80 (orld)] TJ ET");
+        assert_eq!(texts(&lines), ["World"]);
+    }
+
+    #[test]
+    fn trailing_space_in_the_pdf_is_the_only_space() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td [(Hello ) -500 (World)] TJ ET");
+        assert_eq!(texts(&lines), ["Hello World"]);
+    }
+
+    #[test]
+    fn leading_space_in_the_pdf_is_the_only_space() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td [(Hello) -500 ( World)] TJ ET");
+        assert_eq!(texts(&lines), ["Hello World"]);
+    }
+
+    #[test]
+    fn wide_gaps_around_an_empty_run_give_one_space() {
+        let (runs, lines) = lines_of(
+            b"BT /F1 12 Tf 72 700 Td (Hello) Tj 1 0 0 1 110 700 Tm () Tj \
+              1 0 0 1 120 700 Tm (World) Tj ET",
+        );
+        let run_texts: Vec<&str> = runs.iter().map(Run::text).collect();
+        assert_eq!(run_texts, ["Hello", "", "World"]);
+        assert_eq!(texts(&lines), ["Hello World"]);
+        assert_eq!(lines[0].runs, [0, 1, 2]);
+    }
+
+    #[test]
+    fn space_gap_threshold_decides_the_space() {
+        let thresholds = Thresholds {
+            space_gap: 0.3,
+            ..Thresholds::default()
+        };
+        let texts_with = |content: &[u8]| -> Vec<String> {
+            lines(&runs(content), &fonts(), &thresholds)
+                .into_iter()
+                .map(|l| l.text)
+                .collect()
+        };
+        assert_eq!(
+            texts_with(b"BT /F1 12 Tf 72 700 Td [(A) -290 (B)] TJ ET"),
+            ["AB"]
+        );
+        assert_eq!(
+            texts_with(b"BT /F1 12 Tf 72 700 Td [(A) -310 (B)] TJ ET"),
+            ["A B"]
+        );
+    }
+
+    #[test]
+    fn rotated_tj_gap_gives_a_space_along_the_rotated_direction() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 0 1 -1 0 150 40 Tm [(Hello) -500 (World)] TJ ET");
+        assert_eq!(texts(&lines), ["Hello World"]);
+    }
+
+    #[test]
+    fn line_of_one_run_has_the_run_text() {
+        let (runs, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET");
+        assert_eq!(texts(&lines), [runs[0].text()]);
+    }
+
+    #[test]
+    fn replacement_character_is_ordinary_text() {
+        assert!(needs_space("a\u{FFFD}", "b"));
+        assert!(needs_space("a", "\u{FFFD}b"));
+        assert!(!needs_space("", "b"));
+        assert!(!needs_space("a", ""));
+        assert!(!needs_space("a\t", "b"));
+        assert!(!needs_space("a", "\nb"));
     }
 }
