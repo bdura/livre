@@ -8,3 +8,69 @@ and can be wrong on unusual layouts.
 Livre yields a page's text as the PDF shows it: one run per shown string, with its
 position, its font and no space or line break added. This crate groups those runs
 into lines, synthesises the spaces between them, and groups lines into paragraphs.
+
+## Usage
+
+```toml
+[dependencies]
+livre = "0.7"
+livre-layout = "0.1"
+```
+
+A page's plain text is three calls: collect its runs, `group` them into paragraphs,
+`join` the paragraphs.
+
+```rust
+use livre::InMemoryDocument;
+use livre_layout::{group, join, Thresholds};
+
+/// The plain text of each page of the PDF in `bytes`.
+fn page_texts(bytes: &[u8]) -> Result<Vec<String>, livre::Error> {
+    let doc = InMemoryDocument::from_bytes(bytes)?;
+    let mut texts = Vec::new();
+    for page in doc.pages()? {
+        let text = page.text(&doc)?;
+        let runs = text.runs().collect::<Result<Vec<_>, _>>()?;
+        let paragraphs = group(&runs, text.fonts(), &Thresholds::default());
+        texts.push(join(&paragraphs));
+    }
+    Ok(texts)
+}
+```
+
+`join` puts a line feed between the lines of a paragraph and a blank line between
+paragraphs. For more than text, `group` returns the paragraphs themselves:
+each `Line` lists the indices of its runs in the slice it was given, its text,
+and where it starts and ends; `Line::bounds` and `Paragraph::bounds` give the
+rectangles they cover on the page. `lines` and `paragraphs` run the two steps one
+at a time.
+
+## The rules
+
+Every distance is measured along and across the previous run or line, as a fraction
+of its font size as drawn, so the rules hold for rotated text and any unit.
+The thresholds are the fields of `Thresholds`; the defaults are starting values.
+
+1. **Lines.** A run continues the current line when it runs in the same direction as
+   the previous run, starts on its baseline, and does not jump back before its end.
+2. **Spaces.** Within a line, a gap wider than a fifth of the font size between
+   two runs becomes a space, unless one side already has whitespace there.
+3. **Paragraphs.** A line continues the current paragraph when it starts under the
+   previous line's start, at most two font sizes below it, in the same font size.
+
+Lines and paragraphs come in the order the PDF draws them, which is often,
+but not always, the reading order. `join` does not reorder them.
+
+## Known misses
+
+- **Columns**: text drawn row by row across two columns comes out row by row.
+- **Right-to-left text**: comes out in the order it is drawn, often reversed.
+- **Overprinted text**: "fake bold", the same word drawn twice slightly apart,
+  comes out twice.
+- **Indents and alignment**: a first-line indent starts a new paragraph after the
+  first line, and centred or right-aligned text gives a paragraph per line.
+
+## Licence
+
+The crate is released under the
+[MIT license](https://github.com/bdura/livre/blob/main/LICENSE).
