@@ -64,8 +64,8 @@ pub struct TextStateParameters<'f> {
     /// Spacing between characters, in unscaled text space units. Added to the horizontal or
     /// vertical component of the glyph's displacement, depending on the writing mode.
     ///
-    /// The actual spacing may be subject to the [horizontal scaling](Self::horizontal_scaling)
-    /// should the writing mode be horizontal.
+    /// The actual spacing is multiplied by the [horizontal scaling](Self::horizontal_scaling)
+    /// ratio should the writing mode be horizontal.
     ///
     /// Vertical coordinates increase upwards, so in vertical writing a positive value moves
     /// the following glyphs **up**, tightening the text; a negative value spreads it
@@ -82,8 +82,8 @@ pub struct TextStateParameters<'f> {
     /// > in multiple-byte codes.
     pub word_spacing: f32,
     /// Horizontal scaling: adjusts the width of glyphs by stretching or compressing them in the
-    /// horizontal direction. Specified as a percentage of the normal width of the glyph, 100
-    /// being the normal width.
+    /// horizontal direction. A ratio to the normal width of the glyph, 1 being the normal
+    /// width. `Tz` gives it as a percentage, so `50 Tz` sets 0.5 (ISO 32000-2, 9.3.4).
     pub horizontal_scaling: f32,
     /// Vertical distance between the baselines of two consecutive lines of text, in unscaled text
     /// space units (ISO 32000-2, 9.3.5).
@@ -102,7 +102,7 @@ impl Default for TextStateParameters<'_> {
             font: None,
             character_spacing: 0.0,
             word_spacing: 0.0,
-            horizontal_scaling: 100.0,
+            horizontal_scaling: 1.0,
             leading: 0.0,
             rendering_mode: RenderingMode::Fill,
             rise: 0.0,
@@ -140,35 +140,6 @@ impl<'f> TextStateParameters<'f> {
         };
         font.writing_mode()
             .adjustment(n, *size, self.horizontal_scaling)
-    }
-
-    /// Select the font and font size (`Tf`).
-    pub fn set_font(&mut self, font: SelectedFont<'f>) {
-        self.font = Some(font);
-    }
-    /// Set the character spacing, in unscaled text space units (`Tc`).
-    pub fn set_character_spacing(&mut self, spacing: f32) {
-        self.character_spacing = spacing;
-    }
-    /// Set the word spacing, in unscaled text space units (`Tw`).
-    pub fn set_word_spacing(&mut self, spacing: f32) {
-        self.word_spacing = spacing;
-    }
-    /// Set the horizontal scaling, as a percentage of the normal glyph width (`Tz`).
-    pub fn set_horizontal_scaling(&mut self, scaling: f32) {
-        self.horizontal_scaling = scaling;
-    }
-    /// Set the leading, in unscaled text space units (`TL`).
-    pub fn set_leading(&mut self, leading: f32) {
-        self.leading = leading;
-    }
-    /// Set the text rendering mode (`Tr`).
-    pub fn set_rendering_mode(&mut self, mode: RenderingMode) {
-        self.rendering_mode = mode;
-    }
-    /// Set the text rise, in unscaled text space units (`Ts`).
-    pub fn set_rise(&mut self, rise: f32) {
-        self.rise = rise;
     }
 }
 
@@ -419,7 +390,7 @@ impl<'a, 'f> TextObject<'a, 'f> {
         let transformation = self.transformation();
         let up = transformation.apply_displacement(Displacement::new(0.0, size));
         let across = transformation.apply_displacement(Displacement::new(
-            size * self.parameters.horizontal_scaling / 100.0,
+            size * self.parameters.horizontal_scaling,
             0.0,
         ));
 

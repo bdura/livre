@@ -35,7 +35,7 @@ pub struct SetCharacterSpacing(pub(crate) f32);
 
 impl TextStateOperation for SetCharacterSpacing {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
-        parameters.set_character_spacing(self.0);
+        parameters.character_spacing = self.0;
         Ok(())
     }
 }
@@ -47,18 +47,21 @@ pub struct SetWordSpacing(pub(crate) f32);
 
 impl TextStateOperation for SetWordSpacing {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
-        parameters.set_word_spacing(self.0);
+        parameters.word_spacing = self.0;
         Ok(())
     }
 }
 
 /// `Tz` operator.
+///
+/// Its operand is a percentage of the normal glyph width; the text state holds the ratio,
+/// so `50 Tz` sets the horizontal scaling to 0.5.
 #[derive(Debug, Clone, Copy, PartialEq, Extract)]
 pub struct SetHorizontalScaling(f32);
 
 impl TextStateOperation for SetHorizontalScaling {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
-        parameters.set_horizontal_scaling(self.0);
+        parameters.horizontal_scaling = self.0 / 100.0;
         Ok(())
     }
 }
@@ -69,7 +72,7 @@ pub struct SetTextLeading(f32);
 
 impl TextStateOperation for SetTextLeading {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
-        parameters.set_leading(self.0);
+        parameters.leading = self.0;
         Ok(())
     }
 }
@@ -97,7 +100,7 @@ impl TextStateOperation for SetFontAndFontSize {
         let font = fonts
             .get(&name)
             .ok_or_else(|| ContentError::UnknownFont(name.clone()))?;
-        parameters.set_font(SelectedFont {
+        parameters.font = Some(SelectedFont {
             name,
             font,
             size: FontSize(size),
@@ -116,7 +119,7 @@ pub struct SetTextRenderingMode(RenderingMode);
 
 impl TextStateOperation for SetTextRenderingMode {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
-        parameters.set_rendering_mode(self.0);
+        parameters.rendering_mode = self.0;
         Ok(())
     }
 }
@@ -127,7 +130,7 @@ pub struct SetTextRise(f32);
 
 impl TextStateOperation for SetTextRise {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
-        parameters.set_rise(self.0);
+        parameters.rise = self.0;
         Ok(())
     }
 }
@@ -182,5 +185,17 @@ mod tests {
 
         assert!(matches!(result, Err(ContentError::UnknownFont(Name(name))) if name == b"F9"));
         assert_eq!(parameters.font, None);
+    }
+
+    #[test]
+    fn tz_stores_the_horizontal_scaling_as_a_ratio() {
+        let fonts = Fonts::default();
+        let mut parameters = TextStateParameters::default();
+
+        SetHorizontalScaling(50.0)
+            .apply(&mut parameters, &fonts)
+            .unwrap();
+
+        assert_eq!(parameters.horizontal_scaling, 0.5);
     }
 }

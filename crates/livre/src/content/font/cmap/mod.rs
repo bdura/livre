@@ -107,7 +107,8 @@ impl WritingMode {
     ///
     /// `glyph` is the font's displacement for the glyph at size 1, `(w0, 0)` or `(0, w1)`.
     /// `spacing` is `Tc + Tw`, or `Tc` where word spacing does not apply. The
-    /// `horizontal_scaling` `Th` is a percentage and applies to the horizontal mode only.
+    /// `horizontal_scaling` `Th` is a ratio, 1 being the normal width, and applies to the
+    /// horizontal mode only.
     /// The `Tj` term is [`adjustment`](Self::adjustment)'s.
     pub(crate) fn advance(
         self,
@@ -117,17 +118,16 @@ impl WritingMode {
         horizontal_scaling: f32,
     ) -> Displacement<Text> {
         match self {
-            Self::Horizontal => Displacement::new(
-                (glyph.dx * size + spacing) * horizontal_scaling / 100.0,
-                0.0,
-            ),
+            Self::Horizontal => {
+                Displacement::new((glyph.dx * size + spacing) * horizontal_scaling, 0.0)
+            }
             Self::Vertical => Displacement::new(0.0, glyph.dy * size + spacing),
         }
     }
 
     /// The displacement of a number `n` of a `TJ` array, in thousandths of a unit of glyph
     /// space: the `−Tj/1000 × Tfs` term of the formulas in [`advance`](Self::advance),
-    /// scaled by the percentage `horizontal_scaling` in the horizontal mode only. A positive
+    /// scaled by the ratio `horizontal_scaling` in the horizontal mode only. A positive
     /// `n` moves left, or up in the vertical mode.
     pub(crate) fn adjustment(
         self,
@@ -137,7 +137,7 @@ impl WritingMode {
     ) -> Displacement<Text> {
         let shift = -n / 1000.0 * size;
         match self {
-            Self::Horizontal => Displacement::new(shift * horizontal_scaling / 100.0, 0.0),
+            Self::Horizontal => Displacement::new(shift * horizontal_scaling, 0.0),
             Self::Vertical => Displacement::new(0.0, shift),
         }
     }
@@ -254,13 +254,13 @@ mod tests {
 
     #[rstest]
     // 0.556 · 12.
-    #[case(WritingMode::Horizontal, (0.556, 0.0), 0.0, 100.0, (6.672, 0.0))]
-    // (0.556 · 12 + 3) · 50/100.
-    #[case(WritingMode::Horizontal, (0.556, 0.0), 3.0, 50.0, (4.836, 0.0))]
+    #[case(WritingMode::Horizontal, (0.556, 0.0), 0.0, 1.0, (6.672, 0.0))]
+    // (0.556 · 12 + 3) · 0.5.
+    #[case(WritingMode::Horizontal, (0.556, 0.0), 3.0, 0.5, (4.836, 0.0))]
     // −0.5 · 12.
-    #[case(WritingMode::Vertical, (0.0, -0.5), 0.0, 100.0, (0.0, -6.0))]
+    #[case(WritingMode::Vertical, (0.0, -0.5), 0.0, 1.0, (0.0, -6.0))]
     // −1 · 12 + 1: `Th` does not apply vertically.
-    #[case(WritingMode::Vertical, (0.0, -1.0), 1.0, 50.0, (0.0, -11.0))]
+    #[case(WritingMode::Vertical, (0.0, -1.0), 1.0, 0.5, (0.0, -11.0))]
     fn advance(
         #[case] mode: WritingMode,
         #[case] (dx, dy): (f32, f32),
@@ -273,12 +273,12 @@ mod tests {
     }
 
     #[rstest]
-    // 500/1000 · 12 · 50/100, right.
+    // 500/1000 · 12 · 0.5, right.
     #[case(WritingMode::Horizontal, (3.0, 0.0))]
     // 500/1000 · 12, up: `Th` does not apply vertically.
     #[case(WritingMode::Vertical, (0.0, 6.0))]
     fn adjustment(#[case] mode: WritingMode, #[case] expected: (f32, f32)) {
-        assert_displacement(mode.adjustment(-500.0, FontSize(12.0), 50.0), expected);
+        assert_displacement(mode.adjustment(-500.0, FontSize(12.0), 0.5), expected);
     }
 
     #[rstest]
