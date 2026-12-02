@@ -10,10 +10,6 @@ use crate::{
     Thresholds,
 };
 
-/// The largest angle, in degrees, between two runs' advance directions for them to count as
-/// parallel. Rounding in the text matrix leaves runs of one line a hair apart, never more.
-const MAX_ANGLE_DEGREES: f32 = 1.0;
-
 /// Consecutive runs that sit on one baseline.
 ///
 /// Inferred heuristically from the runs' positions only: see [`lines`] for the rule.
@@ -144,7 +140,7 @@ fn gap(
     r: &Frame,
     thresholds: &Thresholds,
 ) -> Option<f32> {
-    let parallel = dot(p.advance, r.advance) >= MAX_ANGLE_DEGREES.to_radians().cos();
+    let parallel = p.parallel(r);
     let offset = difference(end, run.start());
     let across = dot(offset, p.normal) / p.size;
     let along = dot(offset, p.advance) / p.size;

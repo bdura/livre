@@ -12,10 +12,12 @@
 
 mod geometry;
 mod lines;
+mod paragraphs;
 #[cfg(test)]
 mod testing;
 
 pub use lines::{lines, Line};
+pub use paragraphs::{paragraphs, Paragraph};
 
 /// The knobs of the grouping rules.
 ///
