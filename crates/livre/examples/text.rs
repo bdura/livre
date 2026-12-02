@@ -1,7 +1,4 @@
-use livre::{
-    content::operators::{text::TextOperator, Operator},
-    InMemoryDocument,
-};
+use livre::InMemoryDocument;
 
 fn main() -> livre::Result<()> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/resources/letter.pdf");
@@ -9,18 +6,21 @@ fn main() -> livre::Result<()> {
     let doc = InMemoryDocument::from_bytes(&bytes)?;
 
     for page in doc.pages()? {
-        let text = page.text(&doc)?;
-        let mut operators = text.operators();
+        let mut text_object = None;
 
-        for operator in &mut operators {
-            match operator {
-                Operator::BeginText(_) => println!(),
-                Operator::Text(TextOperator::TextShowingOperator(v)) => print!("{v}"),
-                _ => {}
+        for run in page.text(&doc)?.runs() {
+            let run = run?;
+
+            // One line per text object, as the content groups its strings.
+            if text_object.is_some_and(|ordinal| ordinal != run.text_object()) {
+                println!();
             }
+            text_object = Some(run.text_object());
+
+            print!("{}", run.text());
         }
 
-        operators.finish()?;
+        println!();
     }
 
     Ok(())

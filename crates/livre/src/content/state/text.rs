@@ -819,6 +819,15 @@ impl<'a, 'f, Ops> TextObjectStream<'a, 'f, Ops> {
     pub fn text_object(&self) -> &TextObject<'a, 'f> {
         &self.text_object
     }
+
+    /// Give the text object's state back, for [`TextObjects::stream`] to resume it later.
+    ///
+    /// The owning [`TextObjects`]'s status is left as the stream set it: still open if the
+    /// stream has not reported its end. [`TextObjects::advance`] must not be called before
+    /// the resumed stream does, or it skips the rest of the object.
+    pub(crate) fn into_state(self) -> TextObjectState {
+        self.text_object.state
+    }
 }
 
 impl<Ops> Iterator for TextObjectStream<'_, '_, Ops>

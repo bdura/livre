@@ -12,6 +12,7 @@ mod text;
 pub(crate) use graphics::GraphicsState;
 pub use matrix::Matrix;
 pub use space::{DefaultUser, Displacement, Glyph, Length, Point, Text, User};
+pub(crate) use text::TextObjectState;
 pub use text::{
     Character, Characters, FontSize, RenderingMode, Run, SelectedFont, TextObject,
     TextObjectStream, TextObjects, TextStateParameters,

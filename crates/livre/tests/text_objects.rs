@@ -25,16 +25,49 @@ fn runs(path: &str) -> Vec<Run> {
     let mut runs = Vec::new();
 
     for page in doc.pages().unwrap().iter() {
+        // An operator that fails to parse is an error here: the whole content is read.
+        let page_runs: Result<Vec<Run>, _> = page.text(&doc).unwrap().runs().collect();
+        runs.extend(page_runs.unwrap());
+    }
+
+    runs
+}
+
+/// Every run of every page, in order, through the loop over text objects.
+fn runs_by_text_object(path: &str) -> Vec<Run> {
+    let doc = read_document(path);
+    let mut runs = Vec::new();
+
+    for page in doc.pages().unwrap().iter() {
         let text = page.text(&doc).unwrap();
         let mut objects = text.text_objects();
 
-        // An operator that fails to parse is an error here: the whole content is read.
         while let Some(text_object) = objects.next_object().unwrap() {
             runs.extend(text_object);
         }
     }
 
     runs
+}
+
+/// The flat iterator is the loop over text objects, flattened: the same runs, in order.
+#[rstest]
+#[case("tests/resources/letter.pdf")]
+#[case("tests/resources/text.pdf")]
+#[case("tests/resources/text-xref-stream.pdf")]
+#[case("tests/resources/text-rc4-40.pdf")]
+#[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
+#[case("tests/resources/font-before-bt.pdf")]
+#[case("tests/resources/kerned.pdf")]
+#[case("tests/resources/encodings.pdf")]
+#[case("tests/resources/composite.pdf")]
+fn page_runs_match_the_text_object_loop(#[case] path: &str) {
+    let expected = runs_by_text_object(path);
+    assert!(!expected.is_empty());
+    assert_eq!(runs(path), expected);
 }
 
 #[rstest]
