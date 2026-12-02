@@ -194,13 +194,17 @@ let renderGeneration = 0;
 await init();
 
 /**
- * Analyse and open `bytes`, then show page 1. They are a `sample`, or a document fetched
+ * Analyse and open `bytes`, then show `page`. They are a `sample`, or a document fetched
  * from `link` if not null, or a local file. Later loads supersede earlier ones.
  */
 async function load(
   name: string,
   bytes: Uint8Array,
-  { sample = false, link = null }: { sample?: boolean; link?: string | null } = {},
+  {
+    sample = false,
+    link = null,
+    page = 1,
+  }: { sample?: boolean; link?: string | null; page?: number } = {},
 ): Promise<void> {
   const token = ++loadToken;
 
@@ -243,17 +247,17 @@ async function load(
     pdfError = e;
   }
 
-  await show(1, pdfError);
+  await show(page, pdfError);
 }
 
-async function loadFixture(name: string): Promise<void> {
+async function loadFixture(name: string, page = 1): Promise<void> {
   const response = await fetch(`./fixtures/${encodeURIComponent(name)}`);
   if (!response.ok) {
     selectShown();
     showBanners(null, `could not fetch fixtures/${name}: HTTP ${response.status}`);
     return;
   }
-  await load(name, new Uint8Array(await response.arrayBuffer()), { sample: true });
+  await load(name, new Uint8Array(await response.arrayBuffer()), { sample: true, page });
 }
 
 async function loadFile(file: File): Promise<void> {
@@ -320,8 +324,9 @@ function selectShown(): void {
 /**
  * Fetch the PDF at `url` from the browser and open it. Most hosts send no CORS header,
  * which the browser reports as a bare network error: the banner suggests the way around.
+ * Shows `page` once open.
  */
-async function loadUrl(url: string): Promise<void> {
+async function loadUrl(url: string, page = 1): Promise<void> {
   const token = loadToken;
   // Something else was opened while the link downloaded: it wins.
   const superseded = () => token !== loadToken;
@@ -352,7 +357,7 @@ async function loadUrl(url: string): Promise<void> {
     if (superseded()) return;
     const name = linkName(url);
     remember(`link:${url}`, { name, link: url });
-    await load(name, bytes, { link: url });
+    await load(name, bytes, { link: url, page });
   } finally {
     ui.urlForm.removeAttribute("aria-busy");
     syncLinkButton();
@@ -389,11 +394,17 @@ function linkName(url: string): string {
   }
 }
 
-/** Keep `?url=` in the address bar in step with the document, so a linked PDF can be shared. */
-function setLinkParam(url: string | null): void {
+/**
+ * Keep `?url=` and `?page=` in the address bar in step with the shown document and page,
+ * so a linked PDF can be shared open at a page. Page 1 goes without `?page=`.
+ */
+function syncAddress(): void {
+  const { link, pageNumber } = state;
   const address = new URL(window.location.href);
-  if (url === null) address.searchParams.delete("url");
-  else address.searchParams.set("url", url);
+  if (link === null) address.searchParams.delete("url");
+  else address.searchParams.set("url", link);
+  if (pageNumber === 1) address.searchParams.delete("page");
+  else address.searchParams.set("page", String(pageNumber));
   window.history.replaceState(null, "", address);
 }
 
@@ -404,6 +415,7 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
   hoveredRun = null;
   highlightedObject = null;
   updatePager();
+  syncAddress();
   ui.viewer.scrollTo(0, 0);
   showBanners(
     livrePage(),
@@ -423,7 +435,7 @@ function showSource(): void {
   if (key !== null) ui.fixture.value = key;
   ui.fixture.title = link ?? "";
   ui.url.value = link ?? "";
-  setLinkParam(link);
+  syncAddress();
   syncLinkButton();
 }
 
@@ -1043,10 +1055,13 @@ ui.viewer.addEventListener(
 );
 
 void showVersion();
-// `?url=` opens a linked PDF, so that a shared address shows the same document.
-const linked = new URLSearchParams(window.location.search).get("url");
+// `?url=` opens a linked PDF and `?page=` a page of it, so that a shared address shows
+// the same document at the same page. `show` clamps a page past the last one.
+const params = new URLSearchParams(window.location.search);
+const linked = params.get("url");
+const linkedPage = Math.trunc(Number(params.get("page"))) || 1;
 if (linked) {
   // Shown while it downloads, and left there to correct if it fails.
   ui.url.value = linked;
-  await loadUrl(linked);
-} else await loadFixture(ui.fixture.value);
+  await loadUrl(linked, linkedPage);
+} else await loadFixture(ui.fixture.value, linkedPage);

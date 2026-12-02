@@ -561,21 +561,21 @@ and a `/Crypt` filter that is `/Identity` or unnamed skips the hook altogether.
 `Extract` and `Build` share one stream routine: extracting is building with the
 unit builder `()`, whose hooks are the identity.
 
-**Browser demo**: `crates/livre-wasm` (unpublished) exposes `PdfDocument`, which
-opens a PDF (cross-reference chain, catalog, page tree) and analyses one page on
-request, so a page's content and fonts are read only when it is shown; the page
-caches each page analysed. It returns plain DTOs (`dto.rs`), so serde stays out
-of livre. The DTOs derive `tsify::Tsify`: the page's TypeScript is type-checked
-against the generated declarations, so a DTO change that breaks it fails the
-build. `nix/demo.nix` assembles the site (wasm, `tsc`, Tailwind, fixtures), which
-is a flake check, deployed to GitHub Pages and served locally by `nix run .#demo`.
-The page overlays livre's runs on pdf.js's text layer, the visual harness for
-the font work. It opens a bundled sample, a local file or a link (a field, or
-`?url=` in the address, kept in step with the shown document so it can be shared).
-The browser fetches links itself, so only hosts that send CORS headers work;
-github.com file pages are rewritten to `raw.githubusercontent.com`. Opened files
-and links join the document menu without their bytes: picking one reads the `File`
-or fetches the link again.
+**Browser demo**: `crates/livre-wasm` (unpublished) exposes `PdfDocument`,
+which opens a PDF (cross-reference chain, catalog, page tree) and analyses one
+page on request, so a page's content and fonts are read only when it is shown;
+the page caches each page analysed. It returns plain DTOs (`dto.rs`), so serde
+stays out of livre. The DTOs derive `tsify::Tsify`: the page's TypeScript is
+type-checked against the generated declarations, so a DTO change that breaks
+it fails the build. `nix/demo.nix` assembles the site (wasm, `tsc`, Tailwind,
+fixtures), which is a flake check, deployed to GitHub Pages and served locally
+by `nix run .#demo`. The page overlays livre's runs on pdf.js's text layer,
+the visual harness for the font work. It opens a bundled sample, a local file
+or a link (a field, or `?url=` in the address; `?page=` holds the page shown,
+both kept in step so the view can be shared). The browser fetches links itself,
+so only hosts that send CORS headers work; github.com file pages are rewritten
+to `raw.githubusercontent.com`. Opened files and links join the document menu
+without their bytes: picking one reads the `File` or fetches the link again.
 
 **Benchmark**: Two bench targets in `crates/livre/benches/` measure text extraction
 in steps (open, fonts, content, text, and end to end): `extraction` times them with
