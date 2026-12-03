@@ -57,6 +57,8 @@ in
     nativeBuildInputs = [pkgs.wasm-bindgen-cli pkgs.tailwindcss_4 pkgs.typescript];
     passAsFile = ["versionJson"];
     inherit versionJson;
+    # Pages serves the output as-is: a store path inside it would dangle.
+    allowedReferences = [];
   } ''
     # The page is type-checked against the wasm bindings' declarations: put them beside it.
     cp -r ${page} page

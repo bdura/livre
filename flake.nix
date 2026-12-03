@@ -99,6 +99,7 @@
           pkgs.typescript
           pkgs.alejandra
           pkgs.nixd
+          pkgs.gh
         ];
 
         RUST_BACKTRACE = "1";
