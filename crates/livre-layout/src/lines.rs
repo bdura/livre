@@ -16,7 +16,7 @@ const MAX_ANGLE_DEGREES: f32 = 1.0;
 
 /// Consecutive runs that sit on one baseline.
 ///
-/// A guess from the runs' positions only: see [`lines`] for the rule.
+/// Inferred heuristically from the runs' positions only: see [`lines`] for the rule.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Line {
@@ -25,7 +25,7 @@ pub struct Line {
     /// The texts of the runs, in order, with a space between two runs that are a word gap
     /// apart.
     ///
-    /// The spaces are a judgement, not text from the PDF: a single U+0020 is added where the
+    /// The spaces are inferred, not text from the PDF: a single U+0020 is added where the
     /// gap from one run's end to the next one's start, along the baseline, exceeds
     /// [`space_gap`](Thresholds::space_gap) of the earlier run's drawn size, unless the text
     /// on either side of the gap is empty or already has whitespace there. The runs

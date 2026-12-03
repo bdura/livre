@@ -3,8 +3,8 @@
 //! `livre` yields a page's text as the PDF shows it: one [`Run`](livre::content::Run) per
 //! shown string, with its position, its font and nothing added. A PDF records where glyphs
 //! are drawn, not which words, lines or paragraphs they form, so everything built from runs
-//! is a guess. This crate holds those guesses, and `livre` none of them: `livre` reports
-//! what the PDF says, this crate's output is heuristic, steered by [`Thresholds`].
+//! is inferred. This crate holds those heuristics, and `livre` none of them: `livre`
+//! reports what the PDF says, this crate's output is heuristic, steered by [`Thresholds`].
 //!
 //! The crate reads runs through `livre`'s public API only.
 
