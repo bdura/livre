@@ -22,7 +22,7 @@ use winnow::{
 use crate::{
     content::{
         error::{ContentError, Result},
-        font::{Code, Font, Fonts},
+        font::{Code, Font, FontId, Fonts},
         operators::{
             graphics::GraphicsStateOperation,
             text::{TextArrayElement, TextOperator, TextShowingOperation, TextStateOperation},
@@ -48,6 +48,8 @@ pub struct FontSize(pub f32);
 pub struct SelectedFont<'f> {
     /// The resource name `Tf` selected the font by.
     pub name: Name,
+    /// The font's identity across the document, which the resource name is not.
+    pub id: FontId,
     /// The font itself.
     pub font: &'f Font,
     /// The font size, a scaling factor applied to every glyph's size parameters.
@@ -433,10 +435,10 @@ impl<'a, 'f> TextObject<'a, 'f> {
 /// Not an [`Iterator`], since each item borrows it:
 ///
 /// ```
-/// # use livre::{content::{operators::Operator, Fonts, Run, TextObjects}, extraction::{extract, multicomment0, Extract, Name}};
+/// # use livre::{content::{operators::Operator, FontId, Fonts, Run, TextObjects}, extraction::{extract, multicomment0, Extract, Name, ReferenceId}};
 /// # use winnow::{combinator::{iterator, preceded}, BStr};
 /// # let font = extract(&mut BStr::new(b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 32/LastChar 32/Widths[278]>>")).unwrap();
-/// # let fonts: Fonts = [(Name::from("F1"), font)].into_iter().collect();
+/// # let fonts: Fonts = [(Name::from("F1"), FontId::from(ReferenceId::first(1)), font)].into_iter().collect();
 /// # let mut content = BStr::new(b"/F1 12 Tf BT 72 700 Td (Hello) Tj ET");
 /// # let mut operators = iterator(&mut content, preceded(multicomment0, Operator::extract));
 /// // `fonts` comes from `Page::fonts`.
@@ -764,11 +766,24 @@ mod tests {
         stream.next().unwrap();
         let selected = stream.text_object().parameters.font.as_ref().unwrap();
         assert_eq!(selected.name, Name::from("F1"));
+        assert_eq!(Some(selected.id), fonts.id(&"F1".into()));
         assert!(std::ptr::eq(
             selected.font,
             fonts.get(&"F1".into()).unwrap()
         ));
         assert_eq!(selected.size, FontSize(12.0));
+    }
+
+    #[test]
+    fn tf_selects_the_id_the_name_maps_to() {
+        let fonts = fonts(&[("F1", HELVETICA), ("F2", HELVETICA)]);
+        let mut objects = objects_with(b"/F2 12 Tf BT (a) Tj ET", &fonts);
+        let mut stream = objects.next_object().unwrap().unwrap();
+
+        stream.next().unwrap();
+        let selected = stream.text_object().parameters.font.as_ref().unwrap();
+        assert_eq!(Some(selected.id), fonts.id(&"F2".into()));
+        assert_ne!(Some(selected.id), fonts.id(&"F1".into()));
     }
 
     #[test]
@@ -1544,12 +1559,15 @@ mod character_tests {
 #[cfg(test)]
 mod vertical_tests {
     use super::*;
-    use crate::content::font::tests::composite_f3;
+    use crate::content::font::tests::{composite_f3, id};
 
     /// `F3` is `/F3` of `composite.pdf`: `Identity-V`, `X` (CID 1) advancing by `-500` and
     /// `Y` (CID 2) by the default `/DW2` `-1000`.
-    static FONTS: std::sync::LazyLock<Fonts> =
-        std::sync::LazyLock::new(|| [(Name::from("F3"), composite_f3())].into_iter().collect());
+    static FONTS: std::sync::LazyLock<Fonts> = std::sync::LazyLock::new(|| {
+        [(Name::from("F3"), id(1), composite_f3())]
+            .into_iter()
+            .collect()
+    });
 
     /// Every run of a content stream, selecting from [`FONTS`].
     fn runs(input: &[u8]) -> Vec<Run> {
