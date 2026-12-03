@@ -32,7 +32,8 @@ pub(crate) fn unit(v: Displacement<DefaultUser>) -> Option<Displacement<DefaultU
 /// The frame a run is measured in: its advance direction, its normal and its drawn size.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Frame {
-    /// Unit vector from the run's start to its end, or along `across` when the two coincide.
+    /// Unit vector from the run's start to its end, or along the `fallback` given to
+    /// [`Frame::new`] when the two coincide.
     pub(crate) advance: Displacement<DefaultUser>,
     /// Unit vector of `up`.
     pub(crate) normal: Displacement<DefaultUser>,

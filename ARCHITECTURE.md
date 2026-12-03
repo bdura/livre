@@ -55,33 +55,32 @@ The system is designed as a layered architecture:
 4. **Content layer** (`content/`): Parsing of page content streams into text runs.
    `TextObjects` walks a page's operators against its fonts, resolved beforehand
    by `Page::fonts`, and owns its graphics state: the CTM and the text state
-   parameters (font, spacing, leading...), saved and restored together by
-   `q`/`Q`, so a `Tf` outside `BT` or in an earlier text object still applies.
-   Each text object it hands out yields `Run`s, one per shown string,
-   whose fields are read through accessors: `start()` and `end()`, where `end`
-   is `start` advanced past the shown glyphs, both in default user space;
-   `up()` and `across()`, the font size as drawn, `(0, Tfs)` and `(Tfs × Th, 0)`
-   through Tm × CTM, since producers often write `1 Tf` and put the real size
-   in `Tm`; `font()`, the `FontId` of the selected font, and `font_size()`,
-   the `Tf` operand rather than the drawn size; `text_object()`, the ordinal of
-   its text object among the page's text objects that show text, so a flat list
-   of runs still tells where text objects break; and `text()` (or `into_text()`)
-   and `characters()`. The run owns its decoded text in one `String`, and each
-   of its characters stores a code, a start, an end and a range into that text:
-   `characters()` yields `Character` views over them, so a run allocates twice
-   however many characters it has. Text state parameters are plain public fields,
-   the horizontal scaling a ratio (`50 Tz` is 0.5). Simple and `Type3` fonts decode
-   codes through `/ToUnicode`, then their encoding and the Adobe Glyph List;
-   a symbolic simple font without a predefined encoding starts from the built-in
-   encoding of its embedded Type 1 program (`/FontFile`). Composite (`Type0`)
-   fonts split strings by their encoding CMap's codespace ranges, map each code to
-   a CID for the descendant CIDFont's widths, and decode through `/ToUnicode` only.
-   A font's `WritingMode`, horizontal or vertical, owns the advance arithmetic of
-   9.4.4: `show` and `TJ` go through it, so a vertical font's glyphs advance down
-   the page. Matrices and points are typed by coordinate space (`Glyph`, `Text`,
-   `User`, `DefaultUser`). This is the highest-level layer of `livre` itself:
-   it reports what the PDF says, one run per shown string, and adds no space
-   or line break.
+   parameters (font, spacing, leading...), saved and restored together by `q`/`Q`,
+   so a `Tf` outside `BT` or in an earlier text object still applies. Each text
+   object it hands out yields `Run`s, one per shown string, whose fields are read
+   through accessors: `start()` and `end()`, where `end` is `start` advanced past
+   the shown glyphs, both in default user space; `up()` and `across()`, the font
+   size as drawn, `(0, Tfs)` and `(Tfs × Th, 0)` through Tm × CTM, since producers
+   often write `1 Tf` and put the real size in `Tm`; `font()`, the `FontId` of the
+   selected font, and `font_size()`, the `Tf` operand rather than the drawn size;
+   `text_object()`, the ordinal of its text object among the page's text objects
+   that show text, so a flat list of runs still tells where text objects break;
+   and `text()` (or `into_text()`) and `characters()`. The run owns its decoded
+   text in one `String`, and each of its characters stores a code, a start, an end
+   and a range into that text: `characters()` yields `Character` views over them,
+   so a run allocates twice however many characters it has. Text state parameters
+   are plain public fields, the horizontal scaling a ratio (`50 Tz` is 0.5).
+   Simple and `Type3` fonts decode codes through `/ToUnicode`, then their encoding
+   and the Adobe Glyph List; a symbolic simple font without a predefined encoding
+   starts from the built-in encoding of its embedded Type 1 program (`/FontFile`).
+   Composite (`Type0`) fonts split strings by their encoding CMap's codespace
+   ranges, map each code to a CID for the descendant CIDFont's widths, and decode
+   through `/ToUnicode` only. A font's `WritingMode`, horizontal or vertical,
+   owns the advance arithmetic of 9.4.4: showing a string and `TJ` offsets go
+   through it, so a vertical font's glyphs advance down the page. Matrices and
+   points are typed by coordinate space (`Glyph`, `Text`, `User`, `DefaultUser`).
+   This is the highest-level layer of `livre` itself: it reports what the PDF says,
+   one run per shown string, and adds no space or line break.
 
 Above it, in its own crate, `livre-layout` groups a page's runs into lines
 and paragraphs and joins them as plain text. Every guess lives there: `livre`
@@ -263,7 +262,7 @@ and the root manifest only lists the members and their shared package metadata.
 ├── examples/                  # Runnable examples
 │   ├── content.rs            # Extract raw content streams
 │   ├── doc.rs               # Parse document and extract page content
-│   ├── text.rs              # Extract text operators from pages
+│   ├── text.rs              # Print each page's text through `PageText::runs`, a line per text object
 │   └── text_objects.rs       # Work with text objects
 │
 ├── benches/                   # Extraction benchmark over the corpus of `LIVRE_BENCH_CORPUS`

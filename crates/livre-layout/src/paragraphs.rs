@@ -1,4 +1,4 @@
-//! Rule 3: consecutive lines that are stacked and left-aligned form a paragraph.
+//! Paragraphs: consecutive lines that are stacked and left-aligned form a paragraph.
 
 use livre::{content::Displacement, extraction::Rectangle};
 

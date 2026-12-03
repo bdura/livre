@@ -1,4 +1,5 @@
-//! Rule 1: consecutive runs on one baseline form a line.
+//! Lines: consecutive runs on one baseline form a line, with spaces synthesised where the
+//! gap between two runs is wide enough.
 
 use livre::{
     content::{DefaultUser, Displacement, Fonts, Point, Run},
@@ -90,8 +91,8 @@ impl Line {
 /// Every index of `runs` appears in exactly one line, in increasing order within and across
 /// lines. Text object boundaries are ignored: they are not structure.
 ///
-/// `fonts` is not read by this version: the rules work from the runs' geometry alone. The
-/// parameter is there for later layers that will read the fonts' metrics.
+/// `fonts` is unused: the rules read the runs' geometry only. It is kept so that a rule on
+/// font metrics can be added without breaking the signature.
 pub fn lines(runs: &[Run], fonts: &Fonts, thresholds: &Thresholds) -> Vec<Line> {
     let _ = fonts;
     let mut lines: Vec<Line> = Vec::new();

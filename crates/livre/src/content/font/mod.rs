@@ -96,12 +96,13 @@ impl Fonts {
         self.id(name).and_then(|id| self.font(id))
     }
 
-    /// The identifier of the font under the resource name `name`.
+    /// The identifier of the font under the resource name `name`. `None` if no resource name of
+    /// these fonts matches.
     pub fn id(&self, name: &Name) -> Option<FontId> {
         self.ids.get(name).copied()
     }
 
-    /// The font identified by `id`.
+    /// The font identified by `id`. `None` for an identifier these fonts do not hold.
     pub fn font(&self, id: FontId) -> Option<&Font> {
         self.fonts.get(&id)
     }

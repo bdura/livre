@@ -357,7 +357,7 @@ impl Run {
 
     /// The ordinal of the run's text object among the page's, from 0. Only text objects that
     /// show text are counted, so ordinals are dense; the runs of one text object share
-    /// theirs.
+    /// theirs. The count stops at `u32::MAX`: later text objects share that ordinal.
     pub fn text_object(&self) -> u32 {
         self.text_object
     }

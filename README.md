@@ -33,13 +33,14 @@ not do yet:
 
 ```toml
 [dependencies]
-livre = "0.6"
+livre = "0.7"
 ```
 
-The
+The [`text`](https://github.com/bdura/livre/blob/main/crates/livre/examples/text.rs)
+example is the place to start: it opens a document and prints each page's runs through
+`PageText::runs`, a line per text object. Run it with `cargo run --example text`.
 [`text_objects`](https://github.com/bdura/livre/blob/main/crates/livre/examples/text_objects.rs)
-example is the place to start: it opens a document and prints every string of every
-page with its position. Run it with `cargo run --example text_objects`; the other
+walks the text objects instead, for the text state between runs; the other
 [examples](https://github.com/bdura/livre/tree/main/crates/livre/examples) stop
 at earlier stages, and the API is documented on [docs.rs](https://docs.rs/livre).
 

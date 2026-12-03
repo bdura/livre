@@ -20,7 +20,8 @@ pub fn group(runs: &[Run], fonts: &Fonts, thresholds: &Thresholds) -> Vec<Paragr
 /// The paragraphs' [texts](Paragraph::text), in the order given, separated by a blank line.
 ///
 /// The order is the caller's: nothing is sorted. There is no separator after the last
-/// paragraph, and no paragraph gives an empty string.
+/// paragraph. A paragraph whose text is empty, from a lone empty string, is kept and still
+/// separated.
 pub fn join(paragraphs: &[Paragraph]) -> String {
     let texts: Vec<String> = paragraphs.iter().map(Paragraph::text).collect();
     texts.join("\n\n")
