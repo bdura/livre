@@ -1,0 +1,7 @@
+# Matches the defaults nv gives projects without a rumdl config, so the editor
+# and `nix fmt` agree.
+
+[global]
+# Line length is reflow's: it wraps prose at 80 columns but lets a line run
+# past the limit for a better break, and leaves code blocks and tables alone.
+disable = ["MD013"]
