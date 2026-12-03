@@ -15,7 +15,7 @@ pub use unicode::{ToUnicode, UnicodeText};
 
 use super::code::ByteCount;
 use super::Code;
-use crate::content::{Displacement, FontSize, Text};
+use crate::content::{Displacement, FontSize, Length, Text};
 
 /// A range of byte sequences the CMap defines codes over (ISO 32000-2, 9.7.6.2).
 ///
@@ -114,7 +114,7 @@ impl WritingMode {
         self,
         glyph: Displacement<Text>,
         FontSize(size): FontSize,
-        spacing: f32,
+        Length { value: spacing, .. }: Length<Text>,
         horizontal_scaling: f32,
     ) -> Displacement<Text> {
         match self {
@@ -268,7 +268,12 @@ mod tests {
         #[case] scaling: f32,
         #[case] expected: (f32, f32),
     ) {
-        let advance = mode.advance(Displacement::new(dx, dy), FontSize(12.0), spacing, scaling);
+        let advance = mode.advance(
+            Displacement::new(dx, dy),
+            FontSize(12.0),
+            Length::new(spacing),
+            scaling,
+        );
         assert_displacement(advance, expected);
     }
 

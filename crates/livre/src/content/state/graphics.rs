@@ -77,7 +77,7 @@ impl<'f> GraphicsState<'f> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::state::space::Point;
+    use crate::content::state::space::{Length, Point};
 
     fn translation(tx: f32, ty: f32) -> Matrix<User, User> {
         Matrix::new(1.0, 0.0, 0.0, 1.0, tx, ty)
@@ -114,13 +114,13 @@ mod tests {
     fn restore_pops_the_text_state_with_the_ctm() {
         let mut state = GraphicsState::default();
 
-        state.text_state_mut().leading = 1.0;
+        state.text_state_mut().leading = Length::new(1.0);
         state.save();
         state.concatenate(translation(10.0, 0.0));
-        state.text_state_mut().leading = 2.0;
+        state.text_state_mut().leading = Length::new(2.0);
 
         state.restore();
-        assert_eq!(state.text_state.leading, 1.0);
+        assert_eq!(state.text_state.leading, Length::new(1.0));
         assert_eq!(state.ctm().translation(), Point::new(0.0, 0.0));
     }
 }

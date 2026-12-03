@@ -3,7 +3,7 @@ use enum_dispatch::enum_dispatch;
 use crate::{
     content::{
         error::{ContentError, Result},
-        state::{FontSize, RenderingMode, SelectedFont, TextStateParameters},
+        state::{FontSize, Length, RenderingMode, SelectedFont, Text, TextStateParameters},
         Fonts,
     },
     extraction::{Extract, Name},
@@ -31,7 +31,7 @@ pub enum TextStateOperator {
 /// 0.03 Tc
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Extract)]
-pub struct SetCharacterSpacing(pub(crate) f32);
+pub struct SetCharacterSpacing(pub(crate) Length<Text>);
 
 impl TextStateOperation for SetCharacterSpacing {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
@@ -43,7 +43,7 @@ impl TextStateOperation for SetCharacterSpacing {
 /// `Tw` operator.
 /// Unscaled text space units.
 #[derive(Debug, Clone, Copy, PartialEq, Extract)]
-pub struct SetWordSpacing(pub(crate) f32);
+pub struct SetWordSpacing(pub(crate) Length<Text>);
 
 impl TextStateOperation for SetWordSpacing {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
@@ -68,7 +68,7 @@ impl TextStateOperation for SetHorizontalScaling {
 
 /// `TL` operator.
 #[derive(Debug, Clone, Copy, PartialEq, Extract)]
-pub struct SetTextLeading(f32);
+pub struct SetTextLeading(Length<Text>);
 
 impl TextStateOperation for SetTextLeading {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
@@ -126,7 +126,7 @@ impl TextStateOperation for SetTextRenderingMode {
 
 /// `Ts` operator.
 #[derive(Debug, Clone, Copy, PartialEq, Extract)]
-pub struct SetTextRise(f32);
+pub struct SetTextRise(Length<Text>);
 
 impl TextStateOperation for SetTextRise {
     fn apply<'f>(self, parameters: &mut TextStateParameters<'f>, _: &'f Fonts) -> Result<()> {
@@ -171,7 +171,7 @@ mod tests {
                     font: fonts.get(&Name(b"F1".to_vec())).unwrap(),
                     size: FontSize(12.0),
                 }),
-                character_spacing: 2.0,
+                character_spacing: Length::new(2.0),
                 ..TextStateParameters::default()
             }
         );

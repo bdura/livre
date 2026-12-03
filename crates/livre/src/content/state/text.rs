@@ -29,7 +29,7 @@ use crate::{
             Operator,
         },
         state::{
-            space::{DefaultUser, Displacement, Point, Text, User},
+            space::{DefaultUser, Displacement, Length, Point, Text, User},
             GraphicsState, Matrix,
         },
     },
@@ -70,7 +70,7 @@ pub struct TextStateParameters<'f> {
     /// Vertical coordinates increase upwards, so in vertical writing a positive value moves
     /// the following glyphs **up**, tightening the text; a negative value spreads it
     /// (ISO 32000-2, 9.3.2).
-    pub character_spacing: f32,
+    pub character_spacing: Length<Text>,
     /// Spacing between words, in unscaled text space units. Works the same way as
     /// [character spacing](Self::character_spacing).
     ///
@@ -80,32 +80,32 @@ pub struct TextStateParameters<'f> {
     /// > in a string when using a simple font (including Type 3) or a composite font that defines
     /// > code 32 as a single-byte code. It shall not apply to occurrences of the byte value 32
     /// > in multiple-byte codes.
-    pub word_spacing: f32,
+    pub word_spacing: Length<Text>,
     /// Horizontal scaling: adjusts the width of glyphs by stretching or compressing them in the
     /// horizontal direction. A ratio to the normal width of the glyph, 1 being the normal
     /// width. `Tz` gives it as a percentage, so `50 Tz` sets 0.5 (ISO 32000-2, 9.3.4).
     pub horizontal_scaling: f32,
     /// Vertical distance between the baselines of two consecutive lines of text, in unscaled text
     /// space units (ISO 32000-2, 9.3.5).
-    pub leading: f32,
+    pub leading: Length<Text>,
     /// Text rendering mode.
     pub rendering_mode: RenderingMode,
     /// Distance to move the baseline up or down from its default location, in unscaled text
     /// space units: positive values move the baseline up, negative values move it down
     /// (ISO 32000-2, 9.3.7).
-    pub rise: f32,
+    pub rise: Length<Text>,
 }
 
 impl Default for TextStateParameters<'_> {
     fn default() -> Self {
         Self {
             font: None,
-            character_spacing: 0.0,
-            word_spacing: 0.0,
+            character_spacing: Length::ZERO,
+            word_spacing: Length::ZERO,
             horizontal_scaling: 1.0,
-            leading: 0.0,
+            leading: Length::ZERO,
             rendering_mode: RenderingMode::Fill,
-            rise: 0.0,
+            rise: Length::ZERO,
         }
     }
 }
@@ -322,7 +322,7 @@ impl<'a, 'f> TextObject<'a, 'f> {
     }
     /// Start a new line, down by the leading from the start of the current one (`T*`).
     pub fn move_to_next_line(&mut self) {
-        self.move_by(Displacement::new(0.0, -self.parameters.leading));
+        self.move_by(Displacement::new(0.0, -self.parameters.leading.value));
     }
     /// Buffer a shown string (`Tj`), to be yielded as the next run.
     pub fn add_text(&mut self, text: PDFString) {
@@ -338,7 +338,7 @@ impl<'a, 'f> TextObject<'a, 'f> {
     /// space through [`transformation`](Self::transformation). ISO 32000-2, 9.3.7: the rise
     /// shifts the baseline in text space.
     fn origin(&self) -> Point<DefaultUser> {
-        let origin: Point<Text> = Point::new(0.0, self.parameters.rise);
+        let origin: Point<Text> = Point::new(0.0, self.parameters.rise.value);
         self.transformation().apply(origin)
     }
 
@@ -945,7 +945,7 @@ mod tests {
 
         let Run { start, text, .. } = stream.next().unwrap();
         assert_eq!((start, text), (Point::new(0.0, -14.0), "a".to_string()));
-        assert_eq!(stream.text_object().parameters.leading, 14.0);
+        assert_eq!(stream.text_object().parameters.leading, Length::new(14.0));
         let Run { start, text, .. } = stream.next().unwrap();
         assert_eq!((start, text), (Point::new(0.0, -28.0), "b".to_string()));
     }
@@ -957,8 +957,14 @@ mod tests {
 
         let Run { start, text, .. } = stream.next().unwrap();
         assert_eq!((start, text), (Point::new(0.0, -14.0), "a".to_string()));
-        assert_eq!(stream.text_object().parameters.word_spacing, 3.0);
-        assert_eq!(stream.text_object().parameters.character_spacing, 1.0);
+        assert_eq!(
+            stream.text_object().parameters.word_spacing,
+            Length::new(3.0)
+        );
+        assert_eq!(
+            stream.text_object().parameters.character_spacing,
+            Length::new(1.0)
+        );
     }
 
     #[test]
@@ -1346,7 +1352,7 @@ mod advance_tests {
     #[test]
     fn advance_and_adjustment_are_zero_without_a_font() {
         let parameters = TextStateParameters {
-            character_spacing: 2.0,
+            character_spacing: Length::new(2.0),
             ..TextStateParameters::default()
         };
         let zero = Displacement::new(0.0, 0.0);
