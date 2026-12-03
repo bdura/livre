@@ -5,7 +5,15 @@
 //! into `To`; composing two matrices whose inner spaces differ, or applying a matrix to a
 //! point of another space, does not compile.
 
-use std::{fmt, marker::PhantomData, ops::Add};
+use std::{
+    fmt,
+    marker::PhantomData,
+    ops::{Add, Neg},
+};
+
+use winnow::{BStr, ModalResult};
+
+use crate::extraction::Extract;
 
 /// Glyph space: the space a font's glyphs and widths are described in. A font's matrix maps
 /// it to [`Text`] space: a scale by 1/1000 for `Type1` and `TrueType`, the `/FontMatrix`
@@ -79,6 +87,56 @@ impl<S> Displacement<S> {
     }
 }
 
+/// A distance in the units of the coordinate space `S`, with no direction of its own: the
+/// character spacing, the leading or the rise, in [`Text`] space.
+///
+/// What it is measured along depends on its use: the rise is vertical, a spacing follows
+/// the writing mode. A newtype so that a length is never passed where a ratio, such as the
+/// horizontal scaling, or a length of another space is expected.
+pub struct Length<S> {
+    /// The distance, in units of `S`. May be negative.
+    pub value: f32,
+    // `fn` so the value owns no `S`: its auto traits and drop check stay independent of
+    // the marker.
+    space: PhantomData<fn() -> S>,
+}
+
+impl<S> Length<S> {
+    /// No distance.
+    pub const ZERO: Self = Self::new(0.0);
+
+    /// The length `value`, in units of `S`.
+    pub const fn new(value: f32) -> Self {
+        Self {
+            value,
+            space: PhantomData,
+        }
+    }
+}
+
+impl<S> Add for Length<S> {
+    type Output = Length<S>;
+
+    fn add(self, other: Length<S>) -> Length<S> {
+        Length::new(self.value + other.value)
+    }
+}
+
+impl<S> Neg for Length<S> {
+    type Output = Length<S>;
+
+    fn neg(self) -> Length<S> {
+        Length::new(-self.value)
+    }
+}
+
+/// A number, read as a length of `S`: the operand of `Tc`, `Tw`, `TL` or `Ts`.
+impl<S> Extract<'_> for Length<S> {
+    fn extract(input: &mut &BStr) -> ModalResult<Self> {
+        f32::extract(input).map(Length::new)
+    }
+}
+
 impl<S> Add<Displacement<S>> for Point<S> {
     type Output = Point<S>;
 
@@ -137,6 +195,26 @@ impl<S> fmt::Debug for Displacement<S> {
     }
 }
 
+impl<S> Clone for Length<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for Length<S> {}
+
+impl<S> PartialEq for Length<S> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<S> fmt::Debug for Length<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Length").field(&self.value).finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +223,18 @@ mod tests {
     fn point_plus_displacement() {
         let p: Point<Text> = Point::new(1.0, 2.0) + Displacement::new(10.0, 20.0);
         assert_eq!(p, Point::new(11.0, 22.0));
+    }
+
+    #[test]
+    fn lengths_add_and_negate() {
+        let length: Length<Text> = Length::new(1.5) + -Length::new(2.0);
+        assert_eq!(length, Length::new(-0.5));
+    }
+
+    #[test]
+    fn a_number_extracts_as_a_length() {
+        let mut input = BStr::new(b"-0.024 Tc".as_slice());
+        let length: Length<Text> = Length::extract(&mut input).unwrap();
+        assert_eq!(length, Length::new(-0.024));
     }
 }

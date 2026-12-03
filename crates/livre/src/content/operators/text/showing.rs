@@ -6,7 +6,7 @@ use enum_dispatch::enum_dispatch;
 use winnow::{combinator::peek, dispatch, token::any, BStr, ModalResult, Parser};
 
 use crate::{
-    content::state::TextObject,
+    content::state::{Length, Text, TextObject},
     extraction::{extract, Extract, HexadecimalString, LiteralString, PDFString},
 };
 
@@ -87,7 +87,7 @@ impl Display for MoveToNextLineAndShowText {
 /// `ac` as the character spacing (setting the corresponding parameters in the text state).
 /// `aw` and `ac` shall be numbers expressed in unscaled text space units.
 #[derive(Debug, Clone, PartialEq, Extract)]
-pub struct MoveToNextLineAndShowTextWithSpacing(f32, f32, PDFString);
+pub struct MoveToNextLineAndShowTextWithSpacing(Length<Text>, Length<Text>, PDFString);
 
 impl TextShowingOperation for MoveToNextLineAndShowTextWithSpacing {
     fn apply(self, text_object: &mut TextObject) {
@@ -102,7 +102,7 @@ impl TextShowingOperation for MoveToNextLineAndShowTextWithSpacing {
 
 impl Display for MoveToNextLineAndShowTextWithSpacing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
+        write!(f, "{}", self.2)
     }
 }
 
@@ -197,6 +197,15 @@ mod tests {
 
     use indoc::indoc;
     use rstest::rstest;
+
+    #[test]
+    fn quote_operator_displays_its_string_not_its_spacing() {
+        let shown = MoveToNextLineAndShowText("abc".into());
+        let spaced =
+            MoveToNextLineAndShowTextWithSpacing(Length::new(3.0), Length::new(1.0), "abc".into());
+
+        assert_eq!(spaced.to_string(), shown.to_string());
+    }
 
     #[rstest]
     #[case(

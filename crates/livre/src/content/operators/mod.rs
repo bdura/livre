@@ -284,7 +284,10 @@ mod tests {
 
     use rstest::rstest;
 
-    use crate::{content::state::Matrix, extraction::extract};
+    use crate::{
+        content::state::{Length, Matrix},
+        extraction::extract,
+    };
 
     use super::*;
 
@@ -299,16 +302,16 @@ mod tests {
             EndText
         };
         ($x:literal Tc) => {
-            SetCharacterSpacing($x)
+            SetCharacterSpacing(Length::new($x))
         };
         ($x:literal Tw) => {
-            SetWordSpacing($x)
+            SetWordSpacing(Length::new($x))
         };
         ($x:literal Tz) => {
             SetHorizontalScaling($x)
         };
         ($x:literal TL) => {
-            SetTextLeading($x)
+            SetTextLeading(Length::new($x))
         };
         ($x:literal $y:literal Tf) => {
             SetFontAndFontSize($x, $y)
@@ -320,7 +323,7 @@ mod tests {
             SetTextRenderingMode($x)
         };
         ($x:literal Ts) => {
-            SetTextRise($x)
+            SetTextRise(Length::new($x))
         };
         ($x:literal $y:literal Td) => {
             MoveByOffset($x, $y)
@@ -342,8 +345,8 @@ mod tests {
     #[rstest]
     #[case(op!(BT), BeginText)]
     #[case(op!(ET), EndText)]
-    #[case(op!(0.12 Tc), SetCharacterSpacing(0.12))]
-    #[case(op!(1.12 Tw), SetWordSpacing(1.12))]
+    #[case(op!(0.12 Tc), SetCharacterSpacing(Length::new(0.12)))]
+    #[case(op!(1.12 Tw), SetWordSpacing(Length::new(1.12)))]
     #[case(op!(T*), MoveToNextLine)]
     #[case(op!(1.0 2.0 TD), MoveByOffsetAndSetLeading(1.0, 2.0))]
     fn test_macro<O>(#[case] input: O, #[case] expected: O)

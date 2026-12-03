@@ -1,7 +1,7 @@
 use enum_dispatch::enum_dispatch;
 
 use crate::{
-    content::state::{Displacement, Matrix, Text, TextObject, User},
+    content::state::{Displacement, Length, Matrix, Text, TextObject, User},
     extraction::Extract,
 };
 
@@ -56,7 +56,7 @@ pub struct MoveByOffsetAndSetLeading(pub(crate) f32, pub(crate) f32);
 
 impl TextPositioningOperation for MoveByOffsetAndSetLeading {
     fn apply(self, text_object: &mut TextObject) {
-        text_object.parameters.leading = -self.1;
+        text_object.parameters.leading = Length::new(-self.1);
         text_object.move_by(Displacement::new(self.0, self.1));
     }
 }
