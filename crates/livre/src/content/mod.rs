@@ -28,8 +28,9 @@ pub use font::{
     GlyphWidth, SimpleFont, SimpleWidths, ToUnicode, Type3Font, UnicodeText, VerticalMetric,
     VerticalMetrics, Widths, WritingMode,
 };
-pub use page::{PageText, PageTextObjects};
+pub use page::{PageRuns, PageText, PageTextObjects};
 pub use state::{
-    Character, DefaultUser, Displacement, FontSize, Glyph, Length, Matrix, Point, RenderingMode,
-    Run, SelectedFont, Text, TextObject, TextObjectStream, TextObjects, TextStateParameters, User,
+    Character, Characters, DefaultUser, Displacement, FontSize, Glyph, Length, Matrix, Point,
+    RenderingMode, Run, SelectedFont, Text, TextObject, TextObjectStream, TextObjects,
+    TextStateParameters, User,
 };

@@ -1,4 +1,4 @@
-use livre::{content::Run, InMemoryDocument};
+use livre::InMemoryDocument;
 
 fn main() -> livre::Result<()> {
     let paths = &[
@@ -16,8 +16,8 @@ fn main() -> livre::Result<()> {
 
             while let Some(stream) = objects.next_object()? {
                 println!("NEW TEXT OBJECT");
-                for Run { start, text, .. } in stream {
-                    println!("- {:?} {:?}", start, text);
+                for run in stream {
+                    println!("- {:?} {:?}", run.start(), run.text());
                 }
                 println!("END TEXT OBJECT");
                 println!();

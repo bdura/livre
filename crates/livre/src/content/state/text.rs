@@ -181,43 +181,155 @@ impl Extract<'_> for RenderingMode {
     }
 }
 
+/// One character code of a shown string, as stored in its [`Run`]: read through a
+/// [`Character`] view, which slices its text out of the run's.
+#[derive(Debug, Clone, PartialEq)]
+struct StoredCharacter {
+    code: Code,
+    start: Point<DefaultUser>,
+    end: Point<DefaultUser>,
+    /// The byte range of the code's text in [`Run::text`].
+    text_start: u32,
+    text_end: u32,
+    /// Whether the font maps the code to text. The run's text holds U+FFFD for a code it
+    /// does not map, so the range alone cannot tell that apart from a font mapping the code
+    /// to U+FFFD itself.
+    has_text: bool,
+}
+
 /// One character code of a shown string: the glyph it selected, where that glyph starts and
-/// ends in default user space, and the text it stands for.
+/// ends in default user space, and the text it stands for. A view into its [`Run`], yielded
+/// by [`Run::characters`].
 ///
 /// Named after the specification's "character", a numeric code representing an abstract
 /// symbol (ISO 32000-2, 3.10);
 /// [`Glyph`](super::space::Glyph) is the glyph space marker.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Character {
-    /// The code the font read from the string.
-    pub code: Code,
-    /// The text position before the glyph: the point `(0, rise)` of text space, mapped
-    /// through the text matrix and the CTM in force at `BT`.
-    pub start: Point<DefaultUser>,
-    /// The same point once the text matrix has advanced past the glyph, character and word
-    /// spacing included.
-    pub end: Point<DefaultUser>,
-    /// What the code stands for, through the font's `/ToUnicode` or encoding. `None` when
-    /// neither maps the code.
-    pub text: Option<Box<str>>,
+#[derive(Debug, Clone, Copy)]
+pub struct Character<'a> {
+    stored: &'a StoredCharacter,
+    /// The text of the whole run, which the stored range indexes.
+    run_text: &'a str,
 }
 
-/// A shown string, as yielded by a [`TextObjectStream`].
+// Compares what the accessors give, so that equal characters of two runs are equal
+// wherever they sit in their runs' texts.
+impl PartialEq for Character<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        (self.code(), self.start(), self.end(), self.text())
+            == (other.code(), other.start(), other.end(), other.text())
+    }
+}
+
+impl<'a> Character<'a> {
+    /// The code the font read from the string.
+    pub fn code(&self) -> Code {
+        self.stored.code
+    }
+
+    /// The text position before the glyph: the point `(0, rise)` of text space, mapped
+    /// through the text matrix and the CTM in force at `BT`.
+    pub fn start(&self) -> Point<DefaultUser> {
+        self.stored.start
+    }
+
+    /// The same point as [`start`](Self::start) once the text matrix has advanced past the
+    /// glyph, character and word spacing included.
+    pub fn end(&self) -> Point<DefaultUser> {
+        self.stored.end
+    }
+
+    /// What the code stands for, through the font's `/ToUnicode` or encoding. `None` when
+    /// neither maps the code; [`Run::text`] has U+FFFD in its place.
+    pub fn text(&self) -> Option<&'a str> {
+        let StoredCharacter {
+            text_start,
+            text_end,
+            has_text,
+            ..
+        } = *self.stored;
+        if !has_text {
+            return None;
+        }
+        // `TextObject::show` writes the range on character boundaries; `get` keeps a broken
+        // invariant from panicking.
+        self.run_text
+            .get(usize::try_from(text_start).ok()?..usize::try_from(text_end).ok()?)
+    }
+}
+
+/// The [`Character`]s of a [`Run`], in string order. Returned by [`Run::characters`].
+#[derive(Debug, Clone)]
+pub struct Characters<'a> {
+    inner: std::slice::Iter<'a, StoredCharacter>,
+    run_text: &'a str,
+}
+
+impl<'a> Iterator for Characters<'a> {
+    type Item = Character<'a>;
+
+    fn next(&mut self) -> Option<Character<'a>> {
+        let run_text = self.run_text;
+        self.inner
+            .next()
+            .map(|stored| Character { stored, run_text })
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+
+impl DoubleEndedIterator for Characters<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        let run_text = self.run_text;
+        self.inner
+            .next_back()
+            .map(|stored| Character { stored, run_text })
+    }
+}
+
+impl ExactSizeIterator for Characters<'_> {}
+
+impl std::iter::FusedIterator for Characters<'_> {}
+
+/// A shown string, as yielded by a [`TextObjectStream`] or by
+/// [`PageRuns`](crate::content::PageRuns).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
+    start: Point<DefaultUser>,
+    end: Point<DefaultUser>,
+    up: Displacement<DefaultUser>,
+    across: Displacement<DefaultUser>,
+    font: FontId,
+    font_size: FontSize,
+    text_object: u32,
+    characters: Vec<StoredCharacter>,
+    text: String,
+}
+
+impl Run {
     /// The start of the shown string in default user space: the point `(0, rise)` of text
     /// space, mapped through the text matrix and the CTM in force at `BT`.
-    pub start: Point<DefaultUser>,
+    pub fn start(&self) -> Point<DefaultUser> {
+        self.start
+    }
+
     /// The end of the shown string in default user space: the same point as
     /// [`start`](Self::start), after the text matrix has advanced past every glyph.
-    pub end: Point<DefaultUser>,
+    pub fn end(&self) -> Point<DefaultUser> {
+        self.end
+    }
+
     /// The font size as drawn on the page, along the glyphs' vertical axis: the text space
     /// vector `(0, Tfs)` through the text matrix and the CTM, in default user space. Its
     /// length is the effective font size; its direction follows rotated and skewed text.
     ///
     /// Showing a string only translates the text matrix, so the vector holds for every
     /// glyph of the run. Neither the rise nor the horizontal scaling changes it.
-    pub up: Displacement<DefaultUser>,
+    pub fn up(&self) -> Displacement<DefaultUser> {
+        self.up
+    }
+
     /// The font size as drawn on the page, along the glyphs' horizontal axis: the text space
     /// vector `(Tfs × Th, 0)` through the text matrix and the CTM, in default user space,
     /// `Th` being the horizontal scaling as a fraction. The text rendering matrix scales
@@ -225,11 +337,48 @@ pub struct Run {
     ///
     /// Not square with [`up`](Self::up) under a skewed matrix. It sizes a vertical run's
     /// box across its line, as `up` sizes a horizontal run's.
-    pub across: Displacement<DefaultUser>,
-    /// One per character code, in string order.
-    pub characters: Vec<Character>,
+    pub fn across(&self) -> Displacement<DefaultUser> {
+        self.across
+    }
+
+    /// The font selected when the string was shown. Look it up, or its resource names, in
+    /// the page's [`Fonts`].
+    pub fn font(&self) -> FontId {
+        self.font
+    }
+
+    /// The font size `Tfs` as the `Tf` operator wrote it.
+    ///
+    /// Not the size drawn on the page, which is the length of [`up`](Self::up): producers
+    /// often write `1 Tf` and put the real size in the text matrix.
+    pub fn font_size(&self) -> FontSize {
+        self.font_size
+    }
+
+    /// The ordinal of the run's text object among the page's, from 0. Only text objects that
+    /// show text are counted, so ordinals are dense; the runs of one text object share
+    /// theirs.
+    pub fn text_object(&self) -> u32 {
+        self.text_object
+    }
+
     /// The characters' texts concatenated, U+FFFD in place of each code with no text.
-    pub text: String,
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The run's [`text`](Self::text), without copying it.
+    pub fn into_text(self) -> String {
+        self.text
+    }
+
+    /// One [`Character`] per character code, in string order.
+    pub fn characters(&self) -> Characters<'_> {
+        Characters {
+            inner: self.characters.iter(),
+            run_text: &self.text,
+        }
+    }
 }
 
 /// The part of a [`TextObject`] that does not borrow the graphics state. The text object
@@ -241,15 +390,19 @@ pub(crate) struct TextObjectState {
     /// The strings and `TJ` offsets of the last showing operator not yet yielded, in order.
     /// `Tj`, `'` and `"` buffer a single string.
     buffer: Option<VecDeque<TextArrayElement>>,
+    /// The text object's ordinal on the page, which its runs carry. Set by [`TextObjects`]
+    /// once the object is known to show text.
+    ordinal: u32,
 }
 
 impl TextObjectState {
-    /// The state at `BT`: identity text and line matrices, nothing to show yet.
+    /// The state at `BT`: identity text and line matrices, nothing to show yet, ordinal 0.
     fn begin() -> Self {
         Self {
             matrix: Matrix::coincident(),
             line_matrix: Matrix::coincident(),
             buffer: None,
+            ordinal: 0,
         }
     }
 }
@@ -352,43 +505,46 @@ impl<'a, 'f> TextObject<'a, 'f> {
     /// by the displacement of ISO 32000-2, 9.4.4, along its font's
     /// [writing mode](Font::writing_mode), from the code's
     /// [glyph displacement](Font::glyph_displacement); `Tw` applies to the one-byte code 32
-    /// only (ISO 32000-2, 9.3.3). With no font selected, nothing advances and the run has no
-    /// characters.
-    pub fn show(&mut self, string: &PDFString) -> Run {
+    /// only (ISO 32000-2, 9.3.3). `None`, with nothing advanced, when no font is selected.
+    fn show(&mut self, string: &PDFString) -> Option<Run> {
+        let selected = self.parameters.font.as_ref()?;
+        let (id, font, font_size): (FontId, &'f Font, FontSize) =
+            (selected.id, selected.font, selected.size);
+        let size = font_size.0;
         let start = self.origin();
         // Each glyph starts where the previous one ended: one `origin` per glyph.
         let mut position = start;
         let mut characters = Vec::new();
         let mut text = String::new();
 
-        if let Some(SelectedFont { font, .. }) = self.parameters.font {
-            for code in font.codes(string) {
-                let start = position;
-                let shift = self.parameters.advance(code);
-                self.state.matrix.translate(shift);
-                position = self.origin();
+        for code in font.codes(string) {
+            let start = position;
+            let shift = self.parameters.advance(code);
+            self.state.matrix.translate(shift);
+            position = self.origin();
 
-                let decoded = font.decode(code);
-                match &decoded {
-                    Some(decoded) => text.push_str(decoded),
-                    None => {
-                        tracing::debug!("No text for code {code:?}: U+FFFD in its place");
-                        text.push(char::REPLACEMENT_CHARACTER);
-                    }
+            let text_start = text_offset(&text);
+            let has_text = match font.decode(code) {
+                Some(decoded) => {
+                    text.push_str(&decoded);
+                    true
                 }
-                characters.push(Character {
-                    code,
-                    start,
-                    end: position,
-                    text: decoded.map(Into::into),
-                });
-            }
+                None => {
+                    tracing::debug!("No text for code {code:?}: U+FFFD in its place");
+                    text.push(char::REPLACEMENT_CHARACTER);
+                    false
+                }
+            };
+            characters.push(StoredCharacter {
+                code,
+                start,
+                end: position,
+                text_start,
+                text_end: text_offset(&text),
+                has_text,
+            });
         }
 
-        let size = match &self.parameters.font {
-            Some(SelectedFont { size, .. }) => size.0,
-            None => 0.0,
-        };
         let transformation = self.transformation();
         let up = transformation.apply_displacement(Displacement::new(0.0, size));
         let across = transformation.apply_displacement(Displacement::new(
@@ -396,23 +552,30 @@ impl<'a, 'f> TextObject<'a, 'f> {
             0.0,
         ));
 
-        Run {
+        Some(Run {
             start,
             end: position,
             up,
             across,
+            font: id,
+            font_size,
+            text_object: self.state.ordinal,
             characters,
             text,
-        }
+        })
     }
 
     /// The next run buffered by the last showing operator, if any. Consumes the `TJ`
     /// offsets met before it, moving the text matrix.
     fn next_run(&mut self) -> Option<Run> {
-        let buffer = self.state.buffer.as_mut()?;
         loop {
+            let buffer = self.state.buffer.as_mut()?;
             match buffer.pop_front()? {
-                TextArrayElement::Text(text) => return Some(self.show(&text)),
+                TextArrayElement::Text(text) => {
+                    if let Some(run) = self.show(&text) {
+                        return Some(run);
+                    }
+                }
                 TextArrayElement::Offset(offset) => {
                     let shift = self.parameters.adjustment(offset);
                     self.state.matrix.translate(shift);
@@ -420,6 +583,12 @@ impl<'a, 'f> TextObject<'a, 'f> {
             }
         }
     }
+}
+
+/// The length of `text` as a byte offset into a run's text. Saturates past `u32::MAX` bytes,
+/// which no shown string reaches in practice; a character there reads as having no text.
+fn text_offset(text: &str) -> u32 {
+    u32::try_from(text.len()).unwrap_or(u32::MAX)
 }
 
 /// The text objects of a content stream, in order.
@@ -444,8 +613,8 @@ impl<'a, 'f> TextObject<'a, 'f> {
 /// // `fonts` comes from `Page::fonts`.
 /// let mut objects = TextObjects::new(&mut operators, &fonts);
 /// while let Some(stream) = objects.next_object()? {
-///     for Run { start, text, .. } in stream {
-/// #       assert_eq!((start.x, start.y, text.as_str()), (72.0, 700.0, "Hello"));
+///     for run in stream {
+/// #       assert_eq!((run.start().x, run.start().y, run.text()), (72.0, 700.0, "Hello"));
 ///         /* ... */
 ///     }
 /// }
@@ -456,6 +625,8 @@ pub struct TextObjects<'f, Ops> {
     fonts: &'f Fonts,
     graphics_state: GraphicsState<'f>,
     status: ObjectStatus,
+    /// The number of text objects handed out so far: the ordinal of the next one.
+    handed_out: u32,
 }
 
 /// Where a [`TextObjects`] stands relative to its text objects, shared with the
@@ -483,6 +654,7 @@ where
             fonts,
             graphics_state: GraphicsState::default(),
             status: ObjectStatus::Closed,
+            handed_out: 0,
         }
     }
 
@@ -589,7 +761,11 @@ where
                         return Err(ContentError::NoFontSelected);
                     }
                     op.apply(&mut text_object);
-                    return Ok(Some(text_object.state));
+                    let mut state = text_object.state;
+                    // Counted once it shows text, so that an empty object takes no ordinal.
+                    state.ordinal = self.handed_out;
+                    self.handed_out = self.handed_out.saturating_add(1);
+                    return Ok(Some(state));
                 }
                 Operator::Text(op) => op.apply(&mut text_object)?,
                 _ => {
@@ -624,7 +800,7 @@ where
 /// A [`TextObject`] and the operators that apply to it, up to its `ET`.
 ///
 /// Iterates over the object's shown strings as [`Run`]s: each carries its start position in
-/// default user space, its characters and its decoded text. The font and other text state
+/// default user space, its characters, its decoded text and its font. The other text state
 /// parameters in force for the run just yielded are read from
 /// [`text_object`](Self::text_object).
 ///
@@ -643,6 +819,15 @@ impl<'a, 'f, Ops> TextObjectStream<'a, 'f, Ops> {
     /// last run yielded, and the text matrix advanced past it, at that run's [`Run::end`].
     pub fn text_object(&self) -> &TextObject<'a, 'f> {
         &self.text_object
+    }
+
+    /// Give the text object's state back, for [`TextObjects::stream`] to resume it later.
+    ///
+    /// The owning [`TextObjects`]'s status is left as the stream set it: still open if the
+    /// stream has not reported its end. [`TextObjects::advance`] must not be called before
+    /// the resumed stream does, or it skips the rest of the object.
+    pub(crate) fn into_state(self) -> TextObjectState {
+        self.text_object.state
     }
 }
 
@@ -705,6 +890,11 @@ mod tests {
         ops
     }
 
+    /// The characters of `run`, collected for indexing and slice patterns.
+    pub(super) fn characters(run: &Run) -> Vec<Character<'_>> {
+        run.characters().collect()
+    }
+
     /// The fonts the tests' content streams select: `F1`, `F2` and `F4`.
     pub(super) static PAGE_FONTS: LazyLock<Fonts> =
         LazyLock::new(|| fonts(&[("F1", HELVETICA), ("F2", HELVETICA), ("F4", HELVETICA)]));
@@ -740,8 +930,8 @@ mod tests {
 
         while let Some(mut stream) = objects.next_object()? {
             let mut runs = Vec::new();
-            while let Some(Run { text, .. }) = stream.next() {
-                runs.push((text, selected(stream.text_object().parameters)));
+            while let Some(run) = stream.next() {
+                runs.push((run.into_text(), selected(stream.text_object().parameters)));
             }
             out.push(runs);
         }
@@ -803,7 +993,7 @@ mod tests {
         let mut objects = objects_with(b"BT /F1 12 Tf (a) Tj /F9 10 Tf (b) Tj ET", &fonts);
 
         let stream = objects.next_object().unwrap().unwrap();
-        let texts: Vec<String> = stream.map(|Run { text, .. }| text).collect();
+        let texts: Vec<String> = stream.map(Run::into_text).collect();
         assert_eq!(texts, ["a"]);
 
         assert!(matches!(
@@ -888,8 +1078,8 @@ mod tests {
         let mut objects = objects(b"BT 0 10 Td ET BT /F1 12 Tf (a) Tj ET");
         let mut stream = objects.next_object().unwrap().unwrap();
 
-        let Run { start, text, .. } = stream.next().unwrap();
-        assert_eq!((start, text), (Point::new(0.0, 0.0), "a".to_string()));
+        let run = stream.next().unwrap();
+        assert_eq!((run.start(), run.text()), (Point::new(0.0, 0.0), "a"));
         assert!(stream.next().is_none());
     }
 
@@ -903,7 +1093,7 @@ mod tests {
         let mut objects = objects(b"BT /F1 12 Tf (a) Tj");
 
         let stream = objects.next_object().unwrap().unwrap();
-        let texts: Vec<String> = stream.map(|Run { text, .. }| text).collect();
+        let texts: Vec<String> = stream.map(Run::into_text).collect();
         assert_eq!(texts, ["a"]);
 
         assert!(matches!(
@@ -927,8 +1117,8 @@ mod tests {
         drop(objects.next_object().unwrap().unwrap());
         let mut stream = objects.next_object().unwrap().unwrap();
 
-        let Run { text, .. } = stream.next().unwrap();
-        assert_eq!(text, "c");
+        let run = stream.next().unwrap();
+        assert_eq!(run.text(), "c");
         assert_eq!(
             selected(stream.text_object().parameters),
             Some(font("F2", 8.0))
@@ -949,7 +1139,7 @@ mod tests {
         // only the offset moves `(B)`.
         let mut objects = objects(b"BT /F1 10 Tf 200 Tz [(A) -500 (B)] TJ ET");
         let stream = objects.next_object().unwrap().unwrap();
-        let positions: Vec<Point<DefaultUser>> = stream.map(|Run { start, .. }| start).collect();
+        let positions: Vec<Point<DefaultUser>> = stream.map(|run| run.start()).collect();
         assert_eq!(positions, [Point::new(0.0, 0.0), Point::new(10.0, 0.0)]);
     }
 
@@ -958,11 +1148,11 @@ mod tests {
         let mut objects = objects(b"BT /F1 12 Tf 0 -14 TD (a) Tj T* (b) Tj ET");
         let mut stream = objects.next_object().unwrap().unwrap();
 
-        let Run { start, text, .. } = stream.next().unwrap();
-        assert_eq!((start, text), (Point::new(0.0, -14.0), "a".to_string()));
+        let run = stream.next().unwrap();
+        assert_eq!((run.start(), run.text()), (Point::new(0.0, -14.0), "a"));
         assert_eq!(stream.text_object().parameters.leading, Length::new(14.0));
-        let Run { start, text, .. } = stream.next().unwrap();
-        assert_eq!((start, text), (Point::new(0.0, -28.0), "b".to_string()));
+        let run = stream.next().unwrap();
+        assert_eq!((run.start(), run.text()), (Point::new(0.0, -28.0), "b"));
     }
 
     #[test]
@@ -970,8 +1160,8 @@ mod tests {
         let mut objects = objects(b"BT /F1 12 Tf 14 TL 3 1 (a) \" ET");
         let mut stream = objects.next_object().unwrap().unwrap();
 
-        let Run { start, text, .. } = stream.next().unwrap();
-        assert_eq!((start, text), (Point::new(0.0, -14.0), "a".to_string()));
+        let run = stream.next().unwrap();
+        assert_eq!((run.start(), run.text()), (Point::new(0.0, -14.0), "a"));
         assert_eq!(
             stream.text_object().parameters.word_spacing,
             Length::new(3.0)
@@ -988,7 +1178,7 @@ mod tests {
         let fonts = fonts(&[("F1", HELVETICA_STANDARD)]);
         let mut objects = objects_with(b"/F1 10 Tf BT 10 20 Td (ab) Tj ET", &fonts);
         let mut stream = objects.next_object().unwrap().unwrap();
-        let Run { end, .. } = stream.next().unwrap();
+        let end = stream.next().unwrap().end();
 
         let text_object = stream.text_object();
         assert_eq!(
@@ -1004,6 +1194,110 @@ mod tests {
             end.y
         );
         assert!(x > 10.0, "the text matrix did not advance past the run");
+    }
+}
+
+#[cfg(test)]
+mod run_font_tests {
+    use super::tests::{operators, PAGE_FONTS};
+    use super::*;
+
+    /// Every run of a content stream, selecting from [`PAGE_FONTS`].
+    fn runs(input: &[u8]) -> Vec<Run> {
+        let mut objects = TextObjects::new(operators(input).into_iter(), &PAGE_FONTS);
+        let mut runs = Vec::new();
+        while let Some(stream) = objects.next_object().unwrap() {
+            runs.extend(stream);
+        }
+        runs
+    }
+
+    fn id(name: &str) -> FontId {
+        PAGE_FONTS.id(&Name::from(name)).unwrap()
+    }
+
+    fn fonts(runs: &[Run]) -> Vec<FontId> {
+        runs.iter().map(Run::font).collect()
+    }
+
+    fn ordinals(runs: &[Run]) -> Vec<u32> {
+        runs.iter().map(Run::text_object).collect()
+    }
+
+    #[test]
+    fn strings_under_one_tf_share_a_font() {
+        let runs = runs(b"BT /F1 12 Tf (a) Tj (b) Tj ET");
+        assert_eq!(fonts(&runs), [id("F1"), id("F1")]);
+    }
+
+    #[test]
+    fn tf_between_two_strings_changes_the_font() {
+        let runs = runs(b"BT /F1 12 Tf (a) Tj /F2 12 Tf (b) Tj ET");
+        assert_eq!(fonts(&runs), [id("F1"), id("F2")]);
+        assert_ne!(id("F1"), id("F2"));
+    }
+
+    #[test]
+    fn tf_before_bt_gives_the_font() {
+        let runs = runs(b"/F2 12 Tf BT (a) Tj ET");
+        assert_eq!(fonts(&runs), [id("F2")]);
+    }
+
+    #[test]
+    fn tf_in_an_earlier_text_object_gives_the_font() {
+        let runs = runs(b"BT /F4 12 Tf (a) Tj ET BT (b) Tj ET");
+        assert_eq!(fonts(&runs), [id("F4"), id("F4")]);
+    }
+
+    #[test]
+    fn font_size_is_the_tf_operand() {
+        let runs = runs(b"BT /F1 9 Tf (a) Tj /F2 1 Tf 26 0 0 26 100 700 Tm (b) Tj ET");
+        let sizes: Vec<FontSize> = runs.iter().map(Run::font_size).collect();
+        assert_eq!(sizes, [FontSize(9.0), FontSize(1.0)]);
+        // The text matrix scales the drawn size, not the nominal one.
+        assert_eq!(runs[1].up(), Displacement::new(0.0, 26.0));
+    }
+
+    #[test]
+    fn text_objects_are_numbered_from_zero() {
+        let runs = runs(b"/F1 12 Tf BT (a) Tj ET BT (b) Tj (c) Tj ET BT (d) Tj ET");
+        assert_eq!(ordinals(&runs), [0, 1, 1, 2]);
+    }
+
+    #[test]
+    fn runs_of_a_tj_array_share_their_text_object() {
+        let runs = runs(b"/F1 12 Tf BT (a) Tj ET BT [(b) -500 (c) 200 (d)] TJ ET");
+        assert_eq!(ordinals(&runs), [0, 1, 1, 1]);
+    }
+
+    #[test]
+    fn an_empty_text_object_takes_no_ordinal() {
+        let runs = runs(b"/F1 12 Tf BT (a) Tj ET BT 0 10 Td ET BT (b) Tj ET");
+        assert_eq!(ordinals(&runs), [0, 1]);
+    }
+
+    #[test]
+    fn a_text_object_failing_to_open_takes_no_ordinal() {
+        let mut objects = TextObjects::new(
+            operators(b"/F1 12 Tf BT (a) Tj ET BT /F9 12 Tf (b) Tj ET BT /F1 12 Tf (c) Tj ET")
+                .into_iter(),
+            &PAGE_FONTS,
+        );
+        let first: Vec<u32> = objects
+            .next_object()
+            .unwrap()
+            .unwrap()
+            .map(|run| run.text_object())
+            .collect();
+        assert!(matches!(
+            objects.next_object(),
+            Err(ContentError::UnknownFont(_))
+        ));
+        let mut objects_after = Vec::new();
+        while let Ok(Some(stream)) = objects.next_object() {
+            objects_after.extend(stream.map(|run| run.text_object()));
+        }
+        assert_eq!((first, objects_after), (vec![0], vec![1]));
     }
 }
 
@@ -1031,7 +1325,7 @@ mod graphics_state_tests {
         let mut positions = Vec::new();
 
         while let Some(stream) = objects.next_object().unwrap() {
-            positions.extend(stream.map(|Run { start, .. }| start));
+            positions.extend(stream.map(|run| run.start()));
         }
 
         positions
@@ -1157,9 +1451,9 @@ Q";
         let mut shown = (Vec::new(), Vec::new());
 
         while let Some(stream) = objects.next_object().unwrap() {
-            for Run { text, start, .. } in stream {
-                shown.0.push(text);
-                shown.1.push(start);
+            for run in stream {
+                shown.1.push(run.start());
+                shown.0.push(run.into_text());
             }
         }
 
@@ -1270,8 +1564,8 @@ mod advance_tests {
     fn width_advances_by_the_font_size() {
         // 667/1000 · 10.
         let run = run(b"BT /F1 10 Tf (A) Tj ET");
-        assert_close(run.start, (0.0, 0.0));
-        assert_close(run.end, (6.67, 0.0));
+        assert_close(run.start(), (0.0, 0.0));
+        assert_close(run.end(), (6.67, 0.0));
     }
 
     #[test]
@@ -1279,23 +1573,23 @@ mod advance_tests {
         // `A`: 667/1000 · 10 = 6.67; offset: 500/1000 · 10 = 5; `B` from 11.67 to
         // 11.67 + 6.67 = 18.34.
         let runs = runs(b"BT /F1 10 Tf [(A) -500 (B)] TJ ET");
-        assert_close(runs[0].end, (6.67, 0.0));
-        assert_close(runs[1].start, (11.67, 0.0));
-        assert_close(runs[1].end, (18.34, 0.0));
+        assert_close(runs[0].end(), (6.67, 0.0));
+        assert_close(runs[1].start(), (11.67, 0.0));
+        assert_close(runs[1].end(), (18.34, 0.0));
     }
 
     #[test]
     fn character_spacing_applies_to_every_glyph() {
         // (667/1000 · 10 + 1) · 2 = 13.34 + 2.
         let run = run(b"BT /F1 10 Tf 1 Tc (AB) Tj ET");
-        assert_close(run.end, (13.34 + 2.0, 0.0));
+        assert_close(run.end(), (13.34 + 2.0, 0.0));
     }
 
     #[test]
     fn word_spacing_applies_to_the_one_byte_space() {
         // 667/1000 · 10 + (278/1000 · 10 + 2) + 667/1000 · 10.
         let run = run(b"BT /F1 10 Tf 2 Tw (A B) Tj ET");
-        assert_close(run.end, (6.67 + 2.78 + 2.0 + 6.67, 0.0));
+        assert_close(run.end(), (6.67 + 2.78 + 2.0 + 6.67, 0.0));
     }
 
     #[test]
@@ -1303,29 +1597,29 @@ mod advance_tests {
         // `A ` is the two-byte code 0x4120 and the odd `B` is dropped; `<0020>` is the
         // two-byte code 32. Both take `/DW` 0, and `Tw` applies to neither: 0.
         let runs = runs(b"BT /F2 10 Tf 2 Tw (A B) Tj <0020> Tj ET");
-        assert_close(runs[0].end, (0.0, 0.0));
-        assert_close(runs[1].end, (0.0, 0.0));
+        assert_close(runs[0].end(), (0.0, 0.0));
+        assert_close(runs[1].end(), (0.0, 0.0));
     }
 
     #[test]
     fn horizontal_scaling_scales_the_advance() {
         // 667/1000 · 10 · 50/100.
         let run = run(b"BT /F1 10 Tf 50 Tz (A) Tj ET");
-        assert_close(run.end, (3.335, 0.0));
+        assert_close(run.end(), (3.335, 0.0));
     }
 
     #[test]
     fn type3_widths_go_through_the_font_matrix() {
         // 50 · 0.01 · 10.
         let run = run(b"BT /F3 10 Tf (a) Tj ET");
-        assert_close(run.end, (5.0, 0.0));
+        assert_close(run.end(), (5.0, 0.0));
     }
 
     #[test]
     fn codes_outside_the_table_get_the_missing_width() {
         // `b` is past `/LastChar`: 250/1000 · 10.
         let run = run(b"BT /F4 10 Tf (b) Tj ET");
-        assert_close(run.end, (2.5, 0.0));
+        assert_close(run.end(), (2.5, 0.0));
     }
 
     #[test]
@@ -1333,8 +1627,8 @@ mod advance_tests {
     fn composite_fonts_advance_by_their_cid_widths() {
         // `A` is 500/1000 · 10, `B` past `/W` gets `/DW` 0; plus 1 Tc each.
         let run = run(b"BT /F2 10 Tf 1 Tc 3 0 Td (\\000A\\000B) Tj ET");
-        assert_close(run.start, (3.0, 0.0));
-        assert_close(run.end, (3.0 + 5.0 + 1.0 + 1.0, 0.0));
+        assert_close(run.start(), (3.0, 0.0));
+        assert_close(run.end(), (3.0 + 5.0 + 1.0 + 1.0, 0.0));
         // `FONTS` may be built in this test, so the `Type3` font's own warning can show.
         logs_assert(|lines: &[&str]| {
             match lines.iter().find(|line| {
@@ -1350,18 +1644,18 @@ mod advance_tests {
     fn rise_offsets_start_and_end_but_not_the_advance() {
         // Both at y = 3; x as without the rise, 667/1000 · 10.
         let run = run(b"BT /F1 10 Tf 3 Ts (A) Tj ET");
-        assert_close(run.start, (0.0, 3.0));
-        assert_close(run.end, (6.67, 3.0));
+        assert_close(run.start(), (0.0, 3.0));
+        assert_close(run.end(), (6.67, 3.0));
     }
 
     #[test]
     fn advance_carries_to_the_next_string() {
         // `'` moves to the next line; `Tj` after a `Tj` starts at the end of the first.
         let runs = runs(b"BT /F1 10 Tf 12 TL (A) Tj (B) Tj (A) ' ET");
-        assert_close(runs[1].start, (6.67, 0.0));
-        assert_close(runs[1].end, (13.34, 0.0));
-        assert_close(runs[2].start, (0.0, -12.0));
-        assert_close(runs[2].end, (6.67, -12.0));
+        assert_close(runs[1].start(), (6.67, 0.0));
+        assert_close(runs[1].end(), (13.34, 0.0));
+        assert_close(runs[2].start(), (0.0, -12.0));
+        assert_close(runs[2].end(), (6.67, -12.0));
     }
 
     #[test]
@@ -1389,58 +1683,59 @@ mod advance_tests {
     fn up_is_the_font_size_scaled_by_the_text_matrix() {
         // `1 Tf` scaled by `Tm`: the glyphs are 26 tall on the page.
         let run = run(b"BT /F1 1 Tf 26 0 0 26 100 700 Tm (A) Tj ET");
-        assert_displacement_close(run.up, (0.0, 26.0));
+        assert_displacement_close(run.up(), (0.0, 26.0));
     }
 
     #[test]
     fn up_is_scaled_by_the_ctm() {
         let run = run(b"2 0 0 2 0 0 cm BT /F1 1 Tf 26 0 0 26 100 700 Tm (A) Tj ET");
-        assert_displacement_close(run.up, (0.0, 52.0));
+        assert_displacement_close(run.up(), (0.0, 52.0));
     }
 
     #[test]
     fn up_turns_with_the_text_matrix() {
         // A quarter turn anticlockwise: text space "up" points to the page's left.
         let run = run(b"BT /F1 1 Tf 0 26 -26 0 100 700 Tm (A) Tj ET");
-        assert_displacement_close(run.up, (-26.0, 0.0));
+        assert_displacement_close(run.up(), (-26.0, 0.0));
     }
 
     #[test]
     fn up_ignores_the_rise_and_the_horizontal_scaling() {
         let run = run(b"BT /F1 10 Tf 3 Ts 50 Tz (A) Tj ET");
-        assert_displacement_close(run.up, (0.0, 10.0));
+        assert_displacement_close(run.up(), (0.0, 10.0));
     }
 
     #[test]
     fn across_is_the_font_size_scaled_by_the_text_matrix() {
         let run = run(b"BT /F1 1 Tf 26 0 0 26 100 700 Tm (A) Tj ET");
-        assert_displacement_close(run.across, (26.0, 0.0));
+        assert_displacement_close(run.across(), (26.0, 0.0));
     }
 
     #[test]
     fn across_turns_with_the_text_matrix() {
         let run = run(b"2 0 0 2 0 0 cm BT /F1 1 Tf 0 26 -26 0 100 700 Tm (A) Tj ET");
-        assert_displacement_close(run.across, (0.0, 52.0));
+        assert_displacement_close(run.across(), (0.0, 52.0));
     }
 
     #[test]
     fn across_is_scaled_by_the_horizontal_scaling() {
         // The text rendering matrix scales glyphs by `Tfs × Th` across (ISO 32000-2, 9.4.4).
         let run = run(b"BT /F1 10 Tf 50 Tz 3 Ts (A) Tj ET");
-        assert_displacement_close(run.across, (5.0, 0.0));
+        assert_displacement_close(run.across(), (5.0, 0.0));
     }
 
     #[test]
     fn skewed_text_has_up_and_across_out_of_square() {
         // An italic-like skew: up leans right, across stays on the baseline.
         let run = run(b"BT /F1 1 Tf 26 0 13 26 100 700 Tm (A) Tj ET");
-        assert_displacement_close(run.up, (13.0, 26.0));
-        assert_displacement_close(run.across, (26.0, 0.0));
+        assert_displacement_close(run.up(), (13.0, 26.0));
+        assert_displacement_close(run.across(), (26.0, 0.0));
     }
 }
 
 #[cfg(test)]
 mod character_tests {
+    use super::tests::characters;
     use super::*;
     use crate::content::font::tests::fonts;
 
@@ -1482,82 +1777,172 @@ mod character_tests {
         // 667/1000 · 12 = 8.004 per glyph.
         let run = run(b"/F1 12 Tf BT 72 700 Td (AB) Tj ET");
 
-        let [a, b] = &run.characters[..] else {
-            panic!("expected two characters, got {:?}", run.characters);
+        let [a, b] = characters(&run)[..] else {
+            panic!("expected two characters, got {:?}", run.characters());
         };
-        assert_eq!((a.code, b.code), (Code::one_byte(65), Code::one_byte(66)));
-        assert_close(a.start, (72.0, 700.0));
-        assert_close(a.end, (80.004, 700.0));
-        assert_eq!(a.end, b.start);
-        assert_close(b.end, (88.008, 700.0));
         assert_eq!(
-            (a.text.as_deref(), b.text.as_deref()),
-            (Some("A"), Some("B"))
+            (a.code(), b.code()),
+            (Code::one_byte(65), Code::one_byte(66))
         );
-        assert_eq!(run.text, "AB");
-        assert_eq!(run.start, a.start);
-        assert_eq!(run.end, b.end);
+        assert_close(a.start(), (72.0, 700.0));
+        assert_close(a.end(), (80.004, 700.0));
+        assert_eq!(a.end(), b.start());
+        assert_close(b.end(), (88.008, 700.0));
+        assert_eq!((a.text(), b.text()), (Some("A"), Some("B")));
+        assert_eq!(run.text(), "AB");
+        assert_eq!(run.start(), a.start());
+        assert_eq!(run.end(), b.end());
     }
 
     #[test]
     fn character_end_includes_the_character_spacing() {
         // 8.004 + 1 per glyph.
         let run = run(b"/F1 12 Tf BT 72 700 Td 1 Tc (AB) Tj ET");
-        assert_close(run.characters[0].end, (81.004, 700.0));
-        assert_close(run.characters[1].start, (81.004, 700.0));
-        assert_close(run.characters[1].end, (90.008, 700.0));
+        assert_close(characters(&run)[0].end(), (81.004, 700.0));
+        assert_close(characters(&run)[1].start(), (81.004, 700.0));
+        assert_close(characters(&run)[1].end(), (90.008, 700.0));
     }
 
     #[test]
     fn a_code_with_no_text_is_a_replacement_character() {
         // `StandardEncoding` leaves 0xFE, 0xFF and 0x00 undefined.
         let run = run(b"/F1 12 Tf BT <FEFF0041> Tj ET");
-        assert_eq!(run.characters.len(), 4);
-        assert_eq!(run.characters[0].text, None);
-        assert_eq!(run.characters[3].text.as_deref(), Some("A"));
-        assert_eq!(run.text, "\u{FFFD}\u{FFFD}\u{FFFD}A");
+        assert_eq!(run.characters().len(), 4);
+        assert_eq!(characters(&run)[0].text(), None);
+        assert_eq!(characters(&run)[3].text(), Some("A"));
+        assert_eq!(run.text(), "\u{FFFD}\u{FFFD}\u{FFFD}A");
+    }
+
+    #[test]
+    fn into_text_is_the_shown_text() {
+        let run = run(b"/F1 12 Tf BT <FE4142> Tj ET");
+        let text = run.text().to_owned();
+        assert_eq!(run.into_text(), text);
+        assert_eq!(text, "\u{FFFD}AB");
+    }
+
+    #[test]
+    fn showing_with_no_font_selected_is_no_run() {
+        let mut parameters = TextStateParameters::default();
+        let mut text_object = TextObject::begin(
+            TextObjectState::begin(),
+            Matrix::coincident(),
+            &mut parameters,
+            &FONTS,
+        );
+        assert_eq!(text_object.show(&PDFString::from("AB")), None);
+        assert_eq!(text_object.matrix(), Matrix::coincident());
     }
 
     #[test]
     fn tj_offset_moves_the_next_run_first_character() {
         // `A` ends at 8.004; the offset adds 500/1000 · 12 = 6.
         let runs = runs(b"/F1 12 Tf BT [(A) -500 (B)] TJ ET");
-        assert_close(runs[1].characters[0].start, (14.004, 0.0));
-        assert_close(runs[1].characters[0].end, (22.008, 0.0));
+        assert_close(characters(&runs[1])[0].start(), (14.004, 0.0));
+        assert_close(characters(&runs[1])[0].end(), (22.008, 0.0));
     }
 
     #[test]
     fn character_starts_carry_the_rise() {
         let run = run(b"/F1 12 Tf BT 5 Ts (AB) Tj ET");
-        assert_close(run.characters[0].start, (0.0, 5.0));
-        assert_close(run.characters[1].start, (8.004, 5.0));
-        assert_close(run.characters[1].end, (16.008, 5.0));
+        assert_close(characters(&run)[0].start(), (0.0, 5.0));
+        assert_close(characters(&run)[1].start(), (8.004, 5.0));
+        assert_close(characters(&run)[1].end(), (16.008, 5.0));
     }
 
     #[test]
     fn character_positions_are_in_default_user_space() {
         let run = run(b"q 2 0 0 2 0 0 cm /F1 12 Tf BT 10 20 Td (AB) Tj ET Q");
-        assert_close(run.characters[0].start, (20.0, 40.0));
-        assert_close(run.characters[0].end, (36.008, 40.0));
-        assert_close(run.characters[1].end, (52.016, 40.0));
+        assert_close(characters(&run)[0].start(), (20.0, 40.0));
+        assert_close(characters(&run)[0].end(), (36.008, 40.0));
+        assert_close(characters(&run)[1].end(), (52.016, 40.0));
     }
 
     #[test]
     fn each_glyph_starts_where_the_previous_ended() {
         let run = run(b"q 0.5 0.25 -0.25 0.5 7 11 cm /F1 12 Tf BT 3 Ts 10 20 Td (ABA) Tj ET Q");
-        let [a, b, c] = &run.characters[..] else {
-            panic!("expected three characters, got {:?}", run.characters);
+        let [a, b, c] = characters(&run)[..] else {
+            panic!("expected three characters, got {:?}", run.characters());
         };
         // Exact equality: both ends of a boundary are the same point, not two close ones.
-        assert_eq!(b.start, a.end);
-        assert_eq!(c.start, b.end);
-        assert_eq!(run.start, a.start);
-        assert_eq!(run.end, c.end);
+        assert_eq!(b.start(), a.end());
+        assert_eq!(c.start(), b.end());
+        assert_eq!(run.start(), a.start());
+        assert_eq!(run.end(), c.end());
+    }
+
+    /// `F1` is Helvetica with a `/ToUnicode` mapping `f` to the two characters `fi`, `e` to
+    /// the two-byte UTF-8 `é` and `x` to U+FFFD itself. Other codes go through
+    /// `StandardEncoding`, which leaves 0xFE undefined.
+    static TO_UNICODE: std::sync::LazyLock<Fonts> = std::sync::LazyLock::new(|| {
+        let font = crate::content::font::tests::font_with_stream(
+            b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/ToUnicode 9 0 R>>",
+            b"begincmap\n1 begincodespacerange <00> <FF> endcodespacerange\n\
+              3 beginbfchar <66> <00660069> <65> <00E9> <78> <FFFD> endbfchar\nendcmap",
+        );
+        [(Name::from("F1"), crate::content::font::tests::id(1), font)]
+            .into_iter()
+            .collect()
+    });
+
+    /// The single run of a content stream, selecting from [`TO_UNICODE`].
+    fn mapped(input: &[u8]) -> Run {
+        let mut objects = TextObjects::new(super::tests::operators(input).into_iter(), &TO_UNICODE);
+        let mut runs = Vec::new();
+        while let Some(stream) = objects.next_object().unwrap() {
+            runs.extend(stream);
+        }
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        runs.into_iter().next().unwrap()
+    }
+
+    fn texts(run: &Run) -> Vec<Option<&str>> {
+        run.characters().map(|character| character.text()).collect()
+    }
+
+    #[test]
+    fn a_ligature_gives_its_whole_text_and_the_next_starts_after_it() {
+        let run = mapped(b"/F1 12 Tf BT (AfA) Tj ET");
+        assert_eq!(texts(&run), [Some("A"), Some("fi"), Some("A")]);
+        assert_eq!(run.text(), "AfiA");
+    }
+
+    #[test]
+    fn a_multi_byte_character_slices_on_its_boundary() {
+        let run = mapped(b"/F1 12 Tf BT (eAe) Tj ET");
+        assert_eq!(texts(&run), [Some("é"), Some("A"), Some("é")]);
+        assert_eq!(run.text(), "éAé");
+    }
+
+    #[test]
+    fn a_code_without_text_leaves_its_neighbours_alone() {
+        let run = mapped(b"/F1 12 Tf BT <65FE66> Tj ET");
+        assert_eq!(texts(&run), [Some("é"), None, Some("fi")]);
+        assert_eq!(run.text(), "é\u{FFFD}fi");
+    }
+
+    #[test]
+    fn a_code_mapped_to_the_replacement_character_has_text() {
+        let run = mapped(b"/F1 12 Tf BT <78FE> Tj ET");
+        assert_eq!(texts(&run), [Some("\u{FFFD}"), None]);
+        assert_eq!(run.text(), "\u{FFFD}\u{FFFD}");
+    }
+
+    #[test]
+    fn runs_from_the_same_content_are_equal() {
+        let content = b"/F1 12 Tf BT 72 700 Td <65FE66417878> Tj ET";
+        assert_eq!(mapped(content), mapped(content));
+        assert_eq!(characters(&mapped(content)), characters(&mapped(content)));
+        assert_ne!(
+            mapped(content),
+            mapped(b"/F1 12 Tf BT 72 700 Td <65FE66417879> Tj ET")
+        );
     }
 }
 
 #[cfg(test)]
 mod vertical_tests {
+    use super::tests::characters;
     use super::*;
     use crate::content::font::tests::{composite_f3, id};
 
@@ -1597,26 +1982,26 @@ mod vertical_tests {
     fn vertical_glyphs_advance_down_by_their_w1() {
         // `X`: -500/1000 · 12 = -6; `Y`: -1000/1000 · 12 = -12.
         let run = run(b"BT /F3 12 Tf 300 700 Td <00010002> Tj ET");
-        assert_eq!(run.text, "XY");
-        let [x, y] = run.characters.as_slice() else {
-            panic!("expected two characters, got {:?}", run.characters);
+        assert_eq!(run.text(), "XY");
+        let [x, y] = characters(&run)[..] else {
+            panic!("expected two characters, got {:?}", run.characters());
         };
-        assert_eq!(x.text.as_deref(), Some("X"));
-        assert_close(x.start, (300.0, 700.0));
-        assert_close(x.end, (300.0, 694.0));
-        assert_eq!(y.text.as_deref(), Some("Y"));
-        assert_close(y.start, (300.0, 694.0));
-        assert_close(y.end, (300.0, 682.0));
-        assert_close(run.start, (300.0, 700.0));
-        assert_close(run.end, (300.0, 682.0));
+        assert_eq!(x.text(), Some("X"));
+        assert_close(x.start(), (300.0, 700.0));
+        assert_close(x.end(), (300.0, 694.0));
+        assert_eq!(y.text(), Some("Y"));
+        assert_close(y.start(), (300.0, 694.0));
+        assert_close(y.end(), (300.0, 682.0));
+        assert_close(run.start(), (300.0, 700.0));
+        assert_close(run.end(), (300.0, 682.0));
     }
 
     #[test]
     fn character_spacing_moves_vertical_glyphs_up() {
         // Each `Y`: -12 + 1 = -11.
         let run = run(b"BT /F3 12 Tf 1 Tc 300 600 Td <00020002> Tj ET");
-        assert_close(run.start, (300.0, 600.0));
-        assert_close(run.end, (300.0, 578.0));
+        assert_close(run.start(), (300.0, 600.0));
+        assert_close(run.end(), (300.0, 578.0));
     }
 
     #[test]
@@ -1625,8 +2010,8 @@ mod vertical_tests {
             b"BT /F3 12 Tf 50 Tz 300 700 Td <00010002> Tj ET \
               BT /F3 12 Tf 1 Tc 300 600 Td <00020002> Tj ET",
         );
-        assert_close(runs[0].end, (300.0, 682.0));
-        assert_close(runs[1].end, (300.0, 578.0));
+        assert_close(runs[0].end(), (300.0, 682.0));
+        assert_close(runs[1].end(), (300.0, 578.0));
     }
 
     #[test]
@@ -1634,10 +2019,10 @@ mod vertical_tests {
         // `X` ends at 694; a positive offset moves down (ISO 32000-2, Table 107):
         // 500/1000 · 12 = 6, unscaled by `Tz`.
         let down = runs(b"BT /F3 12 Tf 50 Tz 300 700 Td [<0001> 500 <0002>] TJ ET");
-        assert_close(down[0].end, (300.0, 694.0));
-        assert_close(down[1].start, (300.0, 688.0));
+        assert_close(down[0].end(), (300.0, 694.0));
+        assert_close(down[1].start(), (300.0, 688.0));
         // And a negative one up: back to 700.
         let up = runs(b"BT /F3 12 Tf 300 700 Td [<0001> -500 <0002>] TJ ET");
-        assert_close(up[1].start, (300.0, 700.0));
+        assert_close(up[1].start(), (300.0, 700.0));
     }
 }

@@ -25,16 +25,49 @@ fn runs(path: &str) -> Vec<Run> {
     let mut runs = Vec::new();
 
     for page in doc.pages().unwrap().iter() {
+        // An operator that fails to parse is an error here: the whole content is read.
+        let page_runs: Result<Vec<Run>, _> = page.text(&doc).unwrap().runs().collect();
+        runs.extend(page_runs.unwrap());
+    }
+
+    runs
+}
+
+/// Every run of every page, in order, through the loop over text objects.
+fn runs_by_text_object(path: &str) -> Vec<Run> {
+    let doc = read_document(path);
+    let mut runs = Vec::new();
+
+    for page in doc.pages().unwrap().iter() {
         let text = page.text(&doc).unwrap();
         let mut objects = text.text_objects();
 
-        // An operator that fails to parse is an error here: the whole content is read.
         while let Some(text_object) = objects.next_object().unwrap() {
             runs.extend(text_object);
         }
     }
 
     runs
+}
+
+/// The flat iterator is the loop over text objects, flattened: the same runs, in order.
+#[rstest]
+#[case("tests/resources/letter.pdf")]
+#[case("tests/resources/text.pdf")]
+#[case("tests/resources/text-xref-stream.pdf")]
+#[case("tests/resources/text-rc4-40.pdf")]
+#[case("tests/resources/text-rc4-128.pdf")]
+#[case("tests/resources/text-aes-128.pdf")]
+#[case("tests/resources/text-aes-128-objstm.pdf")]
+#[case("tests/resources/text-aes-128-cleartext.pdf")]
+#[case("tests/resources/font-before-bt.pdf")]
+#[case("tests/resources/kerned.pdf")]
+#[case("tests/resources/encodings.pdf")]
+#[case("tests/resources/composite.pdf")]
+fn page_runs_match_the_text_object_loop(#[case] path: &str) {
+    let expected = runs_by_text_object(path);
+    assert!(!expected.is_empty());
+    assert_eq!(runs(path), expected);
 }
 
 #[rstest]
@@ -47,8 +80,8 @@ fn runs(path: &str) -> Vec<Run> {
 #[case("tests/resources/text-aes-128-objstm.pdf")]
 #[case("tests/resources/text-aes-128-cleartext.pdf")]
 fn test_content(#[case] path: &str) {
-    for Run { start, text, .. } in runs(path) {
-        println!("- {:?} {:?}", start, text);
+    for run in runs(path) {
+        println!("- {:?} {:?}", run.start(), run.text());
     }
 }
 
@@ -63,11 +96,7 @@ fn test_content(#[case] path: &str) {
 fn encrypted_runs_match_text_pdf(#[case] path: &str) {
     let summary = |runs: Vec<Run>| -> Vec<_> {
         runs.into_iter()
-            .map(
-                |Run {
-                     start, end, text, ..
-                 }| (start, end, text),
-            )
+            .map(|run| (run.start(), run.end(), run.into_text()))
             .collect()
     };
 
@@ -111,12 +140,12 @@ fn runs_are_positioned_through_the_ctm(#[case] path: &str) {
     }
 
     // First line, `X = 0`, `Y = 72`.
-    assert_close(runs[0].start, (72.0, 709.6821));
+    assert_close(runs[0].start(), (72.0, 709.6821));
     // Last line, `Y = 362.92529`: every run of a line shares its baseline.
-    let last_y = runs[runs.len() - 1].start.y;
+    let last_y = runs[runs.len() - 1].start().y;
     assert!((last_y - 418.7568).abs() < 1e-2, "last y = {last_y}");
 
-    let ys: Vec<f32> = runs.iter().map(|run| run.start.y).collect();
+    let ys: Vec<f32> = runs.iter().map(|run| run.start().y).collect();
     assert!(
         ys.iter().all(|y| (418.0..710.0).contains(y)),
         "a run left the text column"
@@ -174,7 +203,7 @@ fn font_runs(path: &str) -> Vec<(usize, GoldenRun)> {
 
         let mut index = 0;
         while let Some(mut text_object) = objects.next_object().unwrap() {
-            while let Some(Run { start, text, .. }) = text_object.next() {
+            while let Some(run) = text_object.next() {
                 let font = text_object
                     .text_object()
                     .parameters
@@ -184,11 +213,11 @@ fn font_runs(path: &str) -> Vec<(usize, GoldenRun)> {
                 runs.push((
                     index,
                     GoldenRun {
-                        x: start.x,
-                        y: start.y,
+                        x: run.start().x,
+                        y: run.start().y,
                         font: String::from_utf8_lossy(&font.name.0).into_owned(),
                         size: font.size.0,
-                        text,
+                        text: run.into_text(),
                     },
                 ));
             }
@@ -337,24 +366,24 @@ fn assert_matches_sidecar(actual: &[Run], path: &str) {
 
     for (i, (run, golden)) in actual.iter().zip(&expected).enumerate() {
         assert!(
-            close(run.start.x, golden.x) && close(run.start.y, golden.y),
+            close(run.start().x, golden.x) && close(run.start().y, golden.y),
             "run {i} {:?}: expected start ({}, {}), got ({}, {})",
             golden.text,
             golden.x,
             golden.y,
-            run.start.x,
-            run.start.y
+            run.start().x,
+            run.start().y
         );
         assert!(
-            close(run.end.x, golden.end_x) && close(run.end.y, golden.end_y),
+            close(run.end().x, golden.end_x) && close(run.end().y, golden.end_y),
             "run {i} {:?}: expected end ({}, {}), got ({}, {})",
             golden.text,
             golden.end_x,
             golden.end_y,
-            run.end.x,
-            run.end.y
+            run.end().x,
+            run.end().y
         );
-        assert_eq!(run.text, golden.text, "run {i}");
+        assert_eq!(run.text(), golden.text, "run {i}");
     }
 }
 
@@ -388,23 +417,23 @@ fn encodings_runs_decode_and_advance_as_expected() {
         (3, 86.004, 98.004, Some("—")),
         (4, 98.004, 98.004, None),
     ];
-    let characters = &actual[1].characters;
+    let characters: Vec<_> = actual[1].characters().collect();
     assert_eq!(characters.len(), expected.len(), "{characters:?}");
 
     for (character, (code, start_x, end_x, text)) in characters.iter().zip(expected) {
-        assert_eq!(character.code.value(), code);
-        assert_eq!(character.code.byte_count(), 1);
+        assert_eq!(character.code().value(), code);
+        assert_eq!(character.code().byte_count(), 1);
         assert!(
-            close(character.start.x, start_x) && close(character.start.y, 680.0),
+            close(character.start().x, start_x) && close(character.start().y, 680.0),
             "code {code}: expected start ({start_x}, 680), got {:?}",
-            character.start
+            character.start()
         );
         assert!(
-            close(character.end.x, end_x) && close(character.end.y, 680.0),
+            close(character.end().x, end_x) && close(character.end().y, 680.0),
             "code {code}: expected end ({end_x}, 680), got {:?}",
-            character.end
+            character.end()
         );
-        assert_eq!(character.text.as_deref(), text, "code {code}");
+        assert_eq!(character.text(), text, "code {code}");
     }
 }
 
@@ -460,9 +489,8 @@ fn composite_runs_advance_by_their_cid_widths() {
 
     // `<41814041>` through the `/Mixed` CMap: `<41>`, `<8140>`, `<41>`.
     let byte_counts: Vec<u8> = actual[1]
-        .characters
-        .iter()
-        .map(|character| character.code.byte_count())
+        .characters()
+        .map(|character| character.code().byte_count())
         .collect();
     assert_eq!(byte_counts, [1, 2, 1]);
 }
@@ -488,14 +516,13 @@ fn text_pdf_first_line_matches_pdfjs(#[case] path: &str) {
     let runs = runs(path);
     let line: Vec<&Run> = runs
         .iter()
-        .take_while(|run| (run.start.y - ORIGIN.1).abs() < 0.5)
+        .take_while(|run| (run.start().y - ORIGIN.1).abs() < 0.5)
         .collect();
 
     assert!(
         line.iter().all(|run| run
-            .characters
-            .iter()
-            .all(|character| character.code.byte_count() == 2 && character.text.is_some())),
+            .characters()
+            .all(|character| character.code().byte_count() == 2 && character.text().is_some())),
         "every code is two bytes and decodes"
     );
 
@@ -521,27 +548,31 @@ fn text_pdf_first_line_matches_pdfjs(#[case] path: &str) {
     let first = line[0];
     let last = line[line.len() - 1];
     assert!(
-        (first.start.x - ORIGIN.0).abs() < 0.5 && (first.start.y - ORIGIN.1).abs() < 0.5,
+        (first.start().x - ORIGIN.0).abs() < 0.5 && (first.start().y - ORIGIN.1).abs() < 0.5,
         "line start: {:?}",
-        first.start
+        first.start()
     );
     assert!(
-        (last.end.x - (ORIGIN.0 + WIDTH)).abs() < 0.5,
+        (last.end().x - (ORIGIN.0 + WIDTH)).abs() < 0.5,
         "line end: expected {}, got {}",
         ORIGIN.0 + WIDTH,
-        last.end.x
+        last.end().x
     );
 
     // Inside a word every glyph starts where the previous one ended: the `Td` that places
     // it matches the `/W` advance, instead of every run collapsing onto its start.
     for pair in line.windows(2) {
-        let (gap, run) = (pair[1].start.x - pair[0].end.x, pair[0]);
+        let (gap, run) = (pair[1].start().x - pair[0].end().x, pair[0]);
         assert!(
             gap > -0.5,
             "{:?} overlaps the next run by {}",
-            run.text,
+            run.text(),
             -gap
         );
-        assert!(run.end.x - run.start.x > 0.0, "{:?} has no width", run.text);
+        assert!(
+            run.end().x - run.start().x > 0.0,
+            "{:?} has no width",
+            run.text()
+        );
     }
 }
