@@ -12,5 +12,8 @@ repository.workspace = true
 license.workspace = true
 keywords.workspace = true
 
+# The tests read fixtures that only Nix provides: they cannot run from the package.
+exclude = ["/tests"]
+
 [dependencies]
 livre = { path = "../livre", version = "0.6.0" }

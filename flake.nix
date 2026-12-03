@@ -46,6 +46,8 @@
 
       corpus = import ./nix/corpus.nix {inherit pkgs;};
 
+      pyPdfFeatures = import ./nix/py-pdf-features.nix {inherit pkgs;};
+
       formatter = import ./nix/formatter.nix {
         inherit pkgs;
         toolchain = toolchain.stable;
@@ -85,6 +87,7 @@
       pkgs,
       toolchain,
       corpus,
+      pyPdfFeatures,
       ...
     }: {
       default = pkgs.mkShell {
@@ -105,6 +108,8 @@
         RUST_BACKTRACE = "1";
         # The directory of PDFs the extraction benchmark (`crates/livre/benches/`) reads.
         LIVRE_BENCH_CORPUS = "${corpus}";
+        # The directory of py-pdf feature PDFs the `livre-layout` tests read.
+        LIVRE_PY_PDF_FEATURES = "${pyPdfFeatures}";
       };
     });
   };

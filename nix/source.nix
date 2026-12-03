@@ -15,7 +15,6 @@ in
       (craneLib.fileset.commonCargoSources root)
       (root + "/crates/livre/tests/resources")
       (root + "/crates/livre/tests/ui")
-      (root + "/crates/livre-layout/tests/resources")
       (root + "/crates/livre-font-data/data")
       (root + "/crates/livre-font-data/tables")
     ];

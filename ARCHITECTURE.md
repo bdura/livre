@@ -157,6 +157,7 @@ and the root manifest only lists the members and their shared package metadata.
     ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures, banner and favicon
     ├── demo-test.nix          # Runs the built site's wasm bindings and run geometry under Node
     ├── fixtures.nix           # Generated test fixtures, written by the app and compared by a check
+    ├── py-pdf-features.nix    # The py-pdf feature PDFs the `livre-layout` tests read, generated and never committed
     ├── toolchain.nix          # rust-overlay toolchains, with the wasm32 target
     └── tools/
         └── reflow.nix         # The Markdown rewrapper, built from source (not in nixpkgs)
@@ -609,19 +610,28 @@ the benchmark informs optimisation work, it is not a regression guard.
 The expected character counts include U+FFFD, one per code without text,
 so they do not detect a decoding regression.
 
+**Test documents**: A crate commits the PDFs its tests read under `tests/resources/`
+only when the project may ship them without carrying someone else's licence. The
+others are built or fetched by Nix and reach the code through an environment variable
+that the dev shell and the `test` check set: `LIVRE_BENCH_CORPUS` for the benchmark,
+`LIVRE_PY_PDF_FEATURES` for the `livre-layout` tests (`nix/py-pdf-features.nix`).
+Code that needs one panics with a message naming the variable when it is unset,
+so those tests run only under Nix. A crate whose tests depend on such a variable
+excludes `tests/` from its package, as `livre-layout` does.
+
 **Nix**: The flake builds everything for x86_64-linux, aarch64-linux and
 aarch64-darwin with `nixpkgs.lib.genAttrs`. `perSystem` in `flake.nix` builds what
 the outputs share once per system (pkgs with rust-overlay, toolchains, crane,
-sources, fixtures, corpus, demo, formatter); `nix/checks.nix` and `nix/apps.nix`
-take that set whole. `nix flake check` is the single quality gate: CI runs it, and
-so does a prek `pre-push` hook, which takes about a minute after a Rust edit and a
-few seconds otherwise, since Nix reuses every check whose inputs did not change.
-`nix fmt` formats every source file type; the changelogs (written by release-plz)
-and data files (PDFs, AFM, glyph list, tables, `.stderr` snapshots, `Cargo.lock`)
-are left alone. Prettier reads `.prettierrc.toml` (100 columns, as rustfmt).
-Markdown goes through rumdl's fixes, then reflow, which rewraps prose to a soft
-80-column limit and leaves code, tables and headings alone. reflow is not in
-nixpkgs: `nix/tools/reflow.nix` builds it from a pinned Codeberg revision.
+sources, fixtures, feature PDFs, corpus, demo, formatter); `nix/checks.nix` and
+`nix/apps.nix` take that set whole. `nix flake check` is the single quality gate:
+CI runs it, and so does a prek `pre-push` hook, which takes about a minute after a
+Rust edit and a few seconds otherwise, since Nix reuses every check whose inputs
+did not change. `nix fmt` formats every source file type; the changelogs (written
+by release-plz) and data files (PDFs, AFM, glyph list, tables, `.stderr` snapshots,
+`Cargo.lock`) are left alone. Prettier reads `.prettierrc.toml` (100 columns,
+as rustfmt). Markdown goes through rumdl's fixes, then reflow, which rewraps prose
+to a soft 80-column limit and leaves code, tables and headings alone. reflow is
+not in nixpkgs: `nix/tools/reflow.nix` builds it from a pinned Codeberg revision.
 
 **Releases**: [release-plz](https://release-plz.dev) releases `livre`, `livre-derive`
 and `livre-font-data`; `livre-wasm` is excluded in `release-plz.toml`. On every

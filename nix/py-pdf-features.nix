@@ -3,9 +3,9 @@
 #
 # `$out` holds one PDF per wanted entry of `TEXT_FEATURES`, named after the
 # feature in lowercase with hyphens ("Two columns" gives `two-columns.pdf`).
-# The module writes its PDFs byte by byte, with no date or random identifier,
-# so two builds give identical files: the `fixtures` check compares them
-# against the committed copies.
+# The tests of `livre-layout` read them from the directory that
+# `LIVRE_PY_PDF_FEATURES` names. None is in the repository, which would
+# redistribute the benchmark's output and with it its licence.
 #
 # The module imports numpy and Pillow at the top, for its image features.
 {pkgs}: let

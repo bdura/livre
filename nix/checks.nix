@@ -10,6 +10,8 @@
   fixtures,
   # The extraction benchmark's documents, from `corpus.nix`.
   corpus,
+  # The py-pdf feature PDFs, from `py-pdf-features.nix`.
+  pyPdfFeatures,
   craneLib,
   craneLibMsrv,
   # The cargo sources, from `source.nix`.
@@ -87,6 +89,8 @@ in {
       cargoTestExtraArgs = "--all-targets -- --include-ignored";
       # The bench targets read the corpus: each checks every document once.
       LIVRE_BENCH_CORPUS = "${corpus}";
+      # The fixtures of the `livre-layout` tests.
+      LIVRE_PY_PDF_FEATURES = "${pyPdfFeatures}";
     }
   );
 
