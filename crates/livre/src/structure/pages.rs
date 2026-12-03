@@ -28,12 +28,19 @@ pub type FontMap = HashMap<Name, Reference<Font>>;
 
 build_via_extract!(Resources);
 
+/// The clockwise rotation of a page when displayed or printed, from its `/Rotate` entry: a
+/// multiple of 90 degrees (ISO 32000-2, 7.7.3.3, Table 31). Only 0, 90, 180 and 270 are
+/// read; any other value is refused.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum RotationAngle {
+    /// 0 degrees.
     #[default]
     Zero,
+    /// 90 degrees.
     Quarter,
-    Full,
+    /// 180 degrees.
+    Half,
+    /// 270 degrees.
     ThreeQuarters,
 }
 
@@ -43,7 +50,7 @@ impl Extract<'_> for RotationAngle {
             .verify_map(|i: u16| match i {
                 0 => Some(Self::Zero),
                 90 => Some(Self::Quarter),
-                180 => Some(Self::Full),
+                180 => Some(Self::Half),
                 270 => Some(Self::ThreeQuarters),
                 _ => None,
             })
@@ -407,6 +414,24 @@ mod tests {
         let page = Page::extract(&mut input.as_ref()).unwrap();
         let InheritablePageProperties { media_box, .. } = page.inheritable_props;
         assert_eq!(media_box, Some(expected));
+    }
+
+    #[rstest]
+    #[case(b"<</Rotate 0>>", Some(RotationAngle::Zero))]
+    #[case(b"<</Rotate 90>>", Some(RotationAngle::Quarter))]
+    #[case(b"<</Rotate 180>>", Some(RotationAngle::Half))]
+    #[case(b"<</Rotate 270>>", Some(RotationAngle::ThreeQuarters))]
+    #[case(b"<<>>", None)]
+    fn rotate(#[case] input: &[u8], #[case] expected: Option<RotationAngle>) {
+        let props = InheritablePageProperties::extract(&mut input.as_ref()).unwrap();
+        assert_eq!(props.rotate, expected);
+    }
+
+    #[test]
+    fn rotation_not_a_multiple_of_90_is_refused() {
+        assert!(
+            InheritablePageProperties::extract(&mut b"<</Rotate 45>>".as_slice().as_ref()).is_err()
+        );
     }
 
     #[test]

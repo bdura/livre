@@ -72,7 +72,8 @@ fn parse_num(num: &[u8]) -> Option<usize> {
 /// - type `1`, uncompressed objects, yields [`RefLocation::Plain`] at the byte offset in field 2.
 ///   The generation number in field 3 is ignored, since Livre only follows the current layout;
 /// - type `2`, objects in an object stream, yields [`RefLocation::Compressed`] with the stream's
-///   object number in field 2 and the index within it in field 3;
+///   object number in field 2. The index within the stream in field 3 is ignored, since the
+///   object is looked up in the stream by its number;
 /// - any other type is a reference to the null object and yields `None`.
 impl Parser<&BStr, Option<RefLocation>, ContextError> for FieldSize {
     fn parse_next(&mut self, input: &mut &BStr) -> Result<Option<RefLocation>, ContextError> {
@@ -85,14 +86,11 @@ impl Parser<&BStr, Option<RefLocation>, ContextError> for FieldSize {
         let field2 = take(self.f2.get())
             .verify_map(parse_num)
             .parse_next(input)?;
-        let field3 = take(self.f3).verify_map(parse_num).parse_next(input)?;
+        take(self.f3).parse_next(input)?;
 
         Ok(match entry_type {
             1 => Some(RefLocation::Plain(field2)),
-            2 => Some(RefLocation::Compressed {
-                stream_id: field2,
-                index: field3,
-            }),
+            2 => Some(RefLocation::Compressed { stream_id: field2 }),
             _ => None,
         })
     }
@@ -173,14 +171,14 @@ mod tests {
     #[case(&[0x00, 0x0e, 0x8a, 0x00], None)]
     #[case(&[0x00, 0x11, 0x00, 0x00], None)]
     #[case(&[0x01, 0x0e, 0x8a, 0x00], Some(RefLocation::Plain(3722)))]
-    #[case(&[0x02, 0x00, 0x02, 0x00], Some(RefLocation::Compressed { stream_id: 2, index: 0}))]
-    #[case(&[0x02, 0x00, 0x02, 0x01], Some(RefLocation::Compressed { stream_id: 2, index: 1}))]
-    #[case(&[0x02, 0x00, 0x02, 0x02], Some(RefLocation::Compressed { stream_id: 2, index: 2}))]
-    #[case(&[0x02, 0x00, 0x02, 0x03], Some(RefLocation::Compressed { stream_id: 2, index: 3}))]
-    #[case(&[0x02, 0x00, 0x02, 0x04], Some(RefLocation::Compressed { stream_id: 2, index: 4}))]
-    #[case(&[0x02, 0x00, 0x02, 0x05], Some(RefLocation::Compressed { stream_id: 2, index: 5}))]
-    #[case(&[0x02, 0x00, 0x02, 0x06], Some(RefLocation::Compressed { stream_id: 2, index: 6}))]
-    #[case(&[0x02, 0x00, 0x02, 0x07], Some(RefLocation::Compressed { stream_id: 2, index: 7}))]
+    #[case(&[0x02, 0x00, 0x02, 0x00], Some(RefLocation::Compressed { stream_id: 2 }))]
+    #[case(&[0x02, 0x00, 0x02, 0x01], Some(RefLocation::Compressed { stream_id: 2 }))]
+    #[case(&[0x02, 0x00, 0x02, 0x02], Some(RefLocation::Compressed { stream_id: 2 }))]
+    #[case(&[0x02, 0x00, 0x02, 0x03], Some(RefLocation::Compressed { stream_id: 2 }))]
+    #[case(&[0x02, 0x00, 0x02, 0x04], Some(RefLocation::Compressed { stream_id: 2 }))]
+    #[case(&[0x02, 0x00, 0x02, 0x05], Some(RefLocation::Compressed { stream_id: 2 }))]
+    #[case(&[0x02, 0x00, 0x02, 0x06], Some(RefLocation::Compressed { stream_id: 2 }))]
+    #[case(&[0x02, 0x00, 0x02, 0x07], Some(RefLocation::Compressed { stream_id: 2 }))]
     #[case(&[0x01, 0x13, 0x23, 0x00], Some(RefLocation::Plain(4899)))]
     fn extraction(#[case] input: &[u8], #[case] expected: Option<RefLocation>) {
         let mut w = FieldSize {
@@ -236,23 +234,17 @@ mod tests {
             vec![
                 None,
                 Some(RefLocation::Plain(15)),
-                Some(RefLocation::Compressed {
-                    stream_id: 1,
-                    index: 0
-                }),
-                Some(RefLocation::Compressed {
-                    stream_id: 1,
-                    index: 1
-                }),
+                Some(RefLocation::Compressed { stream_id: 1 }),
+                Some(RefLocation::Compressed { stream_id: 1 }),
             ]
         );
         assert!(input.is_empty());
     }
 
     #[rstest]
-    // No third field: rows are three bytes, the index of compressed objects is 0.
+    // No third field: rows are three bytes, compressed objects are still read.
     #[case(1, 0, &[0x01, 0x00, 0x0e, 0x00, 0x00, 0x0f], vec![Some(RefLocation::Plain(14)), None])]
-    #[case(1, 0, &[0x02, 0x00, 0x05, 0x01, 0x00, 0x10], vec![Some(RefLocation::Compressed { stream_id: 5, index: 0 }), Some(RefLocation::Plain(16))])]
+    #[case(1, 0, &[0x02, 0x00, 0x05, 0x01, 0x00, 0x10], vec![Some(RefLocation::Compressed { stream_id: 5 }), Some(RefLocation::Plain(16))])]
     // No type field: every row is type 1.
     #[case(0, 1, &[0x0e, 0x8a, 0x00], vec![Some(RefLocation::Plain(3722))])]
     fn missing_fields(

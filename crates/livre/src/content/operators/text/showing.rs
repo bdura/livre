@@ -94,8 +94,8 @@ impl TextShowingOperation for MoveToNextLineAndShowTextWithSpacing {
         let MoveToNextLineAndShowTextWithSpacing(aw, ac, text) = self;
 
         text_object.move_to_next_line();
-        text_object.parameters.set_word_spacing(aw);
-        text_object.parameters.set_character_spacing(ac);
+        text_object.parameters.word_spacing = aw;
+        text_object.parameters.character_spacing = ac;
         text_object.add_text(text);
     }
 }

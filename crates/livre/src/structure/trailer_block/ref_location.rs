@@ -13,6 +13,10 @@ use std::fmt::Debug;
 /// it may be removed at some point.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum RefLocation {
+    /// Byte offset of the object in the file.
     Plain(usize),
-    Compressed { stream_id: usize, index: usize },
+    /// Object number of the object stream holding the object. The stream's header lists its
+    /// objects by number, which is how the object is found: its index within the stream, also
+    /// written in the cross-reference stream, is not kept.
+    Compressed { stream_id: usize },
 }
