@@ -8,7 +8,7 @@
 //! same name for the page to type-check against. An absent `Option` is `null` on both
 //! sides.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 /// Everything livre extracted from one PDF.
@@ -150,4 +150,142 @@ pub enum Stage {
     Operators,
     /// Assembling a text object from its operators.
     TextObject,
+}
+
+/// The knobs of `livre-layout`'s grouping rules, field for field: see
+/// `livre_layout::Thresholds` for what each one bounds. Every distance is a fraction of the
+/// previous run's or line's drawn size; `size_tolerance` is a relative difference.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Tsify)]
+pub struct Thresholds {
+    pub baseline_tolerance: f32,
+    pub space_gap: f32,
+    pub alignment_tolerance: f32,
+    pub max_leading: f32,
+    pub size_tolerance: f32,
+}
+
+/// A page grouped by `livre-layout` under given [`Thresholds`]: its lines, and its
+/// paragraphs as runs of those lines.
+#[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
+pub struct Layout {
+    /// Every line of the page, in content stream order: each run of [`Page::runs`] lies in
+    /// exactly one.
+    pub lines: Vec<Line>,
+    /// Every paragraph of the page, in content stream order: each line of
+    /// [`lines`](Self::lines) lies in exactly one.
+    pub paragraphs: Vec<Paragraph>,
+}
+
+/// Consecutive runs on one baseline.
+#[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
+pub struct Line {
+    /// Indices into [`Page::runs`], increasing.
+    pub runs: Vec<usize>,
+    /// The runs' texts, with a space added at each joint whose [`space`](Joint::space) is
+    /// set.
+    pub text: String,
+    /// The start of the line's first run.
+    pub start: Point,
+    /// The end of the line's last run.
+    pub end: Point,
+    /// The `up` vector of the line's run with the largest drawn size.
+    pub up: Point,
+    /// What broke the line from the run before it.
+    pub before: Boundary<RunGap>,
+    /// One per run after the first: `joints[i]` lies between `runs[i]` and `runs[i + 1]`.
+    pub joints: Vec<Joint>,
+}
+
+/// Consecutive lines stacked and aligned on their start.
+#[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
+pub struct Paragraph {
+    /// Indices into [`Layout::lines`], increasing and consecutive.
+    pub lines: Vec<usize>,
+    /// What broke the paragraph from the line before it.
+    pub before: Boundary<LineStep>,
+    /// One per line after the first: `joints[i]` lies between `lines[i]` and `lines[i + 1]`.
+    pub joints: Vec<LineStep>,
+}
+
+/// What precedes a line or a paragraph, tagged by `kind` so that TypeScript can narrow it.
+/// A measured boundary carries the measure's fields beside its `kind`.
+#[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Boundary<M> {
+    /// The first of the page.
+    First,
+    /// The previous run or line, or this one, has no drawn size or no direction: the break
+    /// is forced, nothing was measured.
+    Unmeasurable,
+    /// A break, with what was measured; its `failed` is not empty.
+    Measured(M),
+}
+
+/// The gap from a line's end to the next run's start, in fractions of the line's last
+/// run's drawn size, measured in that run's frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
+pub struct RunGap {
+    /// Whether the two runs advance the same way, within about a degree.
+    pub parallel: bool,
+    /// Signed distance from the baseline, towards `up` when positive.
+    pub across: f32,
+    /// Signed distance after the line's end, along the advance direction.
+    pub along: f32,
+    /// The line rule's conditions this gap fails under the thresholds of the call; empty
+    /// when the run joins the line.
+    pub failed: Vec<LineCondition>,
+}
+
+/// Where two consecutive runs of a line meet.
+#[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
+pub struct Joint {
+    /// The gap between the two runs; its `failed` is empty.
+    pub gap: RunGap,
+    /// Whether a space was added to [`Line::text`] here: a guess, not text from the PDF.
+    pub space: bool,
+}
+
+/// The step from one line's start to the next one's, in fractions of the earlier line's
+/// drawn size, measured in its frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
+pub struct LineStep {
+    /// Whether the two lines advance the same way, within about a degree.
+    pub parallel: bool,
+    /// Signed distance after the earlier line's start, along the advance direction.
+    pub along: f32,
+    /// Signed distance below the earlier line's start, against its `up`.
+    pub below: f32,
+    /// Relative difference of the two lines' drawn sizes, never negative.
+    pub size: f32,
+    /// The paragraph rule's conditions this step fails under the thresholds of the call;
+    /// empty when the line joins the paragraph.
+    pub failed: Vec<ParagraphCondition>,
+}
+
+/// A condition of the line rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify)]
+#[serde(rename_all = "kebab-case")]
+pub enum LineCondition {
+    /// The two runs do not advance the same way.
+    Parallel,
+    /// The run starts farther from the baseline than `baseline_tolerance`.
+    Baseline,
+    /// The run starts farther back than `space_gap` before the line's end.
+    Behind,
+}
+
+/// A condition of the paragraph rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify)]
+#[serde(rename_all = "kebab-case")]
+pub enum ParagraphCondition {
+    /// The two lines do not advance the same way.
+    Parallel,
+    /// The line starts farther along than `alignment_tolerance` from the earlier one.
+    Alignment,
+    /// The line does not start below the earlier one.
+    Above,
+    /// The line starts farther below the earlier one than `max_leading`.
+    Leading,
+    /// The two lines' drawn sizes differ by more than `size_tolerance`.
+    Size,
 }

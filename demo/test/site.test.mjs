@@ -9,7 +9,9 @@ import { before, test } from "node:test";
 const site = process.env.DEMO_SITE;
 assert.ok(site, "DEMO_SITE must point at the built site");
 
-const { PdfDocument, initSync, version } = await import(join(site, "pkg/livre_wasm.js"));
+const { PdfDocument, default_thresholds, initSync, version } = await import(
+  join(site, "pkg/livre_wasm.js")
+);
 
 before(() => {
   initSync({ module: readFileSync(join(site, "pkg/livre_wasm_bg.wasm")) });
@@ -85,6 +87,19 @@ for (const name of samples) {
     assert.match(run.bytes, /^(?:[0-9a-f]{2})+$/);
   });
 }
+
+test("a page's lines name its runs by their index in the page", () => {
+  const doc = open("layout.pdf");
+  const { lines, paragraphs } = doc.layout(0, default_thresholds());
+  const runCount = doc.page(0).runs.length;
+
+  assert.ok(lines.length > 0);
+  assert.ok(paragraphs.length > 0);
+  for (const line of lines) {
+    for (const run of line.runs) assert.ok(run < runCount, `run ${run} of ${runCount}`);
+  }
+  assert.equal(doc.layout(doc.page_count, default_thresholds()), undefined);
+});
 
 test("the xref stream sample reads like the plain one", () => {
   assert.deepEqual(runs(firstPage("text-xref-stream.pdf")), runs(firstPage("text.pdf")));
