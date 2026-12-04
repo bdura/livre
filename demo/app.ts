@@ -857,6 +857,7 @@ ui.viewer.addEventListener(
 void showVersion();
 // `?url=` opens a linked PDF and `?page=` a page of it, so that a shared address shows
 // the same document at the same page. `show` clamps a page past the last one.
+// Without a link, the sample the menu selects in its markup: the layout sample.
 const params = new URLSearchParams(window.location.search);
 const linked = params.get("url");
 const linkedPage = Math.trunc(Number(params.get("page"))) || 1;

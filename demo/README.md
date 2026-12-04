@@ -38,6 +38,21 @@ The stylesheet is compiled too: the Tailwind CLI compiles `tailwind.css` into
 `style.css`, scanning the page's `.html` and `.ts` files, so a class written in
 a script must appear there as a literal string.
 
+## The layout sample
+
+The page opens on `layout.pdf`, the first of the samples, at the paragraphs level.
+It is a document typeset for the demo: a page per case `livre-layout`'s grouping
+meets (prose with blank lines between paragraphs, indented paragraphs, centred
+and right-aligned lines, two columns, then a superscript, a footnote and a list),
+each under a heading. Its source is `nix/layout-sample.typ`, prose by Victor
+Hugo in the public domain; `nix/layout-sample.nix` typesets it with Typst's
+bundled fonts and a fixed timestamp, so the same Typst gives the same bytes.
+The PDF is never committed: `nix build .#demo` rebuilds it with the site, which
+copies it into `fixtures/`, and the tests of `livre-layout` read the same file
+from `LIVRE_LAYOUT_SAMPLE`. To change it, edit the `.typ` file and build again.
+
+The other samples are the test PDFs of `crates/livre/tests/resources/`.
+
 ## Local development
 
 Run `nix run .#demo` from the repository root, and again after each change:
@@ -54,8 +69,11 @@ arguments are passed to `static-web-server`. `nix flake check` builds it too,
 so a broken demo fails CI, and its `demo-test` check runs `test/site.test.mjs`
 under Node against the built site: the shipped wasm must analyse every sample the
 page offers without a stage error, and every asset the page loads must be there.
-The inspector's footer shows the livre version and the commit it was built from,
-linked on GitHub (suffixed `-dirty` for an uncommitted tree).
+On the layout sample it walks the page's whole path through the built modules
+(grouping, outlines, the panel's text, the tally, the histograms, the address)
+and checks that each page groups as it was written to. The inspector's footer
+shows the livre version and the commit it was built from, linked on GitHub
+(suffixed `-dirty` for an uncommitted tree).
 
 ## Deployment
 

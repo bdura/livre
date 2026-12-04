@@ -87,6 +87,7 @@ in
     test -s $out/index.html
     test -s $out/app.js
     test -s $out/favicon.svg
+    test -s $out/fixtures/layout.pdf
     grep -q 'layer-chip' $out/style.css
     grep -q '"version"' $out/version.json
   ''

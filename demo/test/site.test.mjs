@@ -24,8 +24,17 @@ const open = (name) => new PdfDocument(readFileSync(join(site, "fixtures", name)
 const runs = (page) => page.runs;
 const firstPage = (name) => open(name).page(0);
 
-test("the page offers samples", () => {
+test("the page offers samples, the layout sample first and selected", () => {
   assert.ok(samples.length > 0);
+  assert.equal(samples[0], "layout.pdf");
+  const selected = [...html.matchAll(/<option value="([^"]+)"[^>]*\bselected\b/g)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(selected, ["layout.pdf"]);
+});
+
+test("no sample the page offers is the letter", () => {
+  assert.ok(!samples.includes("letter.pdf"), samples.join(", "));
 });
 
 /**
@@ -681,7 +690,6 @@ test("a joint's table has no failing row", () => {
 });
 
 test("the layout sample's page 1 tallies every measured break, leading as often as it fails", () => {
-  if (!samples.includes("layout.pdf")) return;
   const layout = open("layout.pdf").layout(0, default_thresholds());
   const tally = breakTally(layout, "paragraphs");
   const befores = layout.paragraphs.map((paragraph) => paragraph.before);
@@ -802,7 +810,6 @@ test("a line whose start and end coincide advances at a right angle to up, clock
 });
 
 test("on the layout sample's page 1, the drawn legs measure what livre-layout measured", () => {
-  if (!samples.includes("layout.pdf")) return;
   const doc = open("layout.pdf");
   const { runs } = doc.page(0);
   const close = (actual, expected, what) =>
@@ -825,4 +832,144 @@ test("on the layout sample's page 1, the drawn legs measure what livre-layout me
     }
   }
   assert.ok(measured > 0);
+});
+
+// End to end on the layout sample, through the built wasm and the built page modules.
+
+const { LEVELS } = await import(join(site, "levels.js"));
+
+/** Each of `0..count` once, as `indices` flattened. */
+const eachOnce = (indices, count, what) =>
+  assert.deepEqual(
+    indices.flat().sort((a, b) => a - b),
+    Array.from({ length: count }, (_, index) => index),
+    what,
+  );
+
+/** The breaks `breakTally` should count at `level`, by failed condition, from the befores. */
+const failedCounts = (layout, level) => {
+  const befores = (level === "runs" ? layout.lines : layout.paragraphs).map(
+    (group) => group.before,
+  );
+  const counts = new Map();
+  befores.forEach((before, index) => {
+    if (before.kind === "first") return;
+    const keys = before.kind === "unmeasurable" ? ["unmeasurable"] : before.failed;
+    for (const key of keys) counts.set(key, [...(counts.get(key) ?? []), index]);
+  });
+  return counts;
+};
+
+test("the layout sample has five pages, none with an error", () => {
+  const doc = open("layout.pdf");
+  assert.equal(doc.error, undefined);
+  assert.equal(doc.page_count, 5);
+  for (let index = 0; index < doc.page_count; index++) {
+    assert.equal(doc.page(index).error, null, `page ${index + 1}`);
+  }
+});
+
+test("every page of the layout sample holds together at the default thresholds", () => {
+  const doc = open("layout.pdf");
+  const thresholds = default_thresholds();
+  for (let index = 0; index < doc.page_count; index++) {
+    const where = `page ${index + 1}`;
+    const { runs: pageRuns } = doc.page(index);
+    const layout = doc.layout(index, thresholds);
+
+    eachOnce(
+      layout.lines.map((line) => line.runs),
+      pageRuns.length,
+      `${where}: runs`,
+    );
+    eachOnce(
+      layout.paragraphs.map((paragraph) => paragraph.lines),
+      layout.lines.length,
+      `${where}: lines`,
+    );
+    for (const line of layout.lines) {
+      assert.equal(line.joints.length, line.runs.length - 1, `${where}: a line's joints`);
+    }
+    for (const paragraph of layout.paragraphs) {
+      assert.equal(
+        paragraph.joints.length,
+        paragraph.lines.length - 1,
+        `${where}: a paragraph's joints`,
+      );
+    }
+
+    for (const [number, line] of layout.lines.entries()) {
+      const text = lineSegments(line, pageRuns)
+        .map((segment) => segment.text)
+        .join("");
+      assert.equal(text, line.text, `${where}, line ${number}`);
+    }
+
+    const shapes = layoutShapes(layout, identity);
+    layout.paragraphs.forEach((paragraph, number) => {
+      const { x, y, width, height } = shapes.paragraphs[number];
+      for (const [cx, cy] of paragraph.lines.flatMap((line) => shapes.lines[line])) {
+        assert.ok(cx >= x && cx <= x + width, `${where}, paragraph ${number}: x ${cx}`);
+        assert.ok(cy >= y && cy <= y + height, `${where}, paragraph ${number}: y ${cy}`);
+      }
+    });
+
+    for (const level of LEVELS) {
+      const tally = breakTally(layout, level);
+      assert.deepEqual(
+        new Map(tally.map(({ key, breaks }) => [key, breaks])),
+        failedCounts(layout, level),
+        `${where}, ${level}`,
+      );
+    }
+  }
+});
+
+test("on the layout sample's page 1, the heading breaks from the prose on size", () => {
+  const { paragraphs } = open("layout.pdf").layout(0, default_thresholds());
+  assert.equal(paragraphs.length, 2);
+  assert.deepEqual(paragraphs[1].before.failed, ["size"]);
+});
+
+test("on the layout sample's page 2, the indented paragraphs break on alignment only", () => {
+  const { paragraphs } = open("layout.pdf").layout(1, default_thresholds());
+  // The first is the heading's and the second the heading's break: the prose's follow.
+  const prose = paragraphs.slice(2).map((paragraph) => paragraph.before);
+  assert.ok(prose.length > 0);
+  for (const before of prose) assert.deepEqual(before.failed, ["alignment"]);
+});
+
+test("on the layout sample's page 3, each centred line is a paragraph of its own", () => {
+  const { lines, paragraphs } = open("layout.pdf").layout(2, default_thresholds());
+  const centred = ["Ceci tuera cela.", "Le livre tuera", "Elle fut d’abord alphabet."];
+  for (const start of centred) {
+    const line = lines.findIndex((candidate) => candidate.text.startsWith(start));
+    assert.ok(line >= 0, start);
+    const holding = paragraphs.filter((paragraph) => paragraph.lines.includes(line));
+    assert.deepEqual(
+      holding.map((paragraph) => paragraph.lines),
+      [[line]],
+      start,
+    );
+  }
+});
+
+test("thresholds through the address group the sample as the thresholds themselves", () => {
+  const doc = open("layout.pdf");
+  const defaults = default_thresholds();
+  const changed = {
+    ...defaults,
+    space_gap: 0.35,
+    alignment_tolerance: 0.8,
+    max_leading: 1.5,
+    size_tolerance: 0.1,
+  };
+  const params = new URLSearchParams("page=2");
+  writeThresholds(params, changed, defaults);
+  const read = readThresholds(new URLSearchParams(params.toString()), defaults);
+  for (let index = 0; index < doc.page_count; index++) {
+    assert.deepEqual(doc.layout(index, read), doc.layout(index, changed), `page ${index + 1}`);
+  }
+  // The change is seen: page 1 splits at the tighter leading.
+  assert.ok(doc.layout(0, read).paragraphs.length > doc.layout(0, defaults).paragraphs.length);
 });
