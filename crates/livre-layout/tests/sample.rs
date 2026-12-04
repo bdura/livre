@@ -9,7 +9,7 @@
 mod testing;
 
 use livre::content::{Fonts, Run};
-use livre_layout::{group, Paragraph, Thresholds};
+use livre_layout::{group, Boundary, Paragraph, ParagraphCondition, Thresholds};
 use testing::check_invariants;
 
 /// The variable naming the sample's file.
@@ -99,6 +99,19 @@ fn indented_paragraphs_split_after_their_first_line() {
     ];
     for (first, opening) in firsts.iter().zip(openings) {
         assert!(first.starts_with(opening), "{first:?}");
+    }
+
+    // The rest of each paragraph starts back at the margin, out of line with its indented
+    // first line.
+    for rest in paragraphs[2..].iter().step_by(2) {
+        let Boundary::Measured(step) = rest.before else {
+            panic!("not measured: {:?}", rest.before);
+        };
+        assert_eq!(
+            step.failed(&Thresholds::default()),
+            [ParagraphCondition::Alignment],
+            "{step:?}"
+        );
     }
 }
 

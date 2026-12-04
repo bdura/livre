@@ -53,7 +53,8 @@ fn contains(outer: &Rectangle, inner: &Rectangle) -> bool {
 ///
 /// Every run index appears in exactly one line, the paragraphs come in the order of their
 /// first run, no line or paragraph is empty, every line lies within its paragraph, and has
-/// one joint per run after the first, none of which failed a condition.
+/// one joint per run after the first, none of which failed a condition. Likewise, every
+/// paragraph has one step per line after the first, none of which failed a condition.
 ///
 /// # Panics
 ///
@@ -79,6 +80,17 @@ pub fn check_invariants(context: &str, runs: &[Run], fonts: &Fonts) -> Vec<Parag
 
     for paragraph in &paragraphs {
         assert!(!paragraph.lines.is_empty(), "{context}");
+        assert_eq!(
+            paragraph.joints.len() + 1,
+            paragraph.lines.len(),
+            "{context}: {paragraph:?}"
+        );
+        for step in &paragraph.joints {
+            assert!(
+                step.failed(&thresholds).is_empty(),
+                "{context}: {paragraph:?}"
+            );
+        }
         let bounds = paragraph.bounds();
         for line in &paragraph.lines {
             assert!(!line.runs.is_empty(), "{context}");

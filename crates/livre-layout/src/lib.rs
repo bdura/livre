@@ -47,7 +47,7 @@ mod testing;
 pub use boundary::Boundary;
 pub use group::{group, join};
 pub use lines::{lines, Joint, Line, LineCondition, RunGap};
-pub use paragraphs::{paragraphs, Paragraph};
+pub use paragraphs::{paragraphs, LineStep, Paragraph, ParagraphCondition};
 
 /// The knobs of the grouping rules.
 ///
