@@ -1,4 +1,5 @@
-// What the level switch outlines on the PDF, free of the DOM so that Node can test it.
+// What the level switch outlines on the PDF and how it cuts the panel's text, free of the
+// DOM so that Node can test it.
 //
 // `livre-layout` gives each line its baseline, from `start` to `end`, and `up`, the size
 // of its first run as drawn. A line is outlined as the parallelogram those span, so a
@@ -6,10 +7,10 @@
 // rectangle around its lines, drawn in the viewport so that it stays upright on screen
 // whatever the page's rotation.
 
-import type { Layout, Line } from "./pkg/livre_wasm.js";
+import type { Layout, Line, Run } from "./pkg/livre_wasm.js";
 import type { Corners, Point } from "./run-geometry.js";
 
-/** What the overlay outlines and, later, how the panel cuts the text. */
+/** What the overlay outlines and how the panel cuts the text. */
 export type Level = "runs" | "lines" | "paragraphs";
 
 export const LEVELS: readonly Level[] = ["runs", "lines", "paragraphs"];
@@ -101,4 +102,30 @@ export function runPlaces(layout: Layout): Map<number, RunPlace> {
     }
   });
   return places;
+}
+
+/**
+ * A piece of a line as the panel shows it: a run's text, or a space `livre-layout` guessed
+ * at `joint`, the index into the line's `joints` between `runs[joint]` and
+ * `runs[joint + 1]`.
+ */
+export type Segment =
+  { kind: "run"; run: number; text: string } | { kind: "space"; joint: number; text: " " };
+
+/**
+ * The pieces of `line` in order: each run, with a guessed space before it wherever the
+ * joint before it says one was added. Their texts concatenated equal `line.text`. `runs`
+ * are the page's runs, as `line.runs` indexes them; a run past their end reads as empty.
+ */
+export function lineSegments(
+  line: Pick<Line, "runs" | "joints">,
+  runs: readonly Pick<Run, "text">[],
+): Segment[] {
+  return line.runs.flatMap((run, position): Segment[] => {
+    const segment: Segment = { kind: "run", run, text: runs[run]?.text ?? "" };
+    // `joints[i]` lies between `runs[i]` and `runs[i + 1]`: the one before this run.
+    return line.joints[position - 1]?.space
+      ? [{ kind: "space", joint: position - 1, text: " " }, segment]
+      : [segment];
+  });
 }

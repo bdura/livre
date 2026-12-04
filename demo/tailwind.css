@@ -159,3 +159,39 @@
   /* Tooltips on the outline only, so the page under the box stays reachable. */
   pointer-events: visibleStroke;
 }
+
+/* The panel's text: built by script, so plain CSS as the overlays. */
+
+.layout-text {
+  @apply font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-zinc-800 dark:text-zinc-200;
+}
+
+/* A row whose line wraps hangs its continuation, so it does not read as a new line. */
+.layout-text [data-line] {
+  @apply rounded-md pr-2;
+  padding-left: calc(--spacing(2) + 2ch);
+  text-indent: -2ch;
+}
+
+/* A break between two groups: silent, a thin rule that keyboard focus can still reach. */
+.layout-text hr {
+  @apply mx-2 my-1.5 border-zinc-200 outline-offset-2 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:border-white/10;
+}
+
+/* A run hovered or pinned, from the page or the text. */
+.layout-text [data-run][data-active] {
+  @apply rounded-sm bg-livre/20 ring-1 ring-livre;
+}
+
+/*
+ * A space livre-layout guessed: a faint dot drawn as a background, so the space keeps its
+ * width and copies as a plain space.
+ */
+.layout-text .guessed-space {
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--color-livre) 60%, transparent) 1.2px,
+      transparent 1.6px
+    )
+    center / 100% 100% no-repeat;
+}

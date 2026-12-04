@@ -21,7 +21,13 @@ import type {
 import { drawLivreLayer } from "./overlay-livre.js";
 import { drawGroundTruthLayer } from "./overlay-pdfjs.js";
 import { $ } from "./dom.js";
-import { onLevelSwitched, overlayRedrawn, selectedLevel, showPage } from "./inspector.js";
+import {
+  onLevelSwitched,
+  overlayRedrawn,
+  selectedLevel,
+  showLayout,
+  showPage,
+} from "./inspector.js";
 import type { Level } from "./levels.js";
 
 // Pinned: pdf.js changes its API across majors. The worker must be the same version, and
@@ -153,11 +159,12 @@ function drawLivre(svg: SVGSVGElement, viewport: PageViewport): void {
 }
 
 /**
- * Group the current page again under `state.thresholds` and redraw livre's layer, if
- * the page is on screen. Called when a page is shown and whenever the thresholds change.
+ * Group the current page again under `state.thresholds`, show its text and redraw
+ * livre's layer if the page is on screen. Called whenever the thresholds change.
  */
 function regroup(): void {
   state.layout = layOut();
+  showLayout(state.layout);
   if (state.viewport) drawLivre(ui.overlay, state.viewport);
 }
 
@@ -425,9 +432,9 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
   showJson();
   // Filled in by the pdf.js layer once it has the page's text content.
   ui.countItems.textContent = "–";
-  showPage(livrePage());
   // Not `regroup`: the viewport on screen is still the previous page's, until `render`.
   state.layout = layOut();
+  showPage(livrePage(), state.layout);
   await render();
 }
 

@@ -269,3 +269,32 @@ test("a sample's layout gives a shape per line and a rectangle per paragraph", (
   assert.equal(lines.length, layout.lines.length);
   assert.equal(paragraphs.length, layout.paragraphs.length);
 });
+
+const { lineSegments } = await import(join(site, "levels.js"));
+
+test("a line's segments read as the line's text, on every page of every sample", () => {
+  for (const name of samples) {
+    const doc = open(name);
+    for (let index = 0; index < doc.page_count; index++) {
+      const { runs: pageRuns } = doc.page(index);
+      for (const [number, line] of doc.layout(index, default_thresholds()).lines.entries()) {
+        const text = lineSegments(line, pageRuns)
+          .map((segment) => segment.text)
+          .join("");
+        assert.equal(text, line.text, `${name}, page ${index}, line ${number}`);
+      }
+    }
+  }
+});
+
+test("a guessed space comes between the two runs of its joint", () => {
+  const joint = (space) => ({ gap: {}, space });
+  const line = { runs: [4, 5, 6], joints: [joint(true), joint(false)] };
+  const pageRuns = [0, 1, 2, 3, 4, 5, 6].map((run) => ({ text: `r${run}` }));
+  assert.deepEqual(lineSegments(line, pageRuns), [
+    { kind: "run", run: 4, text: "r4" },
+    { kind: "space", joint: 0, text: " " },
+    { kind: "run", run: 5, text: "r5" },
+    { kind: "run", run: 6, text: "r6" },
+  ]);
+});
