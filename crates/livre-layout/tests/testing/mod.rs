@@ -52,13 +52,15 @@ fn contains(outer: &Rectangle, inner: &Rectangle) -> bool {
 /// the paragraphs.
 ///
 /// Every run index appears in exactly one line, the paragraphs come in the order of their
-/// first run, no line or paragraph is empty, and every line lies within its paragraph.
+/// first run, no line or paragraph is empty, every line lies within its paragraph, and has
+/// one joint per run after the first, none of which failed a condition.
 ///
 /// # Panics
 ///
 /// On the first invariant broken, with `context` in the message.
 pub fn check_invariants(context: &str, runs: &[Run], fonts: &Fonts) -> Vec<Paragraph> {
-    let paragraphs = group(runs, fonts, &Thresholds::default());
+    let thresholds = Thresholds::default();
+    let paragraphs = group(runs, fonts, &thresholds);
 
     // In order as well as each once: lines and paragraphs keep the order of the runs.
     let indices: Vec<usize> = paragraphs
@@ -80,6 +82,17 @@ pub fn check_invariants(context: &str, runs: &[Run], fonts: &Fonts) -> Vec<Parag
         let bounds = paragraph.bounds();
         for line in &paragraph.lines {
             assert!(!line.runs.is_empty(), "{context}");
+            assert_eq!(
+                line.joints.len() + 1,
+                line.runs.len(),
+                "{context}: {line:?}"
+            );
+            for joint in &line.joints {
+                assert!(
+                    joint.gap.failed(&thresholds).is_empty(),
+                    "{context}: {line:?}"
+                );
+            }
             assert!(contains(&bounds, &line.bounds()), "{context}: {line:?}");
         }
     }

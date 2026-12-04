@@ -36,6 +36,7 @@
 // change it here first.
 #![forbid(unsafe_code)]
 
+mod boundary;
 mod geometry;
 mod group;
 mod lines;
@@ -43,8 +44,9 @@ mod paragraphs;
 #[cfg(test)]
 mod testing;
 
+pub use boundary::Boundary;
 pub use group::{group, join};
-pub use lines::{lines, Line};
+pub use lines::{lines, Joint, Line, LineCondition, RunGap};
 pub use paragraphs::{paragraphs, Paragraph};
 
 /// The knobs of the grouping rules.

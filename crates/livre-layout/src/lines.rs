@@ -8,7 +8,7 @@ use livre::{
 
 use crate::{
     geometry::{difference, dot, length, Frame},
-    Thresholds,
+    Boundary, Thresholds,
 };
 
 /// Consecutive runs that sit on one baseline.
@@ -35,6 +35,102 @@ pub struct Line {
     /// The `up` vector of the line's run with the largest drawn size, the first of them on a
     /// tie.
     pub up: Displacement<DefaultUser>,
+    /// What precedes the line: [`Boundary::First`] for the page's first line,
+    /// [`Boundary::Unmeasurable`] when the previous run or this line's first run has no drawn
+    /// size or no advance direction, and otherwise the gap that broke the line, whose
+    /// [`failed`](RunGap::failed) is not empty under the thresholds given to [`lines`].
+    pub before: Boundary<RunGap>,
+    /// The joints between consecutive runs of the line, one per run after the first, in
+    /// order: `joints[i]` lies between the runs `runs[i]` and `runs[i + 1]`.
+    pub joints: Vec<Joint>,
+}
+
+/// The gap from a line's end to the start of the next run, measured in the frame of the
+/// line's last run.
+///
+/// Measured from the end of the line so far, its last run's end, to the next run's start,
+/// along and across the last run's advance direction, as fractions of its drawn size, the
+/// length of its `up` vector. Signs are kept. Like the grouping, the measures are inferred
+/// from where the PDF draws the runs, not read from it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct RunGap {
+    /// Whether the two runs' advance directions point the same way, within about a degree.
+    pub parallel: bool,
+    /// How far the run starts from the line's baseline, towards the last run's `up` when
+    /// positive. Its absolute value is compared to
+    /// [`baseline_tolerance`](Thresholds::baseline_tolerance).
+    pub across: f32,
+    /// How far the run starts after the line's end, along the advance direction; negative
+    /// when it starts before it. Compared to [`space_gap`](Thresholds::space_gap) on both
+    /// sides: forwards for a space, backwards for a new line.
+    pub along: f32,
+}
+
+impl RunGap {
+    /// The gap from `end`, where a line whose last run has frame `p` ends, to the start of
+    /// `run`, of frame `r`.
+    fn new(p: &Frame, end: Point<DefaultUser>, run: &Run, r: &Frame) -> Self {
+        let offset = difference(end, run.start());
+        Self {
+            parallel: p.parallel(r),
+            across: dot(offset, p.normal) / p.size,
+            along: dot(offset, p.advance) / p.size,
+        }
+    }
+
+    /// The conditions of the line rule this gap fails under `thresholds`, in the order of
+    /// [`LineCondition`]'s variants; empty when the run joins the line.
+    ///
+    /// Every failing condition is listed, not only the first.
+    pub fn failed(&self, thresholds: &Thresholds) -> Vec<LineCondition> {
+        let mut failed = Vec::new();
+        if !self.parallel {
+            failed.push(LineCondition::Parallel);
+        }
+        if self.across.abs() > thresholds.baseline_tolerance {
+            failed.push(LineCondition::Baseline);
+        }
+        if self.along < -thresholds.space_gap {
+            failed.push(LineCondition::Behind);
+        }
+        failed
+    }
+
+    /// Whether the gap is wide enough, under `thresholds`, for a space: `along` exceeds
+    /// [`space_gap`](Thresholds::space_gap).
+    ///
+    /// Whether a space is actually added also depends on the texts on both sides: see
+    /// [`Joint::space`].
+    pub fn wants_space(&self, thresholds: &Thresholds) -> bool {
+        self.along > thresholds.space_gap
+    }
+}
+
+/// A condition of the line rule, one a [`RunGap`] may fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LineCondition {
+    /// The two runs' advance directions differ by more than about a degree.
+    Parallel,
+    /// The run starts farther from the line's baseline than
+    /// [`baseline_tolerance`](Thresholds::baseline_tolerance).
+    Baseline,
+    /// The run starts farther back than [`space_gap`](Thresholds::space_gap) before the
+    /// line's end.
+    Behind,
+}
+
+/// Where two consecutive runs of a line meet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Joint {
+    /// The gap between the two runs, which failed no condition.
+    pub gap: RunGap,
+    /// Whether a space was added to [`Line::text`] at this joint: the gap
+    /// [wants one](RunGap::wants_space), and neither side's text is empty or already has
+    /// whitespace there.
+    pub space: bool,
 }
 
 impl Line {
@@ -88,6 +184,10 @@ impl Line {
 /// Distances are fractions of `p`'s drawn size. A run with no drawn size or no advance
 /// direction cannot be measured against: it is alone in its line.
 ///
+/// The grouping decides with the measures it returns: a run joins when its
+/// [`RunGap::failed`] is empty, and the gap is kept on the line, in [`Line::joints`] for a
+/// join and [`Line::before`] for a break.
+///
 /// Every index of `runs` appears in exactly one line, in increasing order within and across
 /// lines. Text object boundaries are ignored: they are not structure.
 ///
@@ -102,16 +202,21 @@ pub fn lines(runs: &[Run], fonts: &Fonts, thresholds: &Thresholds) -> Vec<Line> 
 
     for (index, run) in runs.iter().enumerate() {
         let frame = Frame::of(run);
-        let gap = match (last, frame, lines.last()) {
-            (Some(p), Some(r), Some(line)) => gap(&p, line.end, run, &r, thresholds),
-            _ => None,
+        let before = match (lines.last(), last, frame) {
+            (None, _, _) => Boundary::First,
+            (Some(line), Some(p), Some(r)) => {
+                Boundary::Measured(RunGap::new(&p, line.end, run, &r))
+            }
+            _ => Boundary::Unmeasurable,
         };
-        match (lines.last_mut(), gap) {
-            (Some(line), Some(gap)) => {
+        match (lines.last_mut(), before) {
+            (Some(line), Boundary::Measured(gap)) if gap.failed(thresholds).is_empty() => {
                 line.runs.push(index);
-                if gap > thresholds.space_gap && needs_space(&line.text, run.text()) {
+                let space = gap.wants_space(thresholds) && needs_space(&line.text, run.text());
+                if space {
                     line.text.push(' ');
                 }
+                line.joints.push(Joint { gap, space });
                 line.text.push_str(run.text());
                 line.end = run.end();
                 if length(run.up()) > length(line.up) {
@@ -124,29 +229,13 @@ pub fn lines(runs: &[Run], fonts: &Fonts, thresholds: &Thresholds) -> Vec<Line> 
                 start: run.start(),
                 end: run.end(),
                 up: run.up(),
+                before,
+                joints: Vec::new(),
             }),
         }
         last = frame;
     }
     lines
-}
-
-/// The gap from `end` to the start of `run`, along `p`'s advance direction and as a fraction
-/// of its drawn size, when `run`, of frame `r`, continues a line whose last run has frame `p`
-/// and ends at `end`; `None` when `run` starts a new line.
-fn gap(
-    p: &Frame,
-    end: Point<DefaultUser>,
-    run: &Run,
-    r: &Frame,
-    thresholds: &Thresholds,
-) -> Option<f32> {
-    let parallel = p.parallel(r);
-    let offset = difference(end, run.start());
-    let across = dot(offset, p.normal) / p.size;
-    let along = dot(offset, p.advance) / p.size;
-    (parallel && across.abs() <= thresholds.baseline_tolerance && along >= -thresholds.space_gap)
-        .then_some(along)
 }
 
 /// Whether a wide gap between a line's text so far, `before`, and the text of the run joining
@@ -167,14 +256,37 @@ mod tests {
     use crate::testing::{fonts, runs};
 
     /// The lines of `content`, with the default thresholds, checked to cover every run index
-    /// exactly once, in order.
+    /// exactly once, in order, with a joint that failed nothing between consecutive runs and
+    /// a measured break that failed something before each line.
     fn lines_of(content: &[u8]) -> (Vec<Run>, Vec<Line>) {
         let runs = runs(content);
-        let lines = lines(&runs, &fonts(), &Thresholds::default());
+        let thresholds = Thresholds::default();
+        let lines = lines(&runs, &fonts(), &thresholds);
         let indices: Vec<usize> = lines.iter().flat_map(|l| l.runs.iter().copied()).collect();
         assert_eq!(indices, (0..runs.len()).collect::<Vec<_>>());
-        assert!(lines.iter().all(|l| !l.runs.is_empty()));
+        for line in &lines {
+            assert!(!line.runs.is_empty());
+            assert_eq!(line.joints.len() + 1, line.runs.len(), "{line:?}");
+            for joint in &line.joints {
+                assert!(joint.gap.failed(&thresholds).is_empty(), "{line:?}");
+            }
+            if let Boundary::Measured(gap) = line.before {
+                assert!(!gap.failed(&thresholds).is_empty(), "{line:?}");
+            }
+        }
         (runs, lines)
+    }
+
+    /// The measured gap before `line`.
+    ///
+    /// # Panics
+    ///
+    /// When `line.before` is not [`Boundary::Measured`].
+    fn measured(line: &Line) -> RunGap {
+        match line.before {
+            Boundary::Measured(gap) => gap,
+            ref before => panic!("not measured: {before:?}"),
+        }
     }
 
     fn texts(lines: &[Line]) -> Vec<&str> {
@@ -359,6 +471,90 @@ mod tests {
     fn line_of_one_run_has_the_run_text() {
         let (runs, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET");
         assert_eq!(texts(&lines), [runs[0].text()]);
+    }
+
+    #[test]
+    fn first_line_of_the_page_has_nothing_before() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td (Hello) Tj 0 -14 Td (World) Tj ET");
+        assert_eq!(lines[0].before, Boundary::First);
+    }
+
+    #[test]
+    fn word_gap_joint_measures_the_gap_and_adds_a_space() {
+        let (runs, lines) =
+            lines_of(b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET BT /F1 12 Tf 110 700 Td (World) Tj ET");
+        let [joint] = lines[0].joints.as_slice() else {
+            panic!("{:?}", lines[0].joints);
+        };
+        assert!(joint.gap.parallel);
+        assert!(close(joint.gap.across, 0.0));
+        assert!(close(joint.gap.along, (110.0 - runs[0].end().x) / 12.0));
+        assert!(joint.space);
+    }
+
+    #[test]
+    fn kerned_joint_adds_no_space() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td [(W) 80 (orld)] TJ ET");
+        let [joint] = lines[0].joints.as_slice() else {
+            panic!("{:?}", lines[0].joints);
+        };
+        assert!(close(joint.gap.along, -0.08));
+        assert!(!joint.space);
+    }
+
+    #[test]
+    fn wide_gap_before_a_leading_space_wants_one_but_adds_none() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td [(Hello) -500 ( World)] TJ ET");
+        let [joint] = lines[0].joints.as_slice() else {
+            panic!("{:?}", lines[0].joints);
+        };
+        assert!(joint.gap.wants_space(&Thresholds::default()));
+        assert!(!joint.space);
+    }
+
+    #[test]
+    fn line_break_reports_every_failed_condition() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td (Hello) Tj 0 -14 Td (World) Tj ET");
+        let gap = measured(&lines[1]);
+        assert!(close(gap.across, -14.0 / 12.0));
+        assert_eq!(
+            gap.failed(&Thresholds::default()),
+            [LineCondition::Baseline, LineCondition::Behind]
+        );
+    }
+
+    #[test]
+    fn rotated_run_after_an_upright_one_fails_parallel() {
+        let (_, lines) =
+            lines_of(b"BT /F1 12 Tf 72 700 Td (AB) Tj 0 1 -1 0 88.008 700 Tm (CD) Tj ET");
+        let gap = measured(&lines[1]);
+        assert!(!gap.parallel);
+        assert!(gap
+            .failed(&Thresholds::default())
+            .contains(&LineCondition::Parallel));
+    }
+
+    #[test]
+    fn run_with_no_drawn_size_is_unmeasurable_on_both_sides() {
+        let (_, lines) = lines_of(
+            b"BT /F1 12 Tf 72 700 Td (a) Tj 0 0 0 0 80 700 Tm (b) Tj 1 0 0 1 80 700 Tm (c) Tj ET",
+        );
+        assert_eq!(texts(&lines), ["a", "b", "c"]);
+        assert_eq!(lines[1].before, Boundary::Unmeasurable);
+        assert_eq!(lines[2].before, Boundary::Unmeasurable);
+    }
+
+    #[test]
+    fn failed_follows_the_thresholds() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td (x) Tj 5 Ts (2) Tj ET");
+        let gap = lines[0].joints[0].gap;
+        assert!(close(gap.across, 5.0 / 12.0));
+        let with = |baseline_tolerance| Thresholds {
+            baseline_tolerance,
+            ..Thresholds::default()
+        };
+        assert_eq!(gap.failed(&with(0.4)), [LineCondition::Baseline]);
+        assert!(gap.failed(&with(0.45)).is_empty());
     }
 
     #[test]
