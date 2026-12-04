@@ -8,13 +8,15 @@
 //! The fixtures are not in the repository: Nix generates them (`nix/py-pdf-features.nix`)
 //! and the dev shell names their directory in `LIVRE_PY_PDF_FEATURES`.
 
-use livre::extraction::Rectangle;
+mod testing;
+
 use livre::{
     content::{Font, FontId, Fonts, PageText, Run},
     extraction::{extract, Extract, Name, ReferenceId},
     InMemoryDocument,
 };
-use livre_layout::{group, join, Paragraph, Thresholds};
+use livre_layout::{group, join, Thresholds};
+use testing::check_invariants;
 
 /// The variable naming the directory of the fixtures.
 const FEATURES_VARIABLE: &str = "LIVRE_PY_PDF_FEATURES";
@@ -120,64 +122,9 @@ fn text(name: &str) -> String {
 ///
 /// If the file does not parse, or a page's text or runs give an error.
 fn livre_pages(name: &str) -> Vec<(Vec<Run>, Fonts)> {
-    let path = format!("../livre/tests/resources/{name}.pdf");
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    let doc = InMemoryDocument::extract(&mut bytes.as_slice().as_ref())
-        .unwrap_or_else(|e| panic!("{path} parses: {e:?}"));
-    let pages = doc.pages().expect("the page tree resolves");
-    pages
-        .iter()
-        .map(|page| {
-            let text = page.text(&doc).expect("the page's text resolves");
-            let runs = text
-                .runs()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap_or_else(|e| panic!("{path}: the runs give an error: {e:?}"));
-            (runs, text.fonts().clone())
-        })
-        .collect()
-}
-
-/// Whether `outer` contains `inner`, up to rounding.
-fn contains(outer: &Rectangle, inner: &Rectangle) -> bool {
-    const EPSILON: f32 = 1e-3;
-    outer.xmin <= inner.xmin + EPSILON
-        && outer.ymin <= inner.ymin + EPSILON
-        && outer.xmax >= inner.xmax - EPSILON
-        && outer.ymax >= inner.ymax - EPSILON
-}
-
-/// Checks the invariants of [`group`] on `runs`, and returns the paragraphs.
-///
-/// Every run index appears in exactly one line, the paragraphs come in the order of their
-/// first run, no line or paragraph is empty, and every line lies within its paragraph.
-fn check_invariants(context: &str, runs: &[Run], fonts: &Fonts) -> Vec<Paragraph> {
-    let paragraphs = group(runs, fonts, &Thresholds::default());
-
-    // In order as well as each once: lines and paragraphs keep the order of the runs.
-    let indices: Vec<usize> = paragraphs
-        .iter()
-        .flat_map(|p| &p.lines)
-        .flat_map(|line| line.runs.iter().copied())
-        .collect();
-    assert_eq!(indices, (0..runs.len()).collect::<Vec<_>>(), "{context}");
-
-    let firsts: Vec<usize> = paragraphs
-        .iter()
-        .map(|p| p.lines.first().and_then(|line| line.runs.first()).copied())
-        .collect::<Option<_>>()
-        .unwrap_or_else(|| panic!("{context}: an empty paragraph or line"));
-    assert!(firsts.is_sorted_by(|a, b| a < b), "{context}: {firsts:?}");
-
-    for paragraph in &paragraphs {
-        assert!(!paragraph.lines.is_empty(), "{context}");
-        let bounds = paragraph.bounds();
-        for line in &paragraph.lines {
-            assert!(!line.runs.is_empty(), "{context}");
-            assert!(contains(&bounds, &line.bounds()), "{context}: {line:?}");
-        }
-    }
-    paragraphs
+    testing::pages(std::path::Path::new(&format!(
+        "../livre/tests/resources/{name}.pdf"
+    )))
 }
 
 /// The benchmark's `normalize`: drops the invisible marks of text direction, then joins

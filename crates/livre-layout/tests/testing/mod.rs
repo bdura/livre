@@ -1,0 +1,87 @@
+//! Helpers the integration tests share: reading a document's pages, and the invariants of
+//! the grouping.
+
+use std::path::Path;
+
+use livre::extraction::Rectangle;
+use livre::{
+    content::{Fonts, Run},
+    extraction::Extract,
+    InMemoryDocument,
+};
+use livre_layout::{group, Paragraph, Thresholds};
+
+/// The runs and fonts of every page of the PDF at `path`, in page order.
+///
+/// # Panics
+///
+/// If the file cannot be read or does not parse, or a page's text or runs give an error.
+pub fn pages(path: &Path) -> Vec<(Vec<Run>, Fonts)> {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let path = path.display();
+    let doc = InMemoryDocument::extract(&mut bytes.as_slice().as_ref())
+        .unwrap_or_else(|e| panic!("{path} parses: {e:?}"));
+    let pages = doc.pages().expect("the page tree resolves");
+    pages
+        .iter()
+        .enumerate()
+        .map(|(index, page)| {
+            let number = index + 1;
+            let text = page
+                .text(&doc)
+                .unwrap_or_else(|e| panic!("{path}, page {number}: the text resolves: {e:?}"));
+            let runs = text
+                .runs()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap_or_else(|e| panic!("{path}, page {number}: the runs give an error: {e:?}"));
+            (runs, text.fonts().clone())
+        })
+        .collect()
+}
+
+/// Whether `outer` contains `inner`, up to rounding.
+fn contains(outer: &Rectangle, inner: &Rectangle) -> bool {
+    const EPSILON: f32 = 1e-3;
+    outer.xmin <= inner.xmin + EPSILON
+        && outer.ymin <= inner.ymin + EPSILON
+        && outer.xmax >= inner.xmax - EPSILON
+        && outer.ymax >= inner.ymax - EPSILON
+}
+
+/// Checks the invariants of [`group`] on `runs`, with the default thresholds, and returns
+/// the paragraphs.
+///
+/// Every run index appears in exactly one line, the paragraphs come in the order of their
+/// first run, no line or paragraph is empty, and every line lies within its paragraph.
+///
+/// # Panics
+///
+/// On the first invariant broken, with `context` in the message.
+pub fn check_invariants(context: &str, runs: &[Run], fonts: &Fonts) -> Vec<Paragraph> {
+    let paragraphs = group(runs, fonts, &Thresholds::default());
+
+    // In order as well as each once: lines and paragraphs keep the order of the runs.
+    let indices: Vec<usize> = paragraphs
+        .iter()
+        .flat_map(|p| &p.lines)
+        .flat_map(|line| line.runs.iter().copied())
+        .collect();
+    assert_eq!(indices, (0..runs.len()).collect::<Vec<_>>(), "{context}");
+
+    let firsts: Vec<usize> = paragraphs
+        .iter()
+        .map(|p| p.lines.first().and_then(|line| line.runs.first()).copied())
+        .collect::<Option<_>>()
+        .unwrap_or_else(|| panic!("{context}: an empty paragraph or line"));
+    assert!(firsts.is_sorted_by(|a, b| a < b), "{context}: {firsts:?}");
+
+    for paragraph in &paragraphs {
+        assert!(!paragraph.lines.is_empty(), "{context}");
+        let bounds = paragraph.bounds();
+        for line in &paragraph.lines {
+            assert!(!line.runs.is_empty(), "{context}");
+            assert!(contains(&bounds, &line.bounds()), "{context}: {line:?}");
+        }
+    }
+    paragraphs
+}

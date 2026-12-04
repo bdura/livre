@@ -37,8 +37,11 @@
         inherit (pkgs) lib;
         inherit craneLib;
       };
+
+      # The demo offers it, the tests read it: built once for both.
+      layoutSample = import ./nix/layout-sample.nix {inherit pkgs;};
     in {
-      inherit pkgs toolchain craneLib src;
+      inherit pkgs toolchain craneLib src layoutSample;
 
       craneLibMsrv = (crane.mkLib pkgs).overrideToolchain (_: toolchain.msrv);
 
@@ -54,7 +57,7 @@
       };
 
       demo = import ./nix/demo.nix {
-        inherit pkgs craneLib src;
+        inherit pkgs craneLib src layoutSample;
         rev = self.rev or self.dirtyRev or "unknown";
       };
     };
@@ -88,6 +91,7 @@
       toolchain,
       corpus,
       pyPdfFeatures,
+      layoutSample,
       ...
     }: {
       default = pkgs.mkShell {
@@ -110,6 +114,8 @@
         LIVRE_BENCH_CORPUS = "${corpus}";
         # The directory of py-pdf feature PDFs the `livre-layout` tests read.
         LIVRE_PY_PDF_FEATURES = "${pyPdfFeatures}";
+        # The layout sample the `livre-layout` tests read.
+        LIVRE_LAYOUT_SAMPLE = "${layoutSample}/layout.pdf";
       };
     });
   };
