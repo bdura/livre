@@ -24,13 +24,17 @@ export type ThresholdField = keyof Thresholds;
 /** How the strip shows one threshold. */
 export interface ThresholdSpec {
   field: ThresholdField;
+  /** The short name shown beside the slider; `title` is the tooltip explaining it. */
   label: string;
   /** What the threshold bounds: the field's doc comment in `livre-layout`, shortened. */
   title: string;
   /** The parameter carrying the value in the page's address. */
   param: string;
+  /** The slider's lowest value. */
   min: number;
+  /** The slider's highest value. */
   max: number;
+  /** The slider's increment, which also sets the precision values are rounded to. */
   step: number;
 }
 

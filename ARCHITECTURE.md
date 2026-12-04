@@ -161,7 +161,7 @@ and the root manifest only lists the members and their shared package metadata.
     ├── corpus.toml            # The benchmark's real-world PDFs: URL and hash of each
     ├── corpus.nix             # `packages.bench-corpus`: fetches them, adds a qpdf object-stream rewrite
     ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures, banner and favicon
-    ├── demo-test.nix          # Runs the built site's wasm bindings and run geometry under Node
+    ├── demo-test.nix          # Tests the built site under Node: bindings, run and break geometry, levels, thresholds, histogram, the layout sample end to end
     ├── fixtures.nix           # Generated test fixtures, written by the app and compared by a check
     ├── layout-sample.typ      # The layout sample's source: a page of prose, then a page per case the grouping meets
     ├── layout-sample.nix      # Typesets it with Typst into `layout.pdf`, for the `livre-layout` tests and the demo
@@ -378,10 +378,10 @@ so the rules hold whatever the page's units and orientation:
    lies below it by more than zero and at most `max_leading`, and their drawn
    sizes differ by at most `size_tolerance`.
 
-Both rules decide with the measure they return: at each boundary the step
-measures a `RunGap` (rule 1) or a `LineStep` (rule 3), and joins exactly when its
-`failed(thresholds)` is empty. There is one code path, so what a caller reads on
-the output is what the grouping saw.
+The two grouping rules, 1 and 3, decide with the measure they return:
+at each boundary the step measures a `RunGap` (rule 1) or a `LineStep` (rule 3),
+and joins exactly when its `failed(thresholds)` is empty. There is one code path,
+so what a caller reads on the output is what the grouping saw.
 
 `Thresholds` holds the five knobs, `#[non_exhaustive]` with public fields;
 the defaults (0.5, 0.2, 0.5, 2.0 and 0.05) are starting values, not tuned ones.
@@ -627,9 +627,9 @@ is only read through the loop over `text_objects()`.
 - **Create a custom builder**: Implement the `Builder` trait for your type to
   provide a custom reference resolution strategy.
 - **Change a grouping rule or threshold**: in `crates/livre-layout/`, the rule's
-  module (`lines.rs` or `paragraphs.rs`) and its tests, then `tests/features.rs`:
-  and `tests/sample.rs`: a known miss that starts passing has its assertion flipped.
-  A rule decides only through its measure's `failed`, so a new condition
+  module (`lines.rs` or `paragraphs.rs`) and its tests, then `tests/features.rs`
+  and `tests/sample.rs`, where a known miss that starts passing has its assertion
+  flipped. A rule decides only through its measure's `failed`, so a new condition
   is a variant of `LineCondition` or `ParagraphCondition` pushed there,
   measured on `RunGap` or `LineStep` if it needs a new value. For the demo,
   the condition is mirrored in the DTO's enum (`crates/livre-wasm/src/dto.rs`)

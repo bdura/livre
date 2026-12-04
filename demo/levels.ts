@@ -1,11 +1,11 @@
 // What the level switch outlines on the PDF and how it cuts the panel's text, free of the
 // DOM so that Node can test it.
 //
-// `livre-layout` gives each line its baseline, from `start` to `end`, and `up`, the size
-// of its first run as drawn. A line is outlined as the parallelogram those span, so a
-// rotated or skewed line keeps its slant. A paragraph is outlined as the upright
-// rectangle around its lines, drawn in the viewport so that it stays upright on screen
-// whatever the page's rotation.
+// `livre-layout` gives each line its baseline, from `start` to `end`, and `up`, that of
+// its run with the largest drawn size, the first one on a tie. A line is outlined as the
+// parallelogram those span, so a rotated or skewed line keeps its slant. A paragraph is
+// outlined as the upright rectangle around its lines, drawn in the viewport so that it
+// stays upright on screen whatever the page's rotation.
 //
 // A boundary, between two runs or two lines, reads as a table of its measures against
 // their thresholds and a label naming the conditions it failed; a tally counts a page's
@@ -28,6 +28,7 @@ import type { Corners, Point } from "./run-geometry.js";
 /** What the overlay outlines and how the panel cuts the text. */
 export type Level = "runs" | "lines" | "paragraphs";
 
+/** Every level, in the order of the switch's radio buttons: finest first. */
 export const LEVELS: readonly Level[] = ["runs", "lines", "paragraphs"];
 
 /** Whether `value` names a level, as a radio button of the switch carries it. */
@@ -79,6 +80,7 @@ export function paragraphRect(lines: LineGeometry[], toViewport: ToViewport): Re
 export interface LayoutShapes {
   /** Each line's shape, mapped to the viewport. */
   lines: Corners[];
+  /** Each paragraph's upright rectangle, in the viewport. */
   paragraphs: Rect[];
 }
 

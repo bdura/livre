@@ -157,10 +157,20 @@ pub enum Stage {
 /// previous run's or line's drawn size; `size_tolerance` is a relative difference.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Tsify)]
 pub struct Thresholds {
+    /// How far a run's start may lie from the line's baseline, across it, for the run to join
+    /// the line. A fraction of the previous run's drawn size.
     pub baseline_tolerance: f32,
+    /// The gap along the baseline above which a space separates two runs; a gap backwards by
+    /// more than this starts a new line. A fraction of the previous run's drawn size.
     pub space_gap: f32,
+    /// How far a line's start may lie from the previous line's start, along the baseline, for
+    /// the line to join its paragraph. A fraction of the previous line's drawn size.
     pub alignment_tolerance: f32,
+    /// How far below the previous line a line may lie, across the baseline, for the line to
+    /// join its paragraph. A fraction of the previous line's drawn size.
     pub max_leading: f32,
+    /// How much two consecutive lines' drawn sizes may differ for them to share a paragraph.
+    /// A relative difference between the two sizes.
     pub size_tolerance: f32,
 }
 
@@ -190,7 +200,9 @@ pub struct Line {
     pub end: Point,
     /// The `up` vector of the line's run with the largest drawn size.
     pub up: Point,
-    /// What broke the line from the run before it.
+    /// What precedes the line: `first` for the page's first line, `unmeasurable` when the
+    /// previous run or this line's first run has no drawn size or no direction, and otherwise
+    /// the gap that broke the line.
     pub before: Boundary<RunGap>,
     /// One per run after the first: `joints[i]` lies between `runs[i]` and `runs[i + 1]`.
     pub joints: Vec<Joint>,
@@ -201,7 +213,9 @@ pub struct Line {
 pub struct Paragraph {
     /// Indices into [`Layout::lines`], increasing and consecutive.
     pub lines: Vec<usize>,
-    /// What broke the paragraph from the line before it.
+    /// What precedes the paragraph: `first` for the page's first paragraph, `unmeasurable`
+    /// when the previous line or this paragraph's first line has no drawn size, and otherwise
+    /// the step that broke the paragraph.
     pub before: Boundary<LineStep>,
     /// One per line after the first: `joints[i]` lies between `lines[i]` and `lines[i + 1]`.
     pub joints: Vec<LineStep>,

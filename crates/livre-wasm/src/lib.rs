@@ -1,8 +1,9 @@
 //! The wasm glue behind livre's browser demo: a PDF is opened once, then each page the
 //! page shows is turned into the [`Page`] it draws.
 //!
-//! [`Document`] and [`analyze()`] are plain Rust and run natively; only `PdfDocument`,
-//! `default_thresholds` and `version`, built for wasm32 alone, need a JS runtime.
+//! [`Document`], [`analyze()`] and [`default_thresholds()`] are plain Rust and run natively;
+//! only their JS bindings (`PdfDocument`, `default_thresholds` and `version`), built for
+//! wasm32 alone, need a JS runtime.
 
 mod analyze;
 pub mod dto;
