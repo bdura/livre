@@ -16,8 +16,14 @@ do, many sites don't; a strip then says so). github.com does not, so a link to a
 file page there (`/blob/` or `/raw/`) is fetched from `raw.githubusercontent.com`
 instead. The link goes in the address as `?url=`, and the page shown past the
 first as `?page=`, so `…/livre/?url=https://…/file.pdf&page=3` opens that document
-at that page and can be shared, in a bug report say. The files and links opened
-join the samples in the document menu. Only the shown document is kept in memory:
+at that page and can be shared, in a bug report say. The grouping thresholds
+that differ from `livre-layout`'s defaults go there too, as `baseline`, `space`,
+`alignment`, `leading` and `size` (`&alignment=0.8&leading=2.6`), so the link
+groups the page as it was on screen; a value out of its slider's range is clamped,
+one that is not a number ignored. Nothing is stored in the browser: the address
+is the only memory. The strip's "copy" button gives the changed values as Rust,
+ready for `livre-layout`'s `Thresholds`. The files and links opened join the
+samples in the document menu. Only the shown document is kept in memory:
 switching back to a file reads it from disk again (a strip asks to open it again
 if it moved or changed), and to a link fetches it again.
 

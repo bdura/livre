@@ -29,7 +29,13 @@ import {
   showPage,
 } from "./inspector.js";
 import type { Level } from "./levels.js";
-import { mountThresholds } from "./thresholds.js";
+import {
+  mountCopy,
+  mountThresholds,
+  readThresholds,
+  rustSnippet,
+  writeThresholds,
+} from "./thresholds.js";
 
 // Pinned: pdf.js changes its API across majors. The worker must be the same version, and
 // `pdfjs.d.ts` describes this one.
@@ -75,6 +81,8 @@ const ui = {
   countItems: $("count-items", HTMLDivElement),
   thresholds: $("thresholds", HTMLDivElement),
   thresholdsReset: $("thresholds-reset", HTMLButtonElement),
+  thresholdsCopy: $("thresholds-copy", HTMLButtonElement),
+  thresholdsSnippet: $("thresholds-snippet", HTMLTextAreaElement),
 };
 
 /** Everything the page knows about the loaded document. */
@@ -104,8 +112,8 @@ interface State {
   /** What livre's layer outlines, as the level switch says. */
   level: Level;
   /**
-   * What `livre-layout` groups the page under: its defaults until the strip changes them.
-   * Not the document's: they stay as set across pages and documents.
+   * What `livre-layout` groups the page under: its defaults, but for those the address or
+   * the strip changes. Not the document's: they stay as set across pages and documents.
    */
   thresholds: Thresholds;
   /**
@@ -117,6 +125,9 @@ interface State {
 
 // Before the state: it reads the default thresholds from the wasm module.
 await init();
+
+/** `livre-layout`'s own thresholds, which the address and the Rust snippet are relative to. */
+const defaults = default_thresholds();
 
 export const state: State = {
   name: null,
@@ -131,7 +142,8 @@ export const state: State = {
   viewport: null,
   zoom: 1,
   level: selectedLevel(),
-  thresholds: default_thresholds(),
+  // From the address, before the first page is shown, so its first layout uses them.
+  thresholds: readThresholds(new URLSearchParams(window.location.search), defaults),
   layout: null,
 };
 
@@ -180,7 +192,11 @@ function layOut(): Layout | null {
 }
 
 // Regrouping only: the page's runs stay with livre, a slider never reads the page again.
-mountThresholds(ui.thresholds, ui.thresholdsReset, state.thresholds, default_thresholds(), regroup);
+mountThresholds(ui.thresholds, ui.thresholdsReset, state.thresholds, defaults, () => {
+  regroup();
+  syncAddress();
+});
+mountCopy(ui.thresholdsCopy, ui.thresholdsSnippet, () => rustSnippet(state.thresholds, defaults));
 
 // Drawn whatever livre made of the page: it is the reference livre is judged against.
 overlays.push(async (svg, { pdf, pageNumber, viewport }) => {
@@ -415,8 +431,9 @@ function linkName(url: string): string {
 }
 
 /**
- * Keep `?url=` and `?page=` in the address bar in step with the shown document and page,
- * so a linked PDF can be shared open at a page. Page 1 goes without `?page=`.
+ * Keep `?url=`, `?page=` and the thresholds in the address bar in step with the shown
+ * document, page and grouping, so a linked PDF can be shared open at a page, grouped as on
+ * screen. Page 1 goes without `?page=`, a default threshold without its parameter.
  */
 function syncAddress(): void {
   const { link, pageNumber } = state;
@@ -425,6 +442,7 @@ function syncAddress(): void {
   else address.searchParams.set("url", link);
   if (pageNumber === 1) address.searchParams.delete("page");
   else address.searchParams.set("page", String(pageNumber));
+  writeThresholds(address.searchParams, state.thresholds, defaults);
   window.history.replaceState(null, "", address);
 }
 

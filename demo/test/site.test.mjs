@@ -339,7 +339,8 @@ test("a run index past the end lies in no group", () => {
   assert.deepEqual(groupRuns(layout, "paragraphs", layout.paragraphs.length), []);
 });
 
-const { THRESHOLDS, changedThresholds } = await import(join(site, "thresholds.js"));
+const { THRESHOLDS, changedThresholds, readThresholds, rustSnippet, writeThresholds } =
+  await import(join(site, "thresholds.js"));
 
 test("the page has a slider for every threshold of livre-layout, and no other", () => {
   const fields = THRESHOLDS.map(({ field }) => field).sort();
@@ -364,6 +365,69 @@ test("the thresholds that differ from the defaults, at the step's precision", ()
     changedThresholds({ ...defaults, max_leading: 2.6, alignment_tolerance: 0.8 }, defaults),
     ["alignment_tolerance", "max_leading"],
   );
+});
+
+test("the address carries only the thresholds that differ, and reads them back", () => {
+  const defaults = default_thresholds();
+  const none = new URLSearchParams();
+  writeThresholds(none, defaults, defaults);
+  assert.equal(none.toString(), "");
+
+  const one = new URLSearchParams("url=https%3A%2F%2Fexample.org%2Fa.pdf&page=3");
+  const changed = { ...defaults, alignment_tolerance: 0.8 };
+  writeThresholds(one, changed, defaults);
+  assert.deepEqual(
+    [...one],
+    [
+      ["url", "https://example.org/a.pdf"],
+      ["page", "3"],
+      ["alignment", "0.8"],
+    ],
+  );
+  assert.deepEqual(changedThresholds(readThresholds(one, defaults), changed), []);
+
+  // Back to its default, the parameter leaves the address.
+  writeThresholds(one, defaults, defaults);
+  assert.equal(one.get("alignment"), null);
+  assert.equal(one.get("page"), "3");
+});
+
+test("unparsable thresholds in the address are ignored, out-of-range ones clamped", () => {
+  const defaults = default_thresholds();
+  const leading = THRESHOLDS.find(({ param }) => param === "leading");
+  const read = (search) => readThresholds(new URLSearchParams(search), defaults).max_leading;
+  assert.equal(read("leading=abc"), defaults.max_leading);
+  assert.equal(read("leading="), defaults.max_leading);
+  assert.equal(read("leading=99"), leading.max);
+
+  const params = new URLSearchParams("page=2&leading=99&other=x");
+  const thresholds = readThresholds(params, defaults);
+  assert.deepEqual(changedThresholds(thresholds, defaults), ["max_leading"]);
+  writeThresholds(params, thresholds, defaults);
+  assert.equal(params.get("other"), "x");
+  assert.equal(params.get("leading"), "5");
+});
+
+test("the Rust snippet assigns the changed fields of Thresholds::default()", () => {
+  const defaults = default_thresholds();
+  assert.equal(rustSnippet(defaults, defaults), "let thresholds = Thresholds::default();");
+  const snippet = rustSnippet(
+    { ...defaults, max_leading: 2.6, alignment_tolerance: 0.8 },
+    defaults,
+  );
+  assert.equal(
+    snippet,
+    [
+      "let mut thresholds = Thresholds::default();",
+      "thresholds.alignment_tolerance = 0.8;",
+      "thresholds.max_leading = 2.6;",
+    ].join("\n"),
+  );
+  const fields = [...snippet.matchAll(/^thresholds\.(\w+) = /gm)].map((match) => match[1]);
+  assert.deepEqual(fields, ["alignment_tolerance", "max_leading"]);
+  for (const field of fields) assert.ok(Object.hasOwn(defaults, field), field);
+  // A whole value is still an f32 literal.
+  assert.match(rustSnippet({ ...defaults, max_leading: 3 }, defaults), /max_leading = 3\.0;$/);
 });
 
 /** The thresholds at their defaults but `field`, at its slider's maximum. */

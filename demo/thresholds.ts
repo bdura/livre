@@ -1,6 +1,7 @@
 // The threshold strip: a slider per field of `livre-layout`'s `Thresholds`, regrouping the
-// page as it moves. The table and `changedThresholds` are free of the DOM so that Node can
-// test them; the strip is built only when `mountThresholds` is called.
+// page as it moves, and a button copying the changed values as Rust. The table and the
+// functions over it (changed fields, address parameters, the Rust snippet) are free of the
+// DOM so that Node can test them; the strip is built only when `mountThresholds` is called.
 //
 // Defaults are never written here: they come from wasm's `default_thresholds()`, passed to
 // `mountThresholds`, so the page always starts from `livre-layout`'s own values.
@@ -100,13 +101,100 @@ function decimals(step: number): number {
  * table's order. The defaults are f32 values read in JavaScript, so a step's noise is no
  * difference.
  */
-export function changedThresholds(
-  thresholds: Thresholds,
-  defaults: Thresholds,
-): ThresholdField[] {
+export function changedThresholds(thresholds: Thresholds, defaults: Thresholds): ThresholdField[] {
   return THRESHOLDS.filter(
     ({ field, step }) => steps(thresholds[field], step) !== steps(defaults[field], step),
   ).map(({ field }) => field);
+}
+
+/** `value` on `spec`'s range and step, in its shortest decimal form: "0.8", "5". */
+function shortest(value: number, spec: ThresholdSpec): string {
+  return String(clampThreshold(value, spec));
+}
+
+/**
+ * Put in `params` a parameter per threshold that differs from `defaults`, and remove those
+ * of the others, so a link carries what is on screen and nothing more. Other parameters are
+ * left alone.
+ */
+export function writeThresholds(
+  params: URLSearchParams,
+  thresholds: Thresholds,
+  defaults: Thresholds,
+): void {
+  const differing = new Set(changedThresholds(thresholds, defaults));
+  for (const spec of THRESHOLDS) {
+    if (differing.has(spec.field)) params.set(spec.param, shortest(thresholds[spec.field], spec));
+    else params.delete(spec.param);
+  }
+}
+
+/**
+ * The thresholds `params` gives: `defaults`, but for the parameters holding a number, which
+ * are clamped to their slider's range. A parameter holding anything else is ignored.
+ */
+export function readThresholds(params: URLSearchParams, defaults: Thresholds): Thresholds {
+  const thresholds = { ...defaults };
+  for (const spec of THRESHOLDS) {
+    const text = params.get(spec.param)?.trim();
+    // `Number("")` is 0: an empty parameter is no value, not the minimum.
+    if (!text) continue;
+    const value = Number(text);
+    if (Number.isFinite(value)) thresholds[spec.field] = clampThreshold(value, spec);
+  }
+  return thresholds;
+}
+
+/**
+ * Rust building `thresholds` from `livre-layout`'s `Thresholds::default()`, a line per field
+ * that differs from `defaults`. `Thresholds` is `#[non_exhaustive]`: outside its crate it
+ * cannot be written as a literal, only assigned field by field.
+ */
+export function rustSnippet(thresholds: Thresholds, defaults: Thresholds): string {
+  const changed = changedThresholds(thresholds, defaults);
+  if (changed.length === 0) return "let thresholds = Thresholds::default();";
+  const assignments = THRESHOLDS.filter(({ field }) => changed.includes(field)).map((spec) => {
+    const value = shortest(thresholds[spec.field], spec);
+    // `2` is an integer literal in Rust, which an `f32` field refuses.
+    return `thresholds.${spec.field} = ${value.includes(".") ? value : `${value}.0`};`;
+  });
+  return ["let mut thresholds = Thresholds::default();", ...assignments].join("\n");
+}
+
+/**
+ * Make `button` copy `snippet()` to the clipboard, saying "copied" for a moment. Where the
+ * browser refuses the clipboard, `fallback` shows the snippet selected instead, for the
+ * visitor to copy, until it loses focus.
+ */
+export function mountCopy(
+  button: HTMLButtonElement,
+  fallback: HTMLTextAreaElement,
+  snippet: () => string,
+): void {
+  const label = button.textContent;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  button.addEventListener("click", async () => {
+    const text = snippet();
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      fallback.value = text;
+      fallback.rows = text.split("\n").length;
+      fallback.hidden = false;
+      fallback.focus();
+      fallback.select();
+      return;
+    }
+    fallback.hidden = true;
+    clearTimeout(timer);
+    button.textContent = "copied";
+    timer = setTimeout(() => {
+      button.textContent = label;
+    }, 1200);
+  });
+  fallback.addEventListener("blur", () => {
+    fallback.hidden = true;
+  });
 }
 
 /** One row of the strip. */
@@ -213,7 +301,9 @@ export function mountThresholds(
     number.setAttribute("aria-label", `${spec.label}, value`);
 
     // `input`, not only `change`: the page regroups while the slider moves.
-    range.addEventListener("input", () => set(spec.field, clampThreshold(range.valueAsNumber, spec)));
+    range.addEventListener("input", () =>
+      set(spec.field, clampThreshold(range.valueAsNumber, spec)),
+    );
     number.addEventListener("input", () => {
       // A field emptied or half typed ("0.") holds no number yet: wait for one.
       if (number.value === "" || !Number.isFinite(number.valueAsNumber)) return;

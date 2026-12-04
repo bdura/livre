@@ -56,6 +56,18 @@ pub use paragraphs::{paragraphs, LineStep, Paragraph, ParagraphCondition};
 /// fields are fractions of that size, so they hold whatever the page's units and orientation.
 ///
 /// The defaults are starting values, to be tuned on real documents, not settled ones.
+///
+/// The struct is `#[non_exhaustive]`, so other values start from the defaults and are
+/// assigned field by field, the form the demo's "copy" button gives:
+///
+/// ```
+/// use livre_layout::Thresholds;
+///
+/// let mut thresholds = Thresholds::default();
+/// thresholds.alignment_tolerance = 0.8;
+/// thresholds.max_leading = 2.6;
+/// # assert_ne!(thresholds, Thresholds::default());
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Thresholds {
