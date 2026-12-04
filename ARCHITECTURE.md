@@ -76,10 +76,16 @@ The system is designed as a layered architecture:
    Composite (`Type0`) fonts split strings by their encoding CMap's codespace
    ranges, map each code to a CID for the descendant CIDFont's widths, and decode
    through `/ToUnicode` only. A font's `WritingMode`, horizontal or vertical,
-   owns the advance arithmetic of 9.4.4: `show` and `TJ` go through it,
-   so a vertical font's glyphs advance down the page. Matrices and points
-   are typed by coordinate space (`Glyph`, `Text`, `User`, `DefaultUser`).
-   This is the highest-level layer for extracting human-readable content.
+   owns the advance arithmetic of 9.4.4: showing a string and `TJ` offsets go
+   through it, so a vertical font's glyphs advance down the page. Matrices and
+   points are typed by coordinate space (`Glyph`, `Text`, `User`, `DefaultUser`).
+   This is the highest-level layer of `livre` itself: it reports what the PDF says,
+   one run per shown string, and adds no space or line break.
+
+Above it, in its own crate, `livre-layout` groups a page's runs into lines
+and paragraphs and joins them as plain text. Every guess lives there: `livre`
+holds the facts a PDF states, `livre-layout` the heuristics built from them,
+through `livre`'s public API only.
 
 The library deliberately does **not** render PDFs or edit PDFs. It focuses solely
 on reading and extracting data from existing PDF files in a type-safe manner.
@@ -256,7 +262,7 @@ and the root manifest only lists the members and their shared package metadata.
 ├── examples/                  # Runnable examples
 │   ├── content.rs            # Extract raw content streams
 │   ├── doc.rs               # Parse document and extract page content
-│   ├── text.rs              # Extract text operators from pages
+│   ├── text.rs              # Print each page's text through `PageText::runs`, a line per text object
 │   └── text_objects.rs       # Work with text objects
 │
 ├── benches/                   # Extraction benchmark over the corpus of `LIVRE_BENCH_CORPUS`
@@ -318,6 +324,84 @@ files drift from what it produces.
 crate's own tests into `.bin` blobs under `tables/`, which are committed
 and embedded with `include_bytes!`, so the crate needs no build script.
 The tests fail when a committed blob no longer matches its source.
+
+### `crates/livre-layout/`
+
+```text
+├── src/
+│   ├── lib.rs            # Crate docs, the exports, Thresholds and its starting values
+│   ├── geometry.rs       # Vector arithmetic livre leaves to its users; Frame: advance, normal, drawn size
+│   ├── lines.rs          # Rule 1 and 2: Line, `lines`, the synthesised spaces, Line::bounds
+│   ├── paragraphs.rs     # Rule 3: Paragraph, `paragraphs`, Paragraph::text and bounds
+│   ├── group.rs          # `group` (lines, then paragraphs) and `join`
+│   └── testing.rs        # Test-only: a content stream turned into runs over a Helvetica /F1
+├── tests/
+│   └── features.rs       # The py-pdf text features through group and join; the invariants on every fixture
+├── README.md
+└── CHANGELOG.md
+```
+
+**The boundary.** `livre` reports what a PDF states: each run's position, font,
+text and text object. A PDF does not say which words, lines or paragraphs its
+glyphs form, so anything built from runs is a guess, and every guess lives in
+this crate. It depends on `livre` alone and reads it through its public API only;
+when a rule needs a fact `livre` does not expose, the accessor is added to `livre`,
+not computed here from private state.
+
+**Two steps.** `lines(runs, fonts, thresholds)` takes a page's runs in content stream
+order, as `PageText::runs` gives them, and groups consecutive runs into `Line`s;
+`paragraphs(lines, thresholds)` takes those lines and groups consecutive ones into
+`Paragraph`s. `group` chains the two, and `join` turns paragraphs into plain text:
+lines joined by a line feed, paragraphs by a blank line. `fonts` is not read yet;
+it is in the signature for later rules on font metrics. Every measure is taken in
+the frame of the previous run or line (its advance direction, the unit vector of
+its `up`, the length of `up` as its drawn size) and divided by that drawn size,
+so the rules hold whatever the page's units and orientation:
+
+1. A run joins the current line when its advance direction is parallel to the
+   previous run's within about a degree, it starts within `baseline_tolerance`
+   of the previous run's end across the baseline, and no more than `space_gap`
+   behind it along the baseline. Kerning steps back a little; a longer jump back,
+   as in overprinted bold, starts a new line.
+2. Between two runs of a line further apart than `space_gap`, the line's text
+   gets one U+0020, unless either side is empty or already whitespace there.
+3. A line joins the current paragraph when it is parallel to the previous line,
+   starts within `alignment_tolerance` of its start along the baseline,
+   lies below it by more than zero and at most `max_leading`, and their drawn
+   sizes differ by at most `size_tolerance`.
+
+`Thresholds` holds the five knobs, `#[non_exhaustive]` with public fields;
+the defaults (0.5, 0.2, 0.5, 2.0 and 0.05) are starting values, not tuned ones.
+
+**What the output points at.** A `Line` holds the indices of its runs into the slice
+given to `lines`, its own `text` (the runs' texts with the synthesised spaces,
+which no index points at), the start of its first run, the end of its last and the
+`up` of its largest run. A `Paragraph` owns its lines. Neither borrows the runs:
+the caller keeps the slice to look a run up. Every run index appears in exactly
+one line, increasing within and across lines.
+
+**The order is the stream's.** Lines and paragraphs come in the order of
+their first run, which is the order the PDF draws them in, not reading order:
+two columns written row by row interleave, right-to-left text comes out as it is
+shown. Text object boundaries are ignored, since producers break them anywhere.
+`join` sorts nothing; a caller wanting another order sorts the paragraphs,
+by `Paragraph::bounds` for instance, first.
+
+**Known misses**: reading order across columns, right-to-left text and overprinted
+copies (both kept), each asserted as failing on its fixture so that a fix shows;
+and, since rule 3 only sees left alignment, a first-line indent, which splits
+a paragraph after its first line (a unit test of `paragraphs.rs`), and centred
+or right-aligned text, a paragraph per line.
+
+**The fixtures** are nine text features of the py-pdf benchmark, each isolating
+one feature of extraction, written by its `pdf_benchmark/features.py` at a
+pinned commit through `nix/py-pdf-features.nix`. They are never committed:
+the tests read them from `LIVRE_PY_PDF_FEATURES` (see **Test documents**).
+Six give the benchmark's expected text through `group` and `join`; "Two columns",
+"Right to left" and "Fake bold" are asserted as failing. Eight of them write
+their font inline in `/Resources /Font`, which `Page::fonts` leaves out,
+so `tests/features.rs` supplies that Helvetica when a page has no font. The
+invariants are checked on every one of them and on `livre`'s multi-run fixtures.
 
 ### `crates/livre-wasm/`
 
@@ -480,6 +564,10 @@ is only read through the loop over `text_objects()`.
   hooks and the scoped builder need no change.
 - **Create a custom builder**: Implement the `Builder` trait for your type to
   provide a custom reference resolution strategy.
+- **Change a grouping rule or threshold**: in `crates/livre-layout/`, the rule's
+  module (`lines.rs` or `paragraphs.rs`) and its tests, then `tests/features.rs`:
+  a known miss that starts passing has its assertion flipped. A new threshold is
+  a field of `Thresholds` with its default in `lib.rs`.
 - **Update the font data**: Replace the file under `crates/livre-font-data/data/`,
   then follow the crate's README to rebuild the blobs.
 - **Run the benchmark**: Inside the dev shell (`nix develop`), which sets

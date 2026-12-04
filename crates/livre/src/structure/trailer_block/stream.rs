@@ -242,7 +242,7 @@ mod tests {
     }
 
     #[rstest]
-    // No third field: rows are three bytes, compressed objects are still read.
+    // No third field: rows are three bytes, and type-2 rows still give `Compressed`.
     #[case(1, 0, &[0x01, 0x00, 0x0e, 0x00, 0x00, 0x0f], vec![Some(RefLocation::Plain(14)), None])]
     #[case(1, 0, &[0x02, 0x00, 0x05, 0x01, 0x00, 0x10], vec![Some(RefLocation::Compressed { stream_id: 5 }), Some(RefLocation::Plain(16))])]
     // No type field: every row is type 1.

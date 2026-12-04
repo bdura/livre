@@ -7,15 +7,45 @@
 //! reports what the PDF says, this crate's output is heuristic, steered by [`Thresholds`].
 //!
 //! The crate reads runs through `livre`'s public API only.
+//!
+//! A page's plain text is three calls: collect its runs, [`group`] them into paragraphs,
+//! [`join`] the paragraphs.
+//!
+//! ```
+//! use livre::InMemoryDocument;
+//! use livre_layout::{group, join, Thresholds};
+//!
+//! /// The plain text of each page of the PDF in `bytes`.
+//! fn page_texts(bytes: &[u8]) -> Result<Vec<String>, livre::Error> {
+//!     let doc = InMemoryDocument::from_bytes(bytes)?;
+//!     let mut texts = Vec::new();
+//!     for page in doc.pages()? {
+//!         let text = page.text(&doc)?;
+//!         let runs = text.runs().collect::<Result<Vec<_>, _>>()?;
+//!         let paragraphs = group(&runs, text.fonts(), &Thresholds::default());
+//!         texts.push(join(&paragraphs));
+//!     }
+//!     Ok(texts)
+//! }
+//! # let bytes = std::fs::read("../livre/tests/resources/letter.pdf").unwrap();
+//! # assert!(!page_texts(&bytes)?.concat().is_empty());
+//! # Ok::<(), livre::Error>(())
+//! ```
 
+// The crate's README and the repository's README copy the example above, the one compiled:
+// change it here first.
 #![forbid(unsafe_code)]
 
 mod geometry;
+mod group;
 mod lines;
+mod paragraphs;
 #[cfg(test)]
 mod testing;
 
+pub use group::{group, join};
 pub use lines::{lines, Line};
+pub use paragraphs::{paragraphs, Paragraph};
 
 /// The knobs of the grouping rules.
 ///

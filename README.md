@@ -22,8 +22,8 @@ on a PDF of your choosing and draws what it extracted over the page.
 Livre is still young, and its API changes between minor versions. What it does
 not do yet:
 
-- group strings into words, lines or paragraphs: the text comes out as the PDF
-  shows it, one string at a time, with no space or line break added;
+- order text for reading: across columns or right to left, the text comes out in
+  the order the PDF draws it;
 - read text drawn through a form XObject;
 - decode streams compressed with anything other than `FlateDecode`;
 - open documents encrypted with AES-256, by another security handler, or with a
@@ -33,19 +33,46 @@ not do yet:
 
 ```toml
 [dependencies]
-livre = "0.6"
+livre = "0.7"
 ```
 
-The
+The [`text`](https://github.com/bdura/livre/blob/main/crates/livre/examples/text.rs)
+example is the place to start: it opens a document and prints each page's runs through
+`PageText::runs`, a line per text object. Run it with `cargo run --example text`.
 [`text_objects`](https://github.com/bdura/livre/blob/main/crates/livre/examples/text_objects.rs)
-example is the place to start: it opens a document and prints every string of every
-page with its position. Run it with `cargo run --example text_objects`; the other
+walks the text objects instead, for the text state between runs; the other
 [examples](https://github.com/bdura/livre/tree/main/crates/livre/examples) stop
 at earlier stages, and the API is documented on [docs.rs](https://docs.rs/livre).
 
 Positions are in PDF points, in the page's default user space: the origin is at
 the bottom left and `y` grows upwards. Each string also lists its characters,
 each with its own start, end and text.
+
+### Plain text
+
+Livre gives the strings as the PDF shows them, with no space or line break added.
+The [`livre-layout`](https://github.com/bdura/livre/tree/main/crates/livre-layout)
+crate groups them into lines and paragraphs and joins those as plain text.
+It is a crate of its own because its output is a guess, steered by thresholds,
+while livre only reports what the PDF says.
+
+```rust
+use livre::InMemoryDocument;
+use livre_layout::{group, join, Thresholds};
+
+/// The plain text of each page of the PDF in `bytes`.
+fn page_texts(bytes: &[u8]) -> Result<Vec<String>, livre::Error> {
+    let doc = InMemoryDocument::from_bytes(bytes)?;
+    let mut texts = Vec::new();
+    for page in doc.pages()? {
+        let text = page.text(&doc)?;
+        let runs = text.runs().collect::<Result<Vec<_>, _>>()?;
+        let paragraphs = group(&runs, text.fonts(), &Thresholds::default());
+        texts.push(join(&paragraphs));
+    }
+    Ok(texts)
+}
+```
 
 ## Demo
 

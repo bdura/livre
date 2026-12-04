@@ -1,4 +1,5 @@
-//! Rule 1: consecutive runs on one baseline form a line.
+//! Lines: consecutive runs on one baseline form a line, with spaces synthesised where the
+//! gap between two runs is wide enough.
 
 use livre::{
     content::{DefaultUser, Displacement, Fonts, Point, Run},
@@ -9,10 +10,6 @@ use crate::{
     geometry::{difference, dot, length, Frame},
     Thresholds,
 };
-
-/// The largest angle, in degrees, between two runs' advance directions for them to count as
-/// parallel. Rounding in the text matrix leaves runs of one line a hair apart, never more.
-const MAX_ANGLE_DEGREES: f32 = 1.0;
 
 /// Consecutive runs that sit on one baseline.
 ///
@@ -94,8 +91,8 @@ impl Line {
 /// Every index of `runs` appears in exactly one line, in increasing order within and across
 /// lines. Text object boundaries are ignored: they are not structure.
 ///
-/// `fonts` is not read by this version: the rules work from the runs' geometry alone. The
-/// parameter is there for later layers that will read the fonts' metrics.
+/// `fonts` is unused: the rules read the runs' geometry only. It is kept so that a rule on
+/// font metrics can be added without breaking the signature.
 pub fn lines(runs: &[Run], fonts: &Fonts, thresholds: &Thresholds) -> Vec<Line> {
     let _ = fonts;
     let mut lines: Vec<Line> = Vec::new();
@@ -144,7 +141,7 @@ fn gap(
     r: &Frame,
     thresholds: &Thresholds,
 ) -> Option<f32> {
-    let parallel = dot(p.advance, r.advance) >= MAX_ANGLE_DEGREES.to_radians().cos();
+    let parallel = p.parallel(r);
     let offset = difference(end, run.start());
     let across = dot(offset, p.normal) / p.size;
     let along = dot(offset, p.advance) / p.size;
