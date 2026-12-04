@@ -6,8 +6,23 @@
 // rotated or skewed line keeps its slant. A paragraph is outlined as the upright
 // rectangle around its lines, drawn in the viewport so that it stays upright on screen
 // whatever the page's rotation.
+//
+// A boundary, between two runs or two lines, reads as a table of its measures against
+// their thresholds and a label naming the conditions it failed; a tally counts a page's
+// breaks by failed condition. Pass and fail always come from the `failed` list
+// livre-layout returned with the measure: no comparison is redone here.
 
-import type { Layout, Line, Run } from "./pkg/livre_wasm.js";
+import type {
+  Boundary,
+  Layout,
+  Line,
+  LineCondition,
+  LineStep,
+  ParagraphCondition,
+  Run,
+  RunGap,
+  Thresholds,
+} from "./pkg/livre_wasm.js";
 import type { Corners, Point } from "./run-geometry.js";
 
 /** What the overlay outlines and how the panel cuts the text. */
@@ -159,4 +174,254 @@ export function groupRuns(layout: Layout, level: Level, index: number): number[]
   const lineRuns = (line: number) => layout.lines[line]?.runs ?? [];
   if (level === "lines") return [...lineRuns(index)];
   return (layout.paragraphs[index]?.lines ?? []).flatMap(lineRuns);
+}
+
+/** A condition of either rule, as the measures' `failed` lists name them. */
+export type Condition = LineCondition | ParagraphCondition;
+
+/** A measure between two runs or two lines, as livre-layout returns it. */
+export type Measure = RunGap | LineStep;
+
+/** What passing requires of a row's value against its threshold. */
+export type Comparison = "≤" | "≥" | ">";
+
+/**
+ * One row of a measure table: a value, what the rule requires of it, and whether the
+ * boundary failed that requirement.
+ */
+export interface MeasureRow {
+  /** The measure, as the table and labels name it: `|along|` where its size is compared. */
+  name: string;
+  /** The value compared, or for `parallel` whether the two advance the same way. */
+  value: number | boolean;
+  /** Null for `parallel`, which has no threshold. */
+  comparison: Comparison | null;
+  /** What `value` is compared with, signed as compared; null for `parallel`. */
+  threshold: number | null;
+  /** Whether the measure's `failed` names this row's condition. */
+  failed: boolean;
+  /**
+   * How far `value` lies from `threshold`, never negative: the room left on a pass, the
+   * excess on a fail. Null for `parallel`. Display arithmetic only, never a decision.
+   */
+  margin: number | null;
+}
+
+/** A row comparing `value` with `threshold`, failed when `failed` holds `condition`. */
+function compared(
+  name: string,
+  value: number,
+  comparison: Comparison,
+  threshold: number,
+  failed: readonly Condition[],
+  condition: Condition,
+): MeasureRow {
+  return {
+    name,
+    value,
+    comparison,
+    threshold,
+    failed: failed.includes(condition),
+    margin: Math.abs(value - threshold),
+  };
+}
+
+function parallelRow({ parallel, failed }: Measure): MeasureRow {
+  return {
+    name: "parallel",
+    value: parallel,
+    comparison: null,
+    threshold: null,
+    failed: (failed as readonly Condition[]).includes("parallel"),
+    margin: null,
+  };
+}
+
+function isLineStep(measure: Measure): measure is LineStep {
+  return "below" in measure;
+}
+
+/**
+ * The rows of `measure`'s table under `thresholds`, one per bounded measure. A run gap:
+ * `parallel`, `|across|` against the baseline tolerance, `along` against minus the space
+ * gap. A line step: `parallel`, `|along|` against the alignment tolerance, `below`
+ * against the maximum leading (against 0 when the step failed `above`), `size` against
+ * the size tolerance.
+ */
+export function measureRows(measure: Measure, thresholds: Thresholds): MeasureRow[] {
+  if (!isLineStep(measure)) {
+    const { across, along, failed } = measure;
+    return [
+      parallelRow(measure),
+      compared(
+        "|across|",
+        Math.abs(across),
+        "≤",
+        thresholds.baseline_tolerance,
+        failed,
+        "baseline",
+      ),
+      compared("along", along, "≥", -thresholds.space_gap, failed, "behind"),
+    ];
+  }
+  const { along, below, size, failed } = measure;
+  return [
+    parallelRow(measure),
+    compared("|along|", Math.abs(along), "≤", thresholds.alignment_tolerance, failed, "alignment"),
+    // `below` is bounded on both sides: show the side it failed, else the leading.
+    failed.includes("above")
+      ? compared("below", below, ">", 0, failed, "above")
+      : compared("below", below, "≤", thresholds.max_leading, failed, "leading"),
+    compared("size", size, "≤", thresholds.size_tolerance, failed, "size"),
+  ];
+}
+
+/** The rows of a boundary's table: its measure's, none when nothing was measured. */
+export function boundaryRows(boundary: Boundary<Measure>, thresholds: Thresholds): MeasureRow[] {
+  return boundary.kind === "measured" ? measureRows(boundary, thresholds) : [];
+}
+
+/** `value` with two decimals and a minus sign rather than a hyphen: "2.30", "−0.50". */
+export function formatMeasure(value: number): string {
+  return value.toFixed(2).replace("-", "−");
+}
+
+/** What fails a comparison: the negation of what passes it. */
+const NEGATED: Readonly<Record<Comparison, string>> = { "≤": ">", "≥": "<", ">": "≤" };
+
+/** A failed row as a label reads it: "below 2.30 > 2.00", "not parallel". */
+function failedLabel({ name, value, comparison, threshold }: MeasureRow): string {
+  if (comparison === null || threshold === null || typeof value === "boolean") {
+    return "not parallel";
+  }
+  return `${name} ${formatMeasure(value)} ${NEGATED[comparison]} ${formatMeasure(threshold)}`;
+}
+
+/**
+ * The label of a boundary: its failed conditions with their values, joined by " · ";
+ * "join" when it failed none, "unmeasurable" when nothing could be measured, and empty for
+ * the page's first.
+ */
+export function boundaryLabel(boundary: Boundary<Measure>, thresholds: Thresholds): string {
+  if (boundary.kind === "first") return "";
+  if (boundary.kind === "unmeasurable") return "unmeasurable";
+  const failed = boundaryRows(boundary, thresholds).filter((row) => row.failed);
+  return failed.length === 0 ? "join" : failed.map(failedLabel).join(" · ");
+}
+
+/** What the tally counts a break under: a failed condition, or nothing measurable. */
+export type TallyKey = Condition | "unmeasurable";
+
+/** How the tally names each key: after the measure the condition bounds. */
+export const TALLY_NAMES: Readonly<Record<TallyKey, string>> = {
+  parallel: "parallel",
+  baseline: "across",
+  behind: "behind",
+  alignment: "along",
+  above: "above",
+  leading: "below",
+  size: "size",
+  unmeasurable: "unmeasurable",
+};
+
+/** One entry of a tally: the breaks of a page failing one condition. */
+export interface TallyEntry {
+  key: TallyKey;
+  /** The group below each break counted, increasing: see `breakTally` for which groups. */
+  breaks: number[];
+}
+
+/**
+ * The breaks of `layout` that cut at `level`, counted by failed condition, in the order
+ * the rule lists its conditions; a condition no break fails has no entry. At the lines
+ * and paragraphs levels a break is a paragraph's `before`, and `breaks` index
+ * `layout.paragraphs`; at the runs level it is a line's `before`, and `breaks` index
+ * `layout.lines`. A break failing several conditions counts under each, so the counts may
+ * sum to more than the breaks; an unmeasurable one counts under "unmeasurable".
+ */
+export function breakTally(layout: Layout, level: Level): TallyEntry[] {
+  const befores: Boundary<Measure>[] =
+    level === "runs"
+      ? layout.lines.map((line) => line.before)
+      : layout.paragraphs.map((paragraph) => paragraph.before);
+  const order: TallyKey[] =
+    level === "runs"
+      ? ["parallel", "baseline", "behind", "unmeasurable"]
+      : ["parallel", "alignment", "above", "leading", "size", "unmeasurable"];
+  const counted = new Map<TallyKey, number[]>(order.map((key) => [key, []]));
+  befores.forEach((before, index) => {
+    if (before.kind === "first") return;
+    const keys: readonly TallyKey[] =
+      before.kind === "unmeasurable" ? ["unmeasurable"] : before.failed;
+    for (const key of keys) counted.get(key)?.push(index);
+  });
+  return order.flatMap((key) => {
+    const breaks = counted.get(key) ?? [];
+    return breaks.length === 0 ? [] : [{ key, breaks }];
+  });
+}
+
+/** The boundary above a group at some level, as the panel shows it. */
+export interface BoundaryView {
+  /** What was measured; a join's measure is wrapped as measured, its `failed` empty. */
+  boundary: Boundary<Measure>;
+  /** Whether the two groups were split: a line's or a paragraph's `before`. */
+  broken: boolean;
+  /** At the runs level, whether a space was added at this joint; null elsewhere. */
+  space: boolean | null;
+  /** The groups above and below, as indices at the level; null for the page's first. */
+  groups: [number, number] | null;
+}
+
+/**
+ * The boundary before `run` at `level`. At the runs level, the run gap before that run:
+ * a joint of its line, or the line's `before`. At the lines level, the line step before
+ * the line `run` starts: a joint of its paragraph, or the paragraph's `before`. At the
+ * paragraphs level, the `before` of the paragraph `run` starts. Null when `run` starts
+ * no group at `level`, or lies in no line.
+ */
+export function boundaryBefore(layout: Layout, level: Level, run: number): BoundaryView | null {
+  const place = runPlace(layout, run);
+  const line = place && layout.lines[place.line];
+  const paragraph = place && layout.paragraphs[place.paragraph];
+  if (!place || !line || !paragraph) return null;
+  const position = line.runs.indexOf(run);
+
+  if (level === "runs") {
+    const joint = line.joints[position - 1];
+    if (joint) {
+      return {
+        boundary: { kind: "measured", ...joint.gap },
+        broken: false,
+        space: joint.space,
+        groups: [line.runs[position - 1] ?? run, run],
+      };
+    }
+    const above = layout.lines[place.line - 1]?.runs.at(-1);
+    return {
+      boundary: line.before,
+      broken: line.before.kind !== "first",
+      space: null,
+      groups: above === undefined ? null : [above, run],
+    };
+  }
+  if (position !== 0) return null;
+
+  const row = paragraph.lines.indexOf(place.line);
+  const before = {
+    boundary: paragraph.before,
+    broken: paragraph.before.kind !== "first",
+    space: null,
+  };
+  if (level === "lines") {
+    const groups: [number, number] | null = place.line === 0 ? null : [place.line - 1, place.line];
+    const step = paragraph.joints[row - 1];
+    return step
+      ? { boundary: { kind: "measured", ...step }, broken: false, space: null, groups }
+      : { ...before, groups };
+  }
+  if (row !== 0) return null;
+  const groups: [number, number] | null =
+    place.paragraph === 0 ? null : [place.paragraph - 1, place.paragraph];
+  return { ...before, groups };
 }

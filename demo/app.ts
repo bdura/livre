@@ -182,7 +182,7 @@ function drawLivre(svg: SVGSVGElement, viewport: PageViewport): void {
  */
 function regroup(): void {
   state.layout = layOut();
-  showLayout(state.layout);
+  showLayout(state.layout, state.thresholds);
   thresholdStrip.refresh();
   if (state.viewport) drawLivre(ui.overlay, state.viewport);
 }
@@ -469,7 +469,7 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
   ui.countItems.textContent = "–";
   // Not `regroup`: the viewport on screen is still the previous page's, until `render`.
   state.layout = layOut();
-  showPage(livrePage(), state.layout);
+  showPage(livrePage(), state.layout, state.thresholds);
   thresholdStrip.refresh();
   await render();
 }

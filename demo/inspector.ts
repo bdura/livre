@@ -18,11 +18,36 @@
 // pinned run. Its group at the selected level is tinted on both sides, `active` on its
 // outline and on its block or row, and its runs are marked, `active-run` on their markers
 // and spans; the rest of livre's layer dims.
+//
+// A rule is silent at rest. At the paragraphs level it is a paragraph's `before`; at the
+// lines level, a joint of the paragraph between its two lines (a join), or the `before`
+// of the paragraph below (a break, drawn heavier). The runs level has none: the run's
+// detail shows the gap before it. A rule, or a guessed space, is a boundary target too:
+// hovered, focused or pinned, it lights the groups on either side, shows its label on
+// the rule, and its measure table in the detail. The tally above the text counts the
+// breaks by failed condition; an entry hovered or focused marks, `marked`, what it counts.
 
-import type { Layout, Page, Run } from "./pkg/livre_wasm.js";
+import type { Layout, Page, Run, Thresholds } from "./pkg/livre_wasm.js";
 import { $ } from "./dom.js";
 import { drawnSize } from "./run-geometry.js";
-import { groupOf, groupRuns, isLevel, LEVELS, lineSegments, type Level } from "./levels.js";
+import {
+  boundaryBefore,
+  boundaryLabel,
+  boundaryRows,
+  breakTally,
+  formatMeasure,
+  groupOf,
+  groupRuns,
+  isLevel,
+  LEVELS,
+  lineSegments,
+  TALLY_NAMES,
+  type BoundaryView,
+  type Level,
+  type MeasureRow,
+  type TallyEntry,
+  type TallyKey,
+} from "./levels.js";
 
 /** A run by its index in `page.runs`. */
 export type RunIndex = number;
@@ -42,6 +67,17 @@ const ui = {
   runBytes: $("run-bytes", HTMLElement),
   runObject: $("run-object", HTMLButtonElement),
   runPlace: $("run-place", HTMLSpanElement),
+  runBefore: $("run-before", HTMLDivElement),
+  runBeforeTitle: $("run-before-title", HTMLSpanElement),
+  runBeforeLabel: $("run-before-label", HTMLSpanElement),
+  runBeforeTable: $("run-before-table", HTMLTableElement),
+  tally: $("break-tally", HTMLParagraphElement),
+  boundaryDetails: $("boundary-details", HTMLDivElement),
+  boundaryTitle: $("boundary-title", HTMLParagraphElement),
+  boundaryLabel: $("boundary-label", HTMLParagraphElement),
+  boundaryPinned: $("boundary-pinned", HTMLSpanElement),
+  boundaryTable: $("boundary-table", HTMLTableElement),
+  boundaryNote: $("boundary-note", HTMLParagraphElement),
   countRuns: $("count-runs", HTMLDivElement),
   countObjects: $("count-objects", HTMLDivElement),
   levels: [...document.querySelectorAll<HTMLInputElement>('input[name="level"]')],
@@ -72,6 +108,27 @@ let hovered: Target | null = null;
 let focused: Target | null = null;
 // The text object whose hull is shown.
 let highlightedObject: number | null = null;
+// What the page is grouped under, for the measure tables.
+let thresholds: Thresholds | null = null;
+
+/**
+ * A boundary: the one before `run` at `level`, as `boundaryBefore` finds it. Named by the
+ * run below rather than by a group's index, so a pin survives a regroup that keeps it.
+ * At the runs level, a joint or a line's `before`, whatever level the text is cut at.
+ */
+interface BoundaryRef {
+  level: Level;
+  run: RunIndex;
+}
+
+// The pinned boundary, never at once with a pinned run; the one under the pointer; and
+// the rule with keyboard focus. Hover and focus are forgotten by any regrouping.
+let pinnedBoundary: BoundaryRef | null = null;
+let hoveredBoundary: BoundaryRef | null = null;
+let focusedBoundary: BoundaryRef | null = null;
+// The tally's entries for the text shown, and the one hovered or focused.
+let tally: TallyEntry[] = [];
+let markedKey: TallyKey | null = null;
 
 /** The pinned run of the shown page, if any. */
 export function pinnedRun(): RunIndex | null {
@@ -104,13 +161,15 @@ function syncLevel(): Level {
 }
 
 /**
- * Show `shown`, the page now on screen, grouped as `grouping`, releasing any pinned,
- * hovered or highlighted run.
+ * Show `shown`, the page now on screen, grouped as `grouping` under `under`, releasing
+ * any pinned, hovered or highlighted run or boundary.
  */
-export function showPage(shown: Page | null, grouping: Layout | null): void {
+export function showPage(shown: Page | null, grouping: Layout | null, under: Thresholds): void {
   page = shown;
   layout = grouping;
+  thresholds = under;
   pinned = null;
+  pinnedBoundary = null;
   hovered = null;
   focused = null;
   highlightedObject = null;
@@ -118,11 +177,12 @@ export function showPage(shown: Page | null, grouping: Layout | null): void {
 }
 
 /**
- * Show the text of the page on screen as grouped anew, keeping the pinned run while the
- * page has it, in its new group.
+ * Show the text of the page on screen as grouped anew under `under`, keeping the pinned
+ * run while the page has it, in its new group, and the pinned boundary while it is one.
  */
-export function showLayout(grouping: Layout | null): void {
+export function showLayout(grouping: Layout | null, under: Thresholds): void {
   layout = grouping;
+  thresholds = under;
   regrouped();
 }
 
@@ -136,10 +196,48 @@ export function overlayRedrawn(): void {
 function regrouped(): void {
   hovered = null;
   focused = null;
+  hoveredBoundary = null;
+  focusedBoundary = null;
+  markedKey = null;
   if (pinned !== null && !page?.runs[pinned]) pinned = null;
+  if (pinnedBoundary && !resolve(pinnedBoundary)) pinnedBoundary = null;
   showText();
-  showRun(pinned);
-  scrollToRun(pinned);
+  showDetail();
+  scrollToRun(pinned ?? pinnedBoundary?.run ?? null);
+}
+
+/**
+ * The boundary `ref` names in the current layout, if it is still one there and shows at
+ * the selected level: a joint everywhere, a rule only at its own level.
+ */
+function resolve(ref: BoundaryRef): BoundaryView | null {
+  if (!layout || (ref.level !== "runs" && ref.level !== selectedLevel())) return null;
+  const view = boundaryBefore(layout, ref.level, ref.run);
+  return view?.groups ? view : null;
+}
+
+function sameRef(a: BoundaryRef | null, b: BoundaryRef | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.level === b.level && a.run === b.run;
+}
+
+/** The boundary a rule of the text stands for. */
+function ruleRef(rule: HTMLHRElement): BoundaryRef | null {
+  const [level = "", index] = (rule.dataset.break ?? "").split(":");
+  const run = layout && isLevel(level) ? groupRuns(layout, level, Number(index))[0] : undefined;
+  return run === undefined || !isLevel(level) ? null : { level, run };
+}
+
+/** The rule of the text standing for `ref`, if the text shows one. */
+function ruleOf(ref: BoundaryRef | null): HTMLHRElement | null {
+  if (!ref || !layout || ref.level === "runs") return null;
+  const index = groupOf(layout, ref.level, ref.run);
+  return ui.text.querySelector<HTMLHRElement>(`hr[data-break="${ref.level}:${index}"]`);
+}
+
+/** The rule `element` lies in, if any. */
+function ruleAt(element: EventTarget | null): HTMLHRElement | null {
+  return element instanceof Element ? element.closest<HTMLHRElement>("hr[data-break]") : null;
 }
 
 /** The runs of one text object, by their indices in `page.runs`. */
@@ -167,7 +265,7 @@ function showInspector(): void {
   ui.countRuns.textContent = page ? String(page.runs.length) : "–";
   ui.countObjects.textContent = page ? String(textObjects(page).length) : "–";
   showText();
-  showRun(null);
+  showDetail();
 }
 
 /** "1 line", "2 lines". */
@@ -178,6 +276,7 @@ function plural(count: number, noun: string): string {
 /** Write the page's text into the panel, cut at the selected level, in drawing order. */
 function showText(): void {
   const level = selectedLevel();
+  showTally(level);
   if (!page || !layout) {
     ui.textCount.textContent = "–";
     ui.text.replaceChildren();
@@ -218,12 +317,71 @@ function showText(): void {
   ui.text.replaceChildren(...nodes);
 }
 
-/** The silent rule above group `index` of `level`. Focusable, so a keyboard reaches it. */
+/**
+ * The silent rule above group `index` of `level`, carrying its label for when it is
+ * active. Focusable, so a keyboard reaches it. A break at the lines level, between two
+ * paragraphs, is drawn heavier than the joins between the lines of one.
+ */
 function rule(level: Level, index: number): HTMLHRElement {
   const hr = document.createElement("hr");
   hr.tabIndex = 0;
   hr.dataset.break = `${level}:${index}`;
+  const ref = ruleRef(hr);
+  const view = ref && layout ? boundaryBefore(layout, ref.level, ref.run) : null;
+  if (view && thresholds) {
+    const label = boundaryLabel(view.boundary, thresholds);
+    hr.dataset.label = label;
+    hr.setAttribute("aria-label", `${view.broken ? "Break" : "Join"}: ${label}`);
+    hr.classList.toggle("heavy", level === "lines" && view.broken);
+  }
   return hr;
+}
+
+/** "breaks: below 9 size 3", an entry per failed condition, each a tab stop. */
+function showTally(level: Level): void {
+  tally = layout ? breakTally(layout, level) : [];
+  if (!layout) {
+    ui.tally.replaceChildren();
+    return;
+  }
+  const lead = document.createElement("span");
+  lead.textContent =
+    tally.length === 0 ? "no breaks" : level === "runs" ? "line breaks:" : "breaks:";
+  ui.tally.replaceChildren(
+    lead,
+    ...tally.map(({ key, breaks }) => {
+      const entry = document.createElement("button");
+      entry.type = "button";
+      entry.className = "tally-entry";
+      entry.dataset.key = key;
+      entry.append(TALLY_NAMES[key], " ");
+      const count = document.createElement("span");
+      count.className = "font-semibold text-zinc-950 dark:text-white";
+      count.textContent = String(breaks.length);
+      entry.append(count);
+      return entry;
+    }),
+  );
+}
+
+/** Mark what the hovered or focused tally entry counts: rules, or at the runs level rows. */
+function markTally(): void {
+  for (const element of ui.text.querySelectorAll(".marked")) element.classList.remove("marked");
+  for (const entry of ui.tally.querySelectorAll<HTMLElement>(".tally-entry")) {
+    entry.classList.toggle("marked", entry.dataset.key === markedKey);
+  }
+  const entry = tally.find(({ key }) => key === markedKey);
+  if (!entry || !layout) return;
+  const level = selectedLevel();
+  for (const index of entry.breaks) {
+    const counted =
+      level === "runs"
+        ? groupBlock("runs", layout.lines[index]?.runs[0] ?? -1)
+        : level === "lines"
+          ? ui.text.querySelector(`hr[data-break="lines:${layout.paragraphs[index]?.lines[0]}"]`)
+          : ui.text.querySelector(`hr[data-break="paragraphs:${index}"]`);
+    counted?.classList.add("marked");
+  }
 }
 
 /** An empty row of the text, tagged with the line and paragraph it shows part of. */
@@ -261,13 +419,125 @@ function runSpan(run: RunIndex, text: string): HTMLSpanElement {
   return span;
 }
 
+/**
+ * Fill the detail area: the active boundary's table if one is active, else the run the
+ * hover marks alone, else the pinned run; and mark what is active.
+ */
+function showDetail(): void {
+  const ref = activeBoundary();
+  const view = ref && resolve(ref);
+  ui.boundaryDetails.hidden = !view;
+  if (ref && view) {
+    showRun(null);
+    ui.runEmpty.hidden = true;
+    showBoundary(ref, view);
+  } else {
+    showRun(shownRun(hovered));
+  }
+  markActive();
+}
+
+/** The plural noun of the groups a boundary at `level` lies between. */
+const GROUP_NOUNS: Record<Level, string> = {
+  runs: "runs",
+  lines: "lines",
+  paragraphs: "paragraphs",
+};
+
+/** "Break between paragraphs 1 and 2", 1-based as a reader counts. */
+function boundaryTitle(ref: BoundaryRef, view: BoundaryView): string {
+  const [above, below] = view.groups ?? [];
+  if (above === undefined || below === undefined) return `The first of the page`;
+  const kind = view.broken ? "Break" : "Join";
+  return `${kind} between ${GROUP_NOUNS[ref.level]} ${above + 1} and ${below + 1}`;
+}
+
+/** What the boundary's label reads, with what was measured when it says nothing more. */
+function boundaryNote({ boundary, space }: BoundaryView): string {
+  if (boundary.kind === "unmeasurable") {
+    return "One side has no drawn size or no direction: the break is forced, nothing was measured.";
+  }
+  const measure =
+    boundary.kind === "measured" && "below" in boundary
+      ? "Measured from the line above's start to the next one's, in sizes of the line above."
+      : "Measured from the line's end so far to the next run's start, in sizes of its last run.";
+  return space === null
+    ? measure
+    : `${measure} ${space ? "A space was guessed here." : "No space was added."}`;
+}
+
+/** Show `ref`, resolved as `view`, in the detail: its title, label, table and note. */
+function showBoundary(ref: BoundaryRef, view: BoundaryView): void {
+  ui.boundaryTitle.textContent = boundaryTitle(ref, view);
+  ui.boundaryPinned.hidden = !sameRef(ref, pinnedBoundary);
+  ui.boundaryLabel.textContent = thresholds ? boundaryLabel(view.boundary, thresholds) : "";
+  fillTable(ui.boundaryTable, thresholds ? boundaryRows(view.boundary, thresholds) : []);
+  ui.boundaryNote.textContent = boundaryNote(view);
+}
+
+/** "yes" or a measure, as a table cell shows a value. */
+function cellValue(value: number | boolean): string {
+  return typeof value === "boolean" ? (value ? "yes" : "no") : formatMeasure(value);
+}
+
+/** "over by 0.30" on a fail, "0.70 to spare" on a pass, nothing for `parallel`. */
+function marginText({ margin, comparison, failed }: MeasureRow): string {
+  if (margin === null) return "";
+  const amount = formatMeasure(margin);
+  if (!failed) return `${amount} to spare`;
+  return comparison === "≤" ? `over by ${amount}` : `short by ${amount}`;
+}
+
+/** Fill `table` with a row per measure: name, value, requirement, verdict, margin. */
+function fillTable(table: HTMLTableElement, rows: MeasureRow[]): void {
+  table.hidden = rows.length === 0;
+  const body = document.createElement("tbody");
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    tr.classList.toggle("failed", row.failed);
+    const requirement =
+      row.comparison === null || row.threshold === null
+        ? "yes"
+        : `${row.comparison} ${formatMeasure(row.threshold)}`;
+    for (const text of [
+      row.name,
+      cellValue(row.value),
+      requirement,
+      row.failed ? "fail" : "ok",
+      marginText(row),
+    ]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  table.replaceChildren(body);
+}
+
+/** At the runs level, the gap before `run` under the run's detail; hidden elsewhere. */
+function showRunBefore(run: RunIndex): void {
+  const view = selectedLevel() === "runs" && layout ? boundaryBefore(layout, "runs", run) : null;
+  ui.runBefore.hidden = !view || !thresholds;
+  if (!view || !thresholds) return;
+  const kind =
+    view.boundary.kind === "first"
+      ? "First of the page"
+      : view.broken
+        ? "Line break before it:"
+        : `Joint before it, ${view.space ? "space guessed" : "no space"}:`;
+  ui.runBeforeTitle.textContent = kind;
+  ui.runBeforeLabel.textContent = boundaryLabel(view.boundary, thresholds);
+  fillTable(ui.runBeforeTable, boundaryRows(view.boundary, thresholds));
+}
+
 /** Show the run at `index` in the detail, or the empty state. */
 function showRun(index: RunIndex | null): void {
   const run = index === null ? undefined : page?.runs[index];
   ui.runEmpty.hidden = Boolean(run);
   ui.runDetails.hidden = !run;
-  markActive();
   if (!run || !page || index === null) return;
+  showRunBefore(index);
 
   // JSON quoting shows control characters such as the NULs of 2-byte composite strings.
   ui.runText.textContent = JSON.stringify(run.text);
@@ -302,8 +572,46 @@ function activeTarget(): Target | null {
 }
 
 /**
- * Tint the active group and mark its runs on the page and in the text, dimming the rest
- * of livre's layer; or clear it all when nothing is active.
+ * The active boundary: hovered, else focused, else pinned. A hovered or focused group
+ * outranks a focused or pinned boundary, as it would a pinned run.
+ */
+function activeBoundary(): BoundaryRef | null {
+  if (hoveredBoundary) return hoveredBoundary;
+  if (hovered) return null;
+  if (focusedBoundary) return focusedBoundary;
+  if (focused) return null;
+  return pinnedBoundary;
+}
+
+/** What is lit: the groups tinted and the runs marked within them, at the selected level. */
+interface Lit {
+  groups: number[];
+  runs: RunIndex[];
+}
+
+/**
+ * What the active target or boundary lights. A rule lights the groups either side of it;
+ * a joint, the group holding its two runs, with both marked.
+ */
+function lit(): Lit | null {
+  const ref = activeBoundary();
+  if (ref) {
+    const view = resolve(ref);
+    const grouping = layout;
+    if (!view?.groups || !grouping) return null;
+    if (ref.level !== "runs") return { groups: view.groups, runs: [] };
+    const level = selectedLevel();
+    const groups = view.groups.flatMap((run) => groupOf(grouping, level, run) ?? []);
+    return { groups: [...new Set(groups)], runs: view.groups };
+  }
+  const target = activeTarget();
+  return target && { groups: [target.group], runs: target.runs };
+}
+
+/**
+ * Tint the active groups and mark their runs on the page and in the text, dimming the
+ * rest of livre's layer, and show the active rule's label; or clear it all when nothing
+ * is active.
  */
 function markActive(): void {
   const marked = ":is(.active, .active-run, .in-group)";
@@ -312,19 +620,22 @@ function markActive(): void {
     ...ui.text.querySelectorAll(marked),
   ])
     element.classList.remove("active", "active-run", "in-group");
-  const target = activeTarget();
-  ui.overlay.classList.toggle("focus-group", target !== null);
-  if (!target || !layout) return;
+  ruleOf(activeBoundary())?.classList.add("active");
+  const shown = lit();
+  ui.overlay.classList.toggle("focus-group", shown !== null);
+  if (!shown || !layout) return;
   const level = selectedLevel();
 
   const marker = (run: RunIndex) => ui.overlay.querySelector(`g.livre > .run[data-run="${run}"]`);
-  for (const run of groupRuns(layout, level, target.group)) marker(run)?.classList.add("in-group");
-  for (const run of target.runs) {
+  for (const group of shown.groups) {
+    for (const run of groupRuns(layout, level, group)) marker(run)?.classList.add("in-group");
+    groupOutline(level, group)?.classList.add("active");
+    groupBlock(level, group)?.classList.add("active");
+  }
+  for (const run of shown.runs) {
     marker(run)?.classList.add("active-run");
     ui.text.querySelector(`span[data-run="${run}"]`)?.classList.add("active-run");
   }
-  groupOutline(level, target.group)?.classList.add("active");
-  groupBlock(level, target.group)?.classList.add("active");
 }
 
 /** The outline on livre's layer of group `index` at `level`: at the runs level, its marker. */
@@ -361,11 +672,15 @@ function shownRun(target: Target | null): RunIndex | null {
   return run !== undefined && others.length === 0 ? run : pinned;
 }
 
-/** Make `target`, pointed at from `side`, the hovered one, and show it. */
-function hover(target: Target | null, side: Side): void {
-  if (sameTarget(target, hovered)) return;
+/**
+ * Make `target`, pointed at from `side`, the hovered one, or with no target `boundary`,
+ * a rule under the pointer; and show it.
+ */
+function hover(target: Target | null, side: Side, boundary: BoundaryRef | null = null): void {
+  if (sameTarget(target, hovered) && sameRef(boundary, hoveredBoundary)) return;
   hovered = target;
-  showRun(shownRun(hovered));
+  hoveredBoundary = boundary;
+  showDetail();
   if (side === "pdf") scrollToRun(target?.runs[0] ?? null);
 }
 
@@ -388,12 +703,28 @@ function highlightHull(object: number | null): void {
 
 /**
  * Pin `run`, or release the pin when `run` is already pinned or null (a click on empty
- * space), then show the hovered run, else the pinned one.
+ * space), then show the hovered run, else the pinned one. A pinned boundary is released.
  */
 function pin(run: RunIndex | null, side: Side): void {
   pinned = run === pinned ? null : run;
-  showRun(shownRun(hovered));
+  pinnedBoundary = null;
+  showDetail();
   if (side === "pdf") scrollToRun(pinned);
+}
+
+/** Pin the boundary `ref`, releasing any pinned run, or release it when already pinned. */
+function pinBoundary(ref: BoundaryRef): void {
+  pinnedBoundary = sameRef(ref, pinnedBoundary) ? null : ref;
+  pinned = null;
+  showDetail();
+}
+
+/** The joint a guessed space stands for: the run gap before the run after it. */
+function spaceRef(space: Element): BoundaryRef | null {
+  const next = space.nextElementSibling;
+  return next instanceof HTMLElement && next.dataset.run !== undefined
+    ? { level: "runs", run: Number(next.dataset.run) }
+    : null;
 }
 
 /** The run whose marker `element` belongs to, if any. */
@@ -476,34 +807,70 @@ ui.overlay.addEventListener("pointerout", (event) =>
 // The <svg> ignores the pointer: a click off every marker lands on the sheet under it.
 ui.overlay.parentElement?.addEventListener("click", (event) => pin(markerRun(event.target), "pdf"));
 
-ui.text.addEventListener("pointerover", (event) => hover(textTarget(event.target), "panel"));
+ui.text.addEventListener("pointerover", (event) => {
+  const rule = ruleAt(event.target);
+  if (rule) hover(null, "panel", ruleRef(rule));
+  else hover(textTarget(event.target), "panel");
+});
 ui.text.addEventListener("pointerleave", () => hover(null, "panel"));
 ui.text.addEventListener("click", (event) => {
   // A click that ends a selection is not a pin.
   if (!document.getSelection()?.isCollapsed) return;
-  const span = event.target instanceof Element ? event.target.closest("span[data-run]") : null;
+  const element = event.target instanceof Element ? event.target : null;
+  const rule = ruleAt(element);
+  const space = element?.closest(".guessed-space");
+  const ref = rule ? ruleRef(rule) : space ? spaceRef(space) : null;
+  if (ref) {
+    pinBoundary(ref);
+    return;
+  }
+  const span = element?.closest("span[data-run]");
   pin(span instanceof HTMLElement ? Number(span.dataset.run) : null, "panel");
 });
 
-// A group of the text reached by the keyboard is lit as a hovered one; Enter pins its
-// first run. Not on a click's focus, which would leave the group lit after the pointer.
+// A group or a rule of the text reached by the keyboard is lit as a hovered one; Enter
+// pins a group's first run, or the rule. Not on a click's focus, which would leave it lit
+// after the pointer.
 ui.text.addEventListener("focusin", (event) => {
-  const group = event.target instanceof HTMLDivElement ? event.target : null;
-  focused = group?.matches(":focus-visible") ? textTarget(group) : null;
-  markActive();
+  const visible = event.target instanceof Element && event.target.matches(":focus-visible");
+  const group = visible && event.target instanceof HTMLDivElement ? event.target : null;
+  const rule = visible && event.target instanceof HTMLHRElement ? event.target : null;
+  focused = group ? textTarget(group) : null;
+  focusedBoundary = rule ? ruleRef(rule) : null;
+  showDetail();
 });
 ui.text.addEventListener("focusout", () => {
   focused = null;
-  markActive();
+  focusedBoundary = null;
+  showDetail();
 });
 ui.text.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || !focused || !layout) return;
-  const run = groupRuns(layout, selectedLevel(), focused.group)[0];
+  if (event.key !== "Enter" || !layout) return;
+  if (focusedBoundary) {
+    pinBoundary(focusedBoundary);
+    return;
+  }
+  const run = focused ? groupRuns(layout, selectedLevel(), focused.group)[0] : undefined;
   if (run !== undefined) pin(run, "panel");
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && pinned !== null) pin(null, "panel");
+  if (event.key === "Escape" && (pinned !== null || pinnedBoundary !== null)) pin(null, "panel");
 });
+
+// A tally entry hovered or focused marks the rules it counts.
+const markKey = (key: TallyKey | null) => {
+  if (key === markedKey) return;
+  markedKey = key;
+  markTally();
+};
+const entryKey = (element: EventTarget | null) => {
+  const entry = element instanceof Element ? element.closest<HTMLElement>(".tally-entry") : null;
+  return tally.find(({ key }) => key === entry?.dataset.key)?.key ?? null;
+};
+ui.tally.addEventListener("pointerover", (event) => markKey(entryKey(event.target)));
+ui.tally.addEventListener("pointerleave", () => markKey(null));
+ui.tally.addEventListener("focusin", (event) => markKey(entryKey(event.target)));
+ui.tally.addEventListener("focusout", (event) => markKey(entryKey(event.relatedTarget)));
 
 // The run's text object: hovered or focused, its hull shows on the page.
 const showObject = () => highlightHull(Number(ui.runObject.dataset.object));

@@ -607,3 +607,110 @@ test("lines regrouped differently still compare by the runs either side", () => 
     lines: { joined: 0, broken: 0 },
   });
 });
+
+const { measureRows, boundaryRows, boundaryLabel, breakTally, boundaryBefore } = await import(
+  join(site, "levels.js")
+);
+
+const near = (actual, expected) =>
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≈ ${expected}`);
+
+test("a line step failing the leading gives four rows, one failing, 0.30 over", () => {
+  const rows = measureRows({ ...step(0, 2.3, 0), failed: ["leading"] }, default_thresholds());
+  assert.deepEqual(
+    rows.map((row) => row.name),
+    ["parallel", "|along|", "below", "size"],
+  );
+  const failing = rows.filter((row) => row.failed);
+  assert.equal(failing.length, 1);
+  const [below] = failing;
+  assert.equal(below.name, "below");
+  assert.equal(below.comparison, "≤");
+  near(below.threshold, default_thresholds().max_leading);
+  near(below.margin, 0.3);
+});
+
+test("pass and fail come from the measure's failed list, not from a comparison", () => {
+  // 2.3 sizes below, yet nothing failed: the table shows what livre-layout decided.
+  const rows = measureRows(step(0, 2.3, 0), default_thresholds());
+  assert.ok(rows.every((row) => !row.failed));
+});
+
+test("a step failing two conditions gives a label naming both", () => {
+  const label = boundaryLabel(
+    { kind: "measured", ...step(0, 2.3, 0.2), failed: ["leading", "size"] },
+    default_thresholds(),
+  );
+  assert.match(label, /below 2\.30 > 2\.00/);
+  assert.match(label, /size 0\.20 > 0\.05/);
+});
+
+test("an unmeasurable boundary is labelled so and has no table rows", () => {
+  const boundary = { kind: "unmeasurable" };
+  assert.equal(boundaryLabel(boundary, default_thresholds()), "unmeasurable");
+  assert.deepEqual(boundaryRows(boundary, default_thresholds()), []);
+});
+
+test("a joint's table has no failing row", () => {
+  const layout = handLayout();
+  const thresholds = default_thresholds();
+  for (const { gap: joint } of layout.lines.flatMap((line) => line.joints)) {
+    assert.ok(measureRows(joint, thresholds).every((row) => !row.failed));
+  }
+  for (const joint of layout.paragraphs.flatMap((paragraph) => paragraph.joints)) {
+    assert.ok(measureRows(joint, thresholds).every((row) => !row.failed));
+  }
+  // And on the sample, every joint of every page at its defaults.
+  const doc = open("layout.pdf");
+  for (let index = 0; index < doc.page_count; index++) {
+    const { lines, paragraphs } = doc.layout(index, thresholds);
+    const joints = [
+      ...lines.flatMap((line) => line.joints.map(({ gap }) => gap)),
+      ...paragraphs.flatMap((paragraph) => paragraph.joints),
+    ];
+    for (const joint of joints) {
+      const rows = measureRows(joint, thresholds);
+      assert.ok(
+        rows.every((row) => !row.failed),
+        `page ${index + 1}`,
+      );
+      assert.equal(boundaryLabel({ kind: "measured", ...joint }, thresholds), "join");
+    }
+  }
+});
+
+test("the layout sample's page 1 tallies every measured break, leading as often as it fails", () => {
+  if (!samples.includes("layout.pdf")) return;
+  const layout = open("layout.pdf").layout(0, default_thresholds());
+  const tally = breakTally(layout, "paragraphs");
+  const befores = layout.paragraphs.map((paragraph) => paragraph.before);
+  const measured = befores.filter((before) => before.kind === "measured");
+  const counted = tally.reduce((sum, entry) => sum + entry.breaks.length, 0);
+  assert.ok(counted >= measured.length, `${counted} >= ${measured.length}`);
+  const leading = befores.filter(
+    (before) => before.kind === "measured" && before.failed.includes("leading"),
+  ).length;
+  assert.equal(tally.find((entry) => entry.key === "leading")?.breaks.length ?? 0, leading);
+  // At a tighter leading the paragraph gaps fail it too.
+  const tight = open("layout.pdf").layout(0, { ...default_thresholds(), max_leading: 1.5 });
+  assert.ok(breakTally(tight, "lines").find((entry) => entry.key === "leading"));
+});
+
+test("the boundary before a group is its joint inside a group, else the group's before", () => {
+  const split = handLayout({
+    paragraphBefore: { kind: "measured", ...step(0, 3, 0), failed: ["leading"] },
+  });
+  // Runs: 0|1 is a joint, 1|2 the second line's before.
+  assert.deepEqual(boundaryBefore(split, "runs", 1).broken, false);
+  assert.deepEqual(boundaryBefore(split, "runs", 2).groups, [1, 2]);
+  assert.equal(boundaryBefore(split, "runs", 0).boundary.kind, "first");
+  // Lines and paragraphs: run 2 starts the second line and the second paragraph.
+  assert.equal(boundaryBefore(split, "lines", 2).broken, true);
+  assert.deepEqual(boundaryBefore(split, "paragraphs", 2).groups, [0, 1]);
+  assert.equal(boundaryBefore(split, "lines", 1), null);
+  // In one paragraph, the line step between the two lines is a join.
+  const joined = boundaryBefore(handLayout(), "lines", 2);
+  assert.equal(joined.broken, false);
+  assert.equal(boundaryLabel(joined.boundary, default_thresholds()), "join");
+  assert.equal(boundaryBefore(handLayout(), "paragraphs", 2), null);
+});

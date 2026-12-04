@@ -185,9 +185,76 @@
   text-indent: -2ch;
 }
 
-/* A break between two groups: silent, a thin rule that keyboard focus can still reach. */
+/*
+ * A boundary between two groups: silent, a thin rule that keyboard focus can still reach.
+ * Drawn as a background line across a taller box, so the pointer finds it.
+ */
 .layout-text hr {
-  @apply mx-2 my-1.5 border-zinc-200 outline-offset-2 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:border-white/10;
+  @apply relative mx-2 my-0.5 h-3 cursor-pointer overflow-visible rounded-sm border-0 text-zinc-200 outline-offset-0 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-white/10;
+  background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat;
+}
+
+/* At the lines level, a break between two paragraphs, among the joins of their lines. */
+.layout-text hr.heavy {
+  @apply text-zinc-400 dark:text-white/35;
+  background-size: 100% 2px;
+}
+
+/* A rule the hovered or focused tally entry counts. */
+.layout-text hr.marked {
+  @apply text-livre/70;
+  background-size: 100% 2px;
+}
+
+/* The active rule: hovered, focused or pinned. */
+.layout-text hr.active {
+  @apply text-livre;
+  background-size: 100% 2px;
+}
+
+/* The rule's label, shown only while it is active. */
+.layout-text hr::after {
+  content: attr(data-label);
+  @apply absolute top-1/2 left-1/2 hidden max-w-full -translate-x-1/2 -translate-y-1/2 truncate rounded-sm bg-white px-1.5 text-[11px] leading-4 text-pink-700 ring-1 ring-livre/40 dark:bg-zinc-900 dark:text-pink-300;
+}
+
+.layout-text hr.active::after {
+  display: block;
+}
+
+/* At the runs level, a run's row the hovered or focused tally entry counts: a break before it. */
+.layout-text > div.marked {
+  @apply shadow-[inset_0_2px_0] shadow-livre/70;
+}
+
+/* The tally's entries: hovered or focused, they mark the rules they count. */
+.tally-entry {
+  @apply rounded-md px-1.5 py-0.5 ring-1 ring-zinc-200 hover:ring-livre/60 focus-visible:outline-2 focus-visible:outline-livre dark:ring-white/10;
+}
+
+.tally-entry.marked {
+  @apply bg-livre/10 text-pink-700 ring-livre/60 dark:bg-livre/15 dark:text-pink-300;
+}
+
+/* A boundary's measures against their thresholds; a failed one stands out. */
+.measure-table {
+  @apply w-full font-mono text-xs tabular-nums;
+}
+
+.measure-table td {
+  @apply py-0.5 pr-2 whitespace-nowrap text-zinc-700 dark:text-zinc-300;
+}
+
+.measure-table td:nth-child(2) {
+  @apply text-right;
+}
+
+.measure-table td:last-child {
+  @apply pr-0 text-zinc-500;
+}
+
+.measure-table tr.failed td {
+  @apply font-semibold text-pink-700 dark:text-pink-300;
 }
 
 /* Each group is a tab stop: focused by the keyboard, it is outlined and lit. */

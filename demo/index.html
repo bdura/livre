@@ -262,7 +262,16 @@
 
         <div class="min-h-0 flex-1 overflow-auto p-4">
           <section id="panel-text" role="tabpanel" aria-labelledby="tab-text" class="space-y-3">
-            <p id="text-count" class="text-xs text-zinc-500 tabular-nums">–</p>
+            <div class="space-y-1">
+              <p id="text-count" class="text-xs text-zinc-500 tabular-nums">–</p>
+              <!-- The page's breaks by failed condition: an entry hovered or focused marks
+                   the rules it counts. Filled by the script. -->
+              <p
+                id="break-tally"
+                class="flex flex-wrap items-center gap-1 text-xs text-zinc-500 tabular-nums"
+                title="A break failing several conditions counts under each"
+              ></p>
+            </div>
             <!-- The page's text as livre-layout groups it, cut at the selected level. -->
             <div id="text" class="layout-text"></div>
           </section>
@@ -275,14 +284,36 @@
           </section>
         </div>
 
-        <!-- The run under the pointer, or the pinned one, whatever the level. -->
+        <!-- The run or the boundary under the pointer or focus, or the pinned one. -->
         <section
           class="space-y-2 border-t border-zinc-200 p-4 dark:border-white/5"
-          aria-label="Run"
+          aria-label="Detail"
+          aria-live="polite"
         >
           <p id="run-empty" class="text-center text-xs text-zinc-400 dark:text-zinc-500">
-            Hover a run on the page or in the text · click to pin it, again or Escape to release it
+            Hover a run on the page or in the text, or a rule between groups · click to pin it,
+            again or Escape to release it
           </p>
+          <!-- A rule between two groups, or a guessed space: what was measured, against what. -->
+          <div id="boundary-details" class="card space-y-2 p-4" hidden>
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <p id="boundary-title" class="font-medium text-zinc-950 dark:text-white"></p>
+                <p
+                  id="boundary-label"
+                  class="font-mono text-xs text-pink-700 dark:text-pink-300"
+                ></p>
+              </div>
+              <span
+                id="boundary-pinned"
+                class="shrink-0 rounded-md bg-livre/10 px-1.5 py-0.5 text-[11px] font-medium text-pink-700 dark:text-pink-300"
+                hidden
+                >Pinned</span
+              >
+            </div>
+            <table id="boundary-table" class="measure-table"></table>
+            <p id="boundary-note" class="text-xs text-zinc-500"></p>
+          </div>
           <div id="run-details" class="card space-y-3 p-4" hidden>
             <div class="flex items-start justify-between gap-2">
               <div
@@ -316,6 +347,17 @@
               <dt class="text-zinc-500">Bytes</dt>
               <dd id="run-bytes" class="font-mono break-all text-zinc-800 dark:text-zinc-200"></dd>
             </dl>
+            <!-- At the runs level, which has no rules: the gap before the run. -->
+            <div id="run-before" class="space-y-1.5" hidden>
+              <p class="text-[13px]">
+                <span id="run-before-title" class="text-zinc-500"></span>
+                <span
+                  id="run-before-label"
+                  class="font-mono text-xs text-pink-700 dark:text-pink-300"
+                ></span>
+              </p>
+              <table id="run-before-table" class="measure-table"></table>
+            </div>
           </div>
         </section>
 
