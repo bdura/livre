@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { before, test } from "node:test";
 
 const site = process.env.DEMO_SITE;
@@ -26,11 +26,40 @@ test("the page offers samples", () => {
   assert.ok(samples.length > 0);
 });
 
+/**
+ * The site's scripts reachable from `entries` through their static relative imports, as
+ * paths from the site's root, entries included. A missing script is listed but not read.
+ */
+const scriptsFrom = (entries) => {
+  const seen = new Set();
+  const pending = [...entries];
+  while (pending.length > 0) {
+    const path = pending.pop();
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const file = join(site, path);
+    if (!existsSync(file)) continue;
+    const source = readFileSync(file, "utf8");
+    for (const [, specifier] of source.matchAll(/\bfrom\s*"(\.{1,2}\/[^"]+)"/g)) {
+      pending.push(posix.normalize(posix.join(posix.dirname(path), specifier)));
+    }
+  }
+  return [...seen];
+};
+
 test("every relative asset the page loads is in the site", () => {
   const assets = [...html.matchAll(/(?:src|href)="([^":]+)"/g)].map((match) => match[1]);
+  const scripts = scriptsFrom(assets.filter((asset) => asset.endsWith(".js")));
   const fetched = ["version.json", ...samples.map((name) => `fixtures/${name}`)];
-  for (const asset of [...assets, ...fetched]) {
+  for (const asset of [...assets, ...scripts, ...fetched]) {
     assert.ok(existsSync(join(site, asset)), asset);
+  }
+});
+
+test("the page's scripts include its modules", () => {
+  const scripts = scriptsFrom(["app.js"]);
+  for (const module of ["inspector.js", "overlay-livre.js", "svg.js", "pkg/livre_wasm.js"]) {
+    assert.ok(scripts.includes(module), module);
   }
 });
 

@@ -23,12 +23,14 @@ if it moved or changed), and to a link fetches it again.
 
 No framework and no bundler. The scripts are TypeScript: `tsc` compiles each `.ts`
 file into the `.js` beside it, which `index.html` loads as an ES module as is.
-The wasm bindings' declarations (`pkg/livre_wasm.d.ts`, generated from the Rust
-DTOs by tsify) type what livre returns, and `pdfjs.d.ts` types the slice of
-pdf.js the page uses, by hand since pdf.js is loaded from a CDN. The stylesheet
-is compiled too: the Tailwind CLI compiles `tailwind.css` into `style.css`,
-scanning the page's `.html` and `.ts` files, so a class written in a script must
-appear there as a literal string.
+`app.js` is the only entry: it loads, renders and navigates, and imports the rest,
+such as `inspector.ts`, which fills the panel beside the page and drives its
+hover and pin. The wasm bindings' declarations (`pkg/livre_wasm.d.ts`, generated
+from the Rust DTOs by tsify) type what livre returns, and `pdfjs.d.ts` types
+the slice of pdf.js the page uses, by hand since pdf.js is loaded from a CDN.
+The stylesheet is compiled too: the Tailwind CLI compiles `tailwind.css` into
+`style.css`, scanning the page's `.html` and `.ts` files, so a class written in
+a script must appear there as a literal string.
 
 ## Local development
 

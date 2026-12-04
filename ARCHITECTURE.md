@@ -418,7 +418,9 @@ invariants are checked on every one of them and on `livre`'s multi-run fixtures.
 
 ```text
 ├── index.html            # The page: header controls, error strips, canvas and overlay svg, inspector
-├── app.ts                # Loads the wasm and pdf.js, opens samples, files and links, renders, navigates, reports errors, drives the inspector
+├── app.ts                # The entry: loads the wasm and pdf.js, opens samples, files and links, renders, navigates, reports errors
+├── inspector.ts          # The panel beside the page: counts, text object list, Run tab, tabs, hover and pin of runs
+├── dom.ts                # The page's element lookup by id
 ├── overlay-livre.ts      # livre's layer: run boxes and ticks drawn through the SVG helper, text object hulls on highlight
 ├── run-geometry.ts       # DOM-free run box and tick shapes from `up`/`across`, tested under Node
 ├── overlay-pdfjs.ts      # Ground truth: pdf.js text items as boxes
