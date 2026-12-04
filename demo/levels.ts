@@ -129,3 +129,34 @@ export function lineSegments(
       : [segment];
   });
 }
+
+/** The line and paragraph of `run`, an index into the page's runs, or null if no line holds it. */
+export function runPlace(layout: Layout, run: number): RunPlace | null {
+  for (const [paragraph, { lines }] of layout.paragraphs.entries()) {
+    for (const line of lines) {
+      if (layout.lines[line]?.runs.includes(run)) return { line, paragraph };
+    }
+  }
+  return null;
+}
+
+/**
+ * The index of the group at `level` holding `run`: into `layout.lines` or
+ * `layout.paragraphs`, and at the runs level the run itself. Null if no line holds it.
+ */
+export function groupOf(layout: Layout, level: Level, run: number): number | null {
+  const place = runPlace(layout, run);
+  if (!place) return null;
+  return level === "runs" ? run : level === "lines" ? place.line : place.paragraph;
+}
+
+/**
+ * The runs of group `index` at `level`, in order, as indices into the page's runs. At the
+ * runs level the group is run `index` alone. Empty when there is no such group.
+ */
+export function groupRuns(layout: Layout, level: Level, index: number): number[] {
+  if (level === "runs") return runPlace(layout, index) ? [index] : [];
+  const lineRuns = (line: number) => layout.lines[line]?.runs ?? [];
+  if (level === "lines") return [...lineRuns(index)];
+  return (layout.paragraphs[index]?.lines ?? []).flatMap(lineRuns);
+}

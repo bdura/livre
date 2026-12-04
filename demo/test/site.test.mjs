@@ -298,3 +298,43 @@ test("a guessed space comes between the two runs of its joint", () => {
     { kind: "run", run: 6, text: "r6" },
   ]);
 });
+
+const { runPlace, groupOf, groupRuns } = await import(join(site, "levels.js"));
+
+test("every run of a sample lies in exactly one line and one paragraph, which hold it", () => {
+  const doc = open("layout.pdf");
+  for (let index = 0; index < doc.page_count; index++) {
+    const pageRuns = doc.page(index).runs;
+    const layout = doc.layout(index, default_thresholds());
+    for (let run = 0; run < pageRuns.length; run++) {
+      const where = `page ${index}, run ${run}`;
+      const holding = layout.lines.flatMap((line, number) =>
+        line.runs.includes(run) ? [number] : [],
+      );
+      assert.equal(holding.length, 1, where);
+      const place = runPlace(layout, run);
+      assert.equal(place?.line, holding[0], where);
+      const paragraphs = layout.paragraphs.filter((paragraph) =>
+        paragraph.lines.includes(place.line),
+      );
+      assert.equal(paragraphs.length, 1, where);
+      assert.ok(groupRuns(layout, "paragraphs", place.paragraph).includes(run), where);
+      assert.ok(groupRuns(layout, "lines", place.line).includes(run), where);
+      assert.deepEqual(groupRuns(layout, "runs", run), [run], where);
+      assert.equal(groupOf(layout, "paragraphs", run), place.paragraph, where);
+      assert.equal(groupOf(layout, "runs", run), run, where);
+    }
+  }
+});
+
+test("a run index past the end lies in no group", () => {
+  const doc = open("layout.pdf");
+  const layout = doc.layout(0, default_thresholds());
+  const past = doc.page(0).runs.length;
+  assert.equal(runPlace(layout, past), null);
+  for (const level of ["runs", "lines", "paragraphs"]) {
+    assert.equal(groupOf(layout, level, past), null, level);
+  }
+  assert.deepEqual(groupRuns(layout, "runs", past), []);
+  assert.deepEqual(groupRuns(layout, "paragraphs", layout.paragraphs.length), []);
+});

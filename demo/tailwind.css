@@ -78,7 +78,7 @@
   pointer-events: visible;
 }
 
-.overlay g.livre .run.active .box {
+.overlay g.livre .run.active-run .box {
   stroke-width: 2;
   fill: color-mix(in srgb, var(--color-livre) 20%, transparent);
 }
@@ -101,7 +101,7 @@
 }
 
 /* The run shown in the inspector. */
-.overlay g.livre .run.active circle {
+.overlay g.livre .run.active-run circle {
   r: 4;
   fill: white;
   stroke: currentColor;
@@ -127,7 +127,7 @@
 
 /*
  * The level switch's outlines: a class on the <svg> shows the lines' or the paragraphs'.
- * Not targets yet: hovering still reaches the runs above them.
+ * Shown, an outline takes the pointer where no run's marker lies above it.
  */
 .overlay g.livre :is(.line, .paragraph) {
   visibility: hidden;
@@ -140,14 +140,26 @@
 .overlay.level-lines g.livre .line,
 .overlay.level-paragraphs g.livre .paragraph {
   visibility: visible;
+  pointer-events: visible;
 }
 
 .overlay g.livre .paragraph {
   rx: 3px;
 }
 
+/* The active group: hovered, focused in the text, or holding the pinned run. */
+.overlay g.livre :is(.line, .paragraph).active {
+  stroke-width: 2.5;
+  fill: color-mix(in srgb, var(--color-livre) 22%, transparent);
+}
+
+/* While a group is active, the rest of livre's layer fades; a highlighted hull wins. */
+.overlay.focus-group:not(.focus-object) g.livre > :not(.active, .in-group) {
+  opacity: 0.3;
+}
+
 /* At the lines and paragraphs levels a run fades to its dot and ticks, so the outline reads. */
-.overlay:is(.level-lines, .level-paragraphs) g.livre .run:not(.active) .box {
+.overlay:is(.level-lines, .level-paragraphs) g.livre .run:not(.active-run) .box {
   stroke: none;
   fill: transparent;
 }
@@ -178,9 +190,19 @@
   @apply mx-2 my-1.5 border-zinc-200 outline-offset-2 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:border-white/10;
 }
 
-/* A run hovered or pinned, from the page or the text. */
-.layout-text [data-run][data-active] {
-  @apply rounded-sm bg-livre/20 ring-1 ring-livre;
+/* Each group is a tab stop: focused by the keyboard, it is outlined and lit. */
+.layout-text > div {
+  @apply rounded-md outline-offset-1 focus-visible:outline-2 focus-visible:outline-livre;
+}
+
+/* The active group: hovered on either side, focused, or holding the pinned run. */
+.layout-text > div.active {
+  @apply bg-livre/10 dark:bg-livre/15;
+}
+
+/* The marked run of the active group, or the two runs either side of a hovered space. */
+.layout-text [data-run].active-run {
+  @apply rounded-sm bg-livre/30 ring-1 ring-livre dark:bg-livre/35;
 }
 
 /*
