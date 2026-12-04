@@ -96,6 +96,16 @@ mod tests {
             //info: TypedReference::new(90792, 0), 
         }
     )]
+    #[case(
+        b"<</Size 20/Root 19 0 R/Info 17 0 R/ID[(wGTA+sYbZlnB9/8BA8gMhw==)(wGTA+sYbZlnB9/8BA8gMhw==)]>>",
+        Trailer {
+            size: 20,
+            id: Some([b"wGTA+sYbZlnB9/8BA8gMhw==", b"wGTA+sYbZlnB9/8BA8gMhw=="].into()),
+            prev: None,
+            root: Reference::from((19, 0)),
+            encrypt: None,
+        }
+    )]
     fn extraction<'de, T>(#[case] input: &'de [u8], #[case] expected: T)
     where
         T: Extract<'de> + Debug + PartialEq,
