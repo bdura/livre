@@ -1,0 +1,19 @@
+[package]
+name = "livre-layout"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+readme = "README.md"
+description = "Lines and paragraphs from the text runs of Livre, a type-safe PDF parser"
+repository.workspace = true
+
+license.workspace = true
+keywords.workspace = true
+
+# The tests read fixtures that only Nix provides: they cannot run from the package.
+exclude = ["/tests"]
+
+[dependencies]
+livre = { path = "../livre", version = "0.6.0" }

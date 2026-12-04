@@ -506,6 +506,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "livre-layout"
+version = "0.1.0"
+dependencies = [
+ "livre",
+]
+
+[[package]]
 name = "livre-wasm"
 version = "0.0.0"
 dependencies = [

@@ -6,6 +6,12 @@ release = false
 # refuses to run when its own setting is left to default to true.
 publish = false
 
+# Built on API that the published `livre` lacks: held back until it ships next
+# to the `livre` release that has it.
+[[package]]
+name = "livre-layout"
+release = false
+
 # The changelogs are written from the squashed commits' subjects. Migration
 # notes for breaking changes are added by hand under `[Unreleased]`, as
 # `### Changed` and `### Removed`: the next version's heading lands above them.

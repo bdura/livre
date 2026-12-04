@@ -10,6 +10,8 @@
   fixtures,
   # The extraction benchmark's documents, from `corpus.nix`.
   corpus,
+  # The py-pdf feature PDFs, from `py-pdf-features.nix`.
+  pyPdfFeatures,
   craneLib,
   craneLibMsrv,
   # The cargo sources, from `source.nix`.
@@ -47,7 +49,7 @@
     // {
       pname = "${commonArgs.pname}-wasm32";
       CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
-      cargoExtraArgs = "--locked -p livre -p livre-wasm";
+      cargoExtraArgs = "--locked -p livre -p livre-layout -p livre-wasm";
       doCheck = false;
     };
 in {
@@ -87,6 +89,8 @@ in {
       cargoTestExtraArgs = "--all-targets -- --include-ignored";
       # The bench targets read the corpus: each checks every document once.
       LIVRE_BENCH_CORPUS = "${corpus}";
+      # The fixtures of the `livre-layout` tests.
+      LIVRE_PY_PDF_FEATURES = "${pyPdfFeatures}";
     }
   );
 
@@ -96,12 +100,15 @@ in {
   # The committed generated fixtures are what `nix/fixtures.nix` produces.
   fixtures = pkgs.runCommand "livre-fixtures-check" {} ''
     status=0
-    for pdf in ${fixtures}/*.pdf; do
-      name=$(basename "$pdf")
-      if ! cmp "$pdf" "${src}/crates/livre/tests/resources/$name"; then
-        echo "$name is out of date: run \`nix run .#fixtures\`" >&2
-        status=1
-      fi
+    for dir in ${fixtures}/*/; do
+      crate=$(basename "$dir")
+      for pdf in "$dir"*.pdf; do
+        name=$(basename "$pdf")
+        if ! cmp "$pdf" "${src}/crates/$crate/tests/resources/$name"; then
+          echo "$crate/$name is out of date: run \`nix run .#fixtures\`" >&2
+          status=1
+        fi
+      done
     done
     [ "$status" -eq 0 ]
     touch $out
@@ -118,7 +125,7 @@ in {
   inherit demo;
   demo-test = import ./demo-test.nix {inherit pkgs demo;};
 
-  # livre and its wasm glue compile for the browser.
+  # livre, livre-layout and the wasm glue compile for the browser.
   livre-wasm32 = craneLib.mkCargoDerivation (
     wasm32Args
     // {
