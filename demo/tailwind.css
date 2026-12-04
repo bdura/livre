@@ -217,3 +217,41 @@
     )
     center / 100% 100% no-repeat;
 }
+
+/* The threshold strip: a row per threshold, built by script. */
+
+/* Label, slider, default mark, reset, value: the columns line up from row to row. */
+.threshold-row {
+  @apply grid items-center gap-x-2;
+  grid-template-columns: 5.5rem 1fr 0.75rem 1rem 3.5rem;
+}
+
+/* A thin track and a round thumb in livre's colour, the same in both schemes' browsers. */
+.threshold-range {
+  @apply h-4 w-full cursor-pointer appearance-none bg-transparent focus-visible:outline-none;
+}
+
+.threshold-range::-webkit-slider-runnable-track {
+  @apply h-1 rounded-full bg-zinc-200 dark:bg-white/10;
+}
+
+.threshold-range::-moz-range-track {
+  @apply h-1 rounded-full bg-zinc-200 dark:bg-white/10;
+}
+
+.threshold-range::-webkit-slider-thumb {
+  @apply -mt-1 size-3 appearance-none rounded-full bg-livre ring-2 ring-white dark:ring-zinc-900;
+}
+
+.threshold-range::-moz-range-thumb {
+  @apply size-3 rounded-full border-0 bg-livre ring-2 ring-white dark:ring-zinc-900;
+}
+
+/* Keyboard focus rings the thumb, where the value moves. */
+.threshold-range:focus-visible::-webkit-slider-thumb {
+  @apply ring-livre/40 outline-2 outline-livre;
+}
+
+.threshold-range:focus-visible::-moz-range-thumb {
+  @apply outline-2 outline-livre;
+}

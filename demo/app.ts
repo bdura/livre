@@ -29,6 +29,7 @@ import {
   showPage,
 } from "./inspector.js";
 import type { Level } from "./levels.js";
+import { mountThresholds } from "./thresholds.js";
 
 // Pinned: pdf.js changes its API across majors. The worker must be the same version, and
 // `pdfjs.d.ts` describes this one.
@@ -72,6 +73,8 @@ const ui = {
   layerLivre: $("layer-livre", HTMLInputElement),
   layerPdfjs: $("layer-pdfjs", HTMLInputElement),
   countItems: $("count-items", HTMLDivElement),
+  thresholds: $("thresholds", HTMLDivElement),
+  thresholdsReset: $("thresholds-reset", HTMLButtonElement),
 };
 
 /** Everything the page knows about the loaded document. */
@@ -100,7 +103,10 @@ interface State {
   zoom: number;
   /** What livre's layer outlines, as the level switch says. */
   level: Level;
-  /** What `livre-layout` groups the page under: its defaults until something changes them. */
+  /**
+   * What `livre-layout` groups the page under: its defaults until the strip changes them.
+   * Not the document's: they stay as set across pages and documents.
+   */
   thresholds: Thresholds;
   /**
    * `livre-layout`'s grouping of the current page under `thresholds`, null when livre
@@ -172,6 +178,9 @@ function regroup(): void {
 function layOut(): Layout | null {
   return state.livre?.layout(state.pageNumber - 1, state.thresholds) ?? null;
 }
+
+// Regrouping only: the page's runs stay with livre, a slider never reads the page again.
+mountThresholds(ui.thresholds, ui.thresholdsReset, state.thresholds, default_thresholds(), regroup);
 
 // Drawn whatever livre made of the page: it is the reference livre is judged against.
 overlays.push(async (svg, { pdf, pageNumber, viewport }) => {

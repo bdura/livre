@@ -338,3 +338,58 @@ test("a run index past the end lies in no group", () => {
   assert.deepEqual(groupRuns(layout, "runs", past), []);
   assert.deepEqual(groupRuns(layout, "paragraphs", layout.paragraphs.length), []);
 });
+
+const { THRESHOLDS, changedThresholds } = await import(join(site, "thresholds.js"));
+
+test("the page has a slider for every threshold of livre-layout, and no other", () => {
+  const fields = THRESHOLDS.map(({ field }) => field).sort();
+  assert.deepEqual(fields, Object.keys(default_thresholds()).sort());
+});
+
+test("every default lies inside its slider's range", () => {
+  const defaults = default_thresholds();
+  for (const { field, min, max } of THRESHOLDS) {
+    assert.ok(defaults[field] >= min && defaults[field] <= max, `${field}: ${defaults[field]}`);
+  }
+});
+
+test("the thresholds that differ from the defaults, at the step's precision", () => {
+  const defaults = default_thresholds();
+  assert.deepEqual(changedThresholds(defaults, defaults), []);
+  assert.deepEqual(changedThresholds({ ...defaults }, defaults), []);
+  // f32 defaults read back with noise below the step: still the default.
+  const noisy = { ...defaults, space_gap: defaults.space_gap + 1e-7 };
+  assert.deepEqual(changedThresholds(noisy, defaults), []);
+  assert.deepEqual(
+    changedThresholds({ ...defaults, max_leading: 2.6, alignment_tolerance: 0.8 }, defaults),
+    ["alignment_tolerance", "max_leading"],
+  );
+});
+
+/** The thresholds at their defaults but `field`, at its slider's maximum. */
+const atMaximum = (field) => ({
+  ...default_thresholds(),
+  [field]: THRESHOLDS.find((threshold) => threshold.field === field).max,
+});
+
+const guessedSpaces = (layout) =>
+  layout.lines.flatMap((line) => line.joints).filter((joint) => joint.space).length;
+
+test("on the layout sample, a tighter leading splits paragraphs", () => {
+  const doc = open("layout.pdf");
+  // Page 1's lines are 1.31 sizes apart and its paragraphs 1.86: the default joins both.
+  const tight = doc.layout(0, { ...default_thresholds(), max_leading: 1.5 });
+  const normal = doc.layout(0, default_thresholds());
+  assert.ok(
+    tight.paragraphs.length > normal.paragraphs.length,
+    `${tight.paragraphs.length} > ${normal.paragraphs.length}`,
+  );
+});
+
+test("on the layout sample, a wider space gap guesses fewer spaces", () => {
+  const doc = open("layout.pdf");
+  // The spaces after the list's bullets, on page 5: Typst writes the others into the text.
+  const wide = guessedSpaces(doc.layout(4, atMaximum("space_gap")));
+  const normal = guessedSpaces(doc.layout(4, default_thresholds()));
+  assert.ok(wide < normal, `${wide} < ${normal}`);
+});
