@@ -163,6 +163,8 @@ and the root manifest only lists the members and their shared package metadata.
     ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures, banner and favicon
     ├── demo-test.nix          # Runs the built site's wasm bindings and run geometry under Node
     ├── fixtures.nix           # Generated test fixtures, written by the app and compared by a check
+    ├── layout-sample.typ      # The layout sample's source: a page of prose, then a page per case the grouping meets
+    ├── layout-sample.nix      # Typesets it with Typst into `layout.pdf`, for the `livre-layout` tests and the demo
     ├── py-pdf-features.nix    # The py-pdf feature PDFs the `livre-layout` tests read, generated and never committed
     ├── toolchain.nix          # rust-overlay toolchains, with the wasm32 target
     └── tools/
@@ -273,6 +275,7 @@ and the root manifest only lists the members and their shared package metadata.
 └── tests/                    # Integration tests
     ├── content.rs           # Content parsing tests
     ├── text_objects.rs       # Text object tests, golden runs of the fixtures
+    ├── typst.rs             # A document written by Typst opens, and its runs read
     ├── xref_stream.rs       # Golden test: a predicted xref stream reads like the original
     ├── incremental_update.rs # Cross-reference sections chained through /Prev
     ├── derive.rs            # Behavioural tests for the derives, as a downstream crate
@@ -290,7 +293,9 @@ the `/Standard` handler, all with an empty user password except the last:
 `text-aes-128-cleartext.pdf` (`/EncryptMetadata false`) and `text-aes-128-user.pdf`
 (user password `user`). They come from `nix/fixtures.nix`: `nix run .#fixtures`
 regenerates them in place, and the `fixtures` flake check fails when the committed
-files drift from what it produces.
+files drift from what it produces. `typst-minimal.pdf` is Typst's output for
+`typst-minimal.typ` beside it, committed as is: one line of text, enough to hold
+the literal strings Typst writes in the trailer `/ID` and in its `TJ` arrays.
 
 ### `crates/livre-derive/`
 
@@ -330,13 +335,16 @@ The tests fail when a committed blob no longer matches its source.
 ```text
 ├── src/
 │   ├── lib.rs            # Crate docs, the exports, Thresholds and its starting values
+│   ├── boundary.rs       # Boundary<M>: what precedes a line or paragraph, first, unmeasurable or measured
 │   ├── geometry.rs       # Vector arithmetic livre leaves to its users; Frame: advance, normal, drawn size
-│   ├── lines.rs          # Rule 1 and 2: Line, `lines`, the synthesised spaces, Line::bounds
-│   ├── paragraphs.rs     # Rule 3: Paragraph, `paragraphs`, Paragraph::text and bounds
+│   ├── lines.rs          # Rule 1 and 2: Line, `lines`, RunGap, Joint, LineCondition, the synthesised spaces
+│   ├── paragraphs.rs     # Rule 3: Paragraph, `paragraphs`, LineStep, ParagraphCondition, text and bounds
 │   ├── group.rs          # `group` (lines, then paragraphs) and `join`
 │   └── testing.rs        # Test-only: a content stream turned into runs over a Helvetica /F1
 ├── tests/
-│   └── features.rs       # The py-pdf text features through group and join; the invariants on every fixture
+│   ├── features.rs       # The py-pdf text features through group and join; the invariants on every fixture
+│   ├── sample.rs         # The layout sample: the invariants on every page, its prose, its known misses
+│   └── testing/mod.rs    # Shared by both: reading a PDF's pages, the invariants of `group`
 ├── README.md
 └── CHANGELOG.md
 ```
@@ -370,6 +378,11 @@ so the rules hold whatever the page's units and orientation:
    lies below it by more than zero and at most `max_leading`, and their drawn
    sizes differ by at most `size_tolerance`.
 
+Both rules decide with the measure they return: at each boundary the step
+measures a `RunGap` (rule 1) or a `LineStep` (rule 3), and joins exactly when its
+`failed(thresholds)` is empty. There is one code path, so what a caller reads on
+the output is what the grouping saw.
+
 `Thresholds` holds the five knobs, `#[non_exhaustive]` with public fields;
 the defaults (0.5, 0.2, 0.5, 2.0 and 0.05) are starting values, not tuned ones.
 
@@ -379,6 +392,21 @@ which no index points at), the start of its first run, the end of its last and t
 `up` of its largest run. A `Paragraph` owns its lines. Neither borrows the runs:
 the caller keeps the slice to look a run up. Every run index appears in exactly
 one line, increasing within and across lines.
+
+Both also carry the measures behind them. A `Line`'s `before` is a `Boundary<RunGap>`:
+`First` for the page's first line, `Unmeasurable` when either run has no drawn size
+or direction (a forced break), or `Measured` with the gap that broke the line.
+Its `joints` hold a `Joint` per run after the first: the `RunGap` there and
+whether a space was added. A `RunGap` is `parallel`, `across` and `along`, from
+the line's end to the next run's start in the previous run's frame; `failed` lists
+its `LineCondition`s (`Parallel`, `Baseline`, `Behind`). A `Paragraph`'s `before`
+is a `Boundary<LineStep>` and its `joints` a `LineStep` per line after the first:
+`parallel`, `along` and `below` from the previous line's start to the line's start,
+and `size`, the relative difference of their drawn sizes; `failed` lists its
+`ParagraphCondition`s (`Parallel`, `Alignment`, `Above`, `Leading`, `Size`).
+A measured `before` always fails something under the thresholds it was grouped with;
+a joint never does. Values are signed, so a caller can tell a near miss from a
+far one, and inferred like the grouping itself.
 
 **The order is the stream's.** Lines and paragraphs come in the order of
 their first run, which is the order the PDF draws them in, not reading order:
@@ -403,31 +431,63 @@ their font inline in `/Resources /Font`, which `Page::fonts` leaves out,
 so `tests/features.rs` supplies that Helvetica when a page has no font. The
 invariants are checked on every one of them and on `livre`'s multi-run fixtures.
 
+**The layout sample** is a document written for this crate: `nix/layout-sample.typ`,
+a page of prose, then a page per case the rules meet (indented paragraphs,
+centred and right-aligned lines, two columns, a superscript, a footnote and a
+list), each under a heading. `nix/layout-sample.nix` typesets it with Typst,
+and `tests/sample.rs` reads it from `LIVRE_LAYOUT_SAMPLE`: the invariants on
+every page, then what the defaults make of its pages: the first page's seven
+spaced paragraphs read as one, since their blank lines stay under `max_leading`,
+and the indents and centred lines are known misses asserted as such.
+The demo opens on the same file.
+
 ### `crates/livre-wasm/`
 
 ```text
 ├── src/
-│   ├── lib.rs            # `PdfDocument` and `version`, the wasm-bindgen exports (wasm32 only)
-│   ├── analyze.rs        # `Document` (open once, analyse one page on request) and `analyze`, every page at once
-│   └── dto.rs            # Serialisable mirror of what livre extracted, with TS interfaces (tsify)
+│   ├── lib.rs            # `PdfDocument`, `default_thresholds` and `version`, the wasm-bindgen exports (wasm32 only)
+│   ├── analyze.rs        # `Document` (open once, analyse or lay out one page on request), `analyze`, the default thresholds
+│   └── dto.rs            # Serialisable mirror of what livre and livre-layout give, with TS interfaces (tsify)
 └── tests/
-    └── fixtures.rs       # Native tests of `Document` and `analyze` on the livre fixtures
+    ├── fixtures.rs       # Native tests of `Document` and `analyze` on the livre fixtures
+    ├── layout.rs         # Native tests of `Document::layout`, on hand-written pages and the layout sample
+    └── testing/mod.rs    # Shared by both: a one-page PDF around a content stream
 ```
+
+`Document` gives a page two ways. `page(index)` reads it and returns what livre
+extracted, its runs listed flat in content stream order, so that a run's index in
+`Page::runs` is the one `livre-layout` names it by; it never fails, an error being
+recorded on the page with the runs read before it. `layout(index, thresholds)`
+groups the same runs with `livre-layout` and returns a `Layout`: lines naming their
+runs by index, paragraphs naming their lines, each with its `before` and `joints`
+and every measure's `failed` list, computed by `livre-layout` under the thresholds
+of the call. The document keeps the runs and fonts of the last page laid out,
+so a call on the same page with other thresholds regroups without reading the
+content again. `default_thresholds()` hands the page `livre-layout`'s defaults,
+which the page never writes itself. `livre-layout`'s types are mirrored rather
+than serialised, so neither published crate takes on serde: `Boundary` becomes a
+union tagged by `kind`, the condition enums kebab-case strings.
 
 ### `demo/`
 
 ```text
-├── index.html            # The page: header controls, error strips, canvas and overlay svg, inspector
-├── app.ts                # The entry: loads the wasm and pdf.js, opens samples, files and links, renders, navigates, reports errors
-├── inspector.ts          # The panel beside the page: counts, text object list, Run tab, tabs, hover and pin of runs
+├── index.html            # The page: header controls, error strips, canvas and overlay svg, the panel and its threshold strip
+├── app.ts                # The entry: loads the wasm and pdf.js, opens samples, files and links, renders, navigates, regroups, keeps the address
+├── inspector.ts          # The panel beside the page: level switch, text cut by level, tally, detail, grouped hover and pin, tabs
+├── levels.ts             # DOM-free: outlines and text cuts per level, measure tables, break labels and tally, tested under Node
+├── thresholds.ts         # The threshold strip (a slider per field, copy as Rust); its table, address parameters and snippet DOM-free
+├── histogram.ts          # DOM-free: a threshold's measure over a page's boundaries, binned, and the boundaries a change flips
+├── break-geometry.ts     # DOM-free: a boundary's measured offset as two legs over the PDF, in the earlier side's frame
 ├── dom.ts                # The page's element lookup by id
-├── overlay-livre.ts      # livre's layer: run boxes and ticks drawn through the SVG helper, text object hulls on highlight
+├── overlay-livre.ts      # livre's layer: run boxes and ticks, line and paragraph outlines, text object hulls, a boundary's legs
 ├── run-geometry.ts       # DOM-free run box and tick shapes from `up`/`across`, tested under Node
 ├── overlay-pdfjs.ts      # Ground truth: pdf.js text items as boxes
 ├── svg.ts                # The overlays' SVG element helper
 ├── pdfjs.d.ts            # Hand-written types for the slice of pdf.js the page uses
 ├── tsconfig.json         # Strict, emits each `.ts` as the `.js` beside it
 ├── tailwind.css          # Stylesheet source, compiled to `style.css` by the Tailwind CLI
+├── test/
+│   └── site.test.mjs     # Node tests of the built site: wasm on every sample, the DOM-free modules, the sample end to end
 └── README.md             # Local development and deployment
 ```
 
@@ -568,8 +628,24 @@ is only read through the loop over `text_objects()`.
   provide a custom reference resolution strategy.
 - **Change a grouping rule or threshold**: in `crates/livre-layout/`, the rule's
   module (`lines.rs` or `paragraphs.rs`) and its tests, then `tests/features.rs`:
-  a known miss that starts passing has its assertion flipped. A new threshold is
-  a field of `Thresholds` with its default in `lib.rs`.
+  and `tests/sample.rs`: a known miss that starts passing has its assertion flipped.
+  A rule decides only through its measure's `failed`, so a new condition
+  is a variant of `LineCondition` or `ParagraphCondition` pushed there,
+  measured on `RunGap` or `LineStep` if it needs a new value. For the demo,
+  the condition is mirrored in the DTO's enum (`crates/livre-wasm/src/dto.rs`)
+  and in the match of `analyze.rs`, whose wildcard would otherwise drop it;
+  the page's type-check then points at `TALLY_NAMES` in `demo/levels.ts`.
+  A new threshold is a field of `Thresholds` with its default in `lib.rs`; for the
+  demo, it is also a field of the `Thresholds` DTO and its `From` in `analyze.rs`,
+  a row of `THRESHOLDS` in `demo/thresholds.ts` (label, description, address
+  parameter, slider range), the values it is compared with in `measureValues` of
+  `demo/histogram.ts`, and its row in `measureRows` of `demo/levels.ts`.
+- **Add a sample to the demo**: Copy it into the site's `fixtures/` in
+  `nix/demo.nix` and add its `<option>` under "Samples" in `demo/index.html`.
+  The demo test reads that list, so the shipped wasm must then read every page of
+  the new sample without a stage error. A document whose licence the project cannot
+  carry is built or fetched by Nix rather than committed (see **Test documents**),
+  as `nix/layout-sample.nix` builds the layout sample.
 - **Update the font data**: Replace the file under `crates/livre-font-data/data/`,
   then follow the crate's README to rebuild the blobs.
 - **Run the benchmark**: Inside the dev shell (`nix develop`), which sets
@@ -689,6 +765,25 @@ so only hosts that send CORS headers work; github.com file pages are rewritten
 to `raw.githubusercontent.com`. Opened files and links join the document menu
 without their bytes: picking one reads the `File` or fetches the link again.
 
+The demo also shows what `livre-layout` makes of a page. A level switch (runs,
+lines, paragraphs) picks which outlines livre's layer shows on the PDF and how the
+panel cuts the page's text, a span per run, the spaces `livre-layout` guessed marked
+as such. Hovering a run on either side tints its group at that level on both and
+marks the run; a click pins it. A strip of sliders, one per field of `Thresholds`,
+calls `layout` again as it moves, so the page regroups without being read again;
+the focused slider shows the histogram of the measure it bounds over the
+page's boundaries, with the cut, and while dragging how many boundaries flip.
+Each break between two groups has a rule in the text; hovered or focused, it shows
+a label naming the conditions it failed, the table of its measures against their
+thresholds, and on the PDF the offset it measured, drawn as its two legs. A join
+shows the same table, and a tally counts the page's breaks by failed condition.
+The page compares nothing itself: every pass and fail comes from the `failed` lists
+`livre-layout` returned, the histograms' colours alone being drawn from the cut.
+The thresholds that differ from the defaults join the address (`baseline`, `space`,
+`alignment`, `leading`, `size`), and "copy" gives them as Rust for `Thresholds`.
+The page opens on the layout sample (see `crates/livre-layout/`), at the paragraphs
+level; it is built by Nix, never committed.
+
 **Benchmark**: Two bench targets in `crates/livre/benches/` measure text extraction
 in steps (open, fonts, content, text, and end to end): `extraction` times them with
 criterion, `allocations` counts the allocations and bytes each step allocates.
@@ -704,7 +799,9 @@ so they do not detect a decoding regression.
 only when the project may ship them without carrying someone else's licence. The
 others are built or fetched by Nix and reach the code through an environment variable
 that the dev shell and the `test` check set: `LIVRE_BENCH_CORPUS` for the benchmark,
-`LIVRE_PY_PDF_FEATURES` for the `livre-layout` tests (`nix/py-pdf-features.nix`).
+`LIVRE_PY_PDF_FEATURES` for the `livre-layout` tests (`nix/py-pdf-features.nix`),
+`LIVRE_LAYOUT_SAMPLE` for the `livre-layout` and `livre-wasm` tests on the
+layout sample (`nix/layout-sample.nix`), which the demo site also copies in.
 Code that needs one panics with a message naming the variable when it is unset,
 so those tests run only under Nix. A crate whose tests depend on such a variable
 excludes `tests/` from its package, as `livre-layout` does.
@@ -723,20 +820,20 @@ as rustfmt). Markdown goes through rumdl's fixes, then reflow, which rewraps pro
 to a soft 80-column limit and leaves code, tables and headings alone. reflow is
 not in nixpkgs: `nix/tools/reflow.nix` builds it from a pinned Codeberg revision.
 
-**Releases**: [release-plz](https://release-plz.dev) releases `livre`, `livre-derive`
-and `livre-font-data`; `livre-wasm` is excluded in `release-plz.toml`. On every
-push to `main`, `.github/workflows/release-plz.yml` runs `nix run .#release-plz`
-twice: `release-pr` keeps a `chore: release` pull request current (version bumps,
-and a changelog section written from the subjects of the `feat`, `fix` and
-`perf` commits since the last release), and `release` publishes every crate
-whose manifest version is not on crates.io, then tags it `<crate>-v<version>`
-and creates the GitHub release. Merging the pull request is the only manual step.
-A commit that breaks the API marks its subject with `!`; its migration notes are
-written by hand under `[Unreleased]`, as `### Changed` or `### Removed`, and end
-up under the next version's heading. Publishing uses the `CARGO_REGISTRY_TOKEN`
-repository secret, a crates.io token with the `publish-new` and `publish-update`
-scopes. The app wraps nixpkgs' release-plz with the checks' toolchain, which is
-the one `cargo publish` verifies the crates with.
+**Releases**: [release-plz](https://release-plz.dev) releases `livre`,
+`livre-derive`, `livre-font-data` and `livre-layout`; `livre-wasm` is excluded in
+`release-plz.toml`. On every push to `main`, `.github/workflows/release-plz.yml`
+runs `nix run .#release-plz` twice: `release-pr` keeps a `chore: release` pull
+request current (version bumps, and a changelog section written from the subjects
+of the `feat`, `fix` and `perf` commits since the last release), and `release`
+publishes every crate whose manifest version is not on crates.io, then tags it
+`<crate>-v<version>` and creates the GitHub release. Merging the pull request is
+the only manual step. A commit that breaks the API marks its subject with `!`;
+its migration notes are written by hand under `[Unreleased]`, as `### Changed`
+or `### Removed`, and end up under the next version's heading. Publishing uses the
+`CARGO_REGISTRY_TOKEN` repository secret, a crates.io token with the `publish-new`
+and `publish-update` scopes. The app wraps nixpkgs' release-plz with the checks'
+toolchain, which is the one `cargo publish` verifies the crates with.
 
 **Invariants**:
 

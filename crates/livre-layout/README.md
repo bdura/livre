@@ -58,25 +58,58 @@ The thresholds are the fields of `Thresholds`; the defaults are starting values.
 3. **Paragraphs.** A line continues the current paragraph when it starts under the
    previous line's start, at most two font sizes below it, in the same font size.
 
-Each line keeps the measures behind the rule. `Line::before` says what
-broke it from the previous run: nothing for the page's first line, nothing
-measurable when either run has no drawn size, or the `RunGap` measured there.
-`Line::joints` holds one `Joint` per run after the first, with its `RunGap` and
-whether a space was added there. A `RunGap` gives `across` and `along`, signed,
-from the line's end to the run's start in fractions of the previous run's size;
-`RunGap::failed` lists the conditions it fails under given thresholds, and is
-empty exactly where runs joined.
-
-Each paragraph does the same with its lines. `Paragraph::before` is nothing for
-the page's first paragraph, nothing measurable when either line has no drawn size,
-or the `LineStep` measured there; `Paragraph::joints` holds one `LineStep` per
-line after the first. A `LineStep` gives `along` and `below`, signed, from the
-previous line's start to the line's start in fractions of the previous line's size,
-and `size`, the relative difference of their sizes; `LineStep::failed` lists the
-`ParagraphCondition`s it fails, and is empty exactly where lines joined.
-
 Lines and paragraphs come in the order the PDF draws them, which is often,
 but not always, the reading order. `join` does not reorder them.
+
+## Measures
+
+Each line and paragraph keeps what its rule measured, the very values the grouping
+decided with: a run or line joins exactly when its measure fails no condition.
+
+`Line::before` says what broke the line from the previous run: `Boundary::First`
+for the page's first line, `Boundary::Unmeasurable` when either run has no drawn
+size, or `Boundary::Measured` with the `RunGap` measured there. `Line::joints`
+holds one `Joint` per run after the first, with its `RunGap` and whether a space
+was added there. A `RunGap` gives `parallel`, and `across` and `along`, signed,
+from the line's end to the run's start in fractions of the previous run's size;
+`RunGap::failed` lists the `LineCondition`s it fails under given thresholds.
+
+Paragraphs do the same with their lines. `Paragraph::before` holds a `LineStep`
+when measured, and `Paragraph::joints` one `LineStep` per line after the first.
+A `LineStep` gives `parallel`, `along` and `below`, signed, from the previous
+line's start to the line's start in fractions of the previous line's size,
+and `size`, the relative difference of their sizes; `LineStep::failed` lists the
+`ParagraphCondition`s it fails.
+
+`failed` is never empty on a measured `before` and always empty on a joint,
+under the thresholds the grouping was given. Why each paragraph starts:
+
+```rust
+use livre::InMemoryDocument;
+use livre_layout::{group, Boundary, ParagraphCondition, Thresholds};
+
+/// Each paragraph of the PDF in `bytes` that a measured break starts: its first line,
+/// and the conditions of the paragraph rule that break failed.
+fn breaks(bytes: &[u8]) -> Result<Vec<(String, Vec<ParagraphCondition>)>, livre::Error> {
+    let doc = InMemoryDocument::from_bytes(bytes)?;
+    let thresholds = Thresholds::default();
+    let mut breaks = Vec::new();
+    for page in doc.pages()? {
+        let text = page.text(&doc)?;
+        let runs = text.runs().collect::<Result<Vec<_>, _>>()?;
+        for paragraph in group(&runs, text.fonts(), &thresholds) {
+            if let Boundary::Measured(step) = paragraph.before {
+                let first = paragraph.lines[0].text.clone();
+                breaks.push((first, step.failed(&thresholds)));
+            }
+        }
+    }
+    Ok(breaks)
+}
+```
+
+The values themselves tell a near miss from a far one: a heading that broke on
+`ParagraphCondition::Size` has the relative difference of the two sizes in `size`.
 
 ## Known misses
 
