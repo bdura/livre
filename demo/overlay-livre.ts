@@ -7,14 +7,20 @@
 // shown only while the inspector highlights it: Word exports split a line into many small
 // text objects, whose hulls would otherwise cover the page in overlapping frames.
 // `run-geometry.ts` shapes the boxes and ticks.
+//
+// Behind the runs, the layer outlines `livre-layout`'s lines and paragraphs, shaped by
+// `levels.ts`. All are drawn whatever the level: a `level-*` class on the <svg> picks
+// which show, so switching level draws nothing.
 
-import type { Page } from "./pkg/livre_wasm.js";
+import type { Layout, Page } from "./pkg/livre_wasm.js";
 import type { PageViewport } from "./pdfjs.js";
+import { layoutShapes, runPlaces, type RunPlace } from "./levels.js";
 import { type Corners, type Point, runCorners, runTicks } from "./run-geometry.js";
 import { element } from "./svg.js";
 
 /**
- * Replace the `<g class="livre">` in `svg` with livre's markers for `page`.
+ * Replace the `<g class="livre">` in `svg` with livre's markers for `page` and the
+ * outlines of `layout`, its grouping, if any.
  *
  * `page` may be partial when it has an error. `viewport` is the pdf.js `PageViewport`
  * the page was rendered with; points go through `convertToViewportPoint`, so rotation,
@@ -22,16 +28,22 @@ import { element } from "./svg.js";
  * group.
  *
  * Each run's group carries `data-run`, its index in `page.runs`, and `data-object`, its
- * `text_object`; each hull carries `data-object`.
+ * `text_object`; each hull carries `data-object`. With a layout, each line's
+ * `<polygon class="line">` carries `data-line`, its index in `layout.lines`, each
+ * paragraph's `<rect class="paragraph">` carries `data-paragraph`, its index in
+ * `layout.paragraphs`, and each run's group carries both for its line and paragraph.
  * The page reads them to show a run in its inspector and to highlight a hull.
  */
 export function drawLivreLayer(
   svg: SVGSVGElement,
   page: Page,
   viewport: PageViewport,
+  layout: Layout | null,
 ): SVGGElement {
-  svg.querySelector(":scope > g.livre")?.remove();
+  const previous = svg.querySelector(":scope > g.livre");
   const layer = element("g", { class: "livre" });
+  const toViewport = (x: number, y: number) => viewport.convertToViewportPoint(x, y);
+  const places = layout ? runPlaces(layout) : new Map<number, RunPlace>();
 
   const hulls = new Map<number, Bounds>();
   page.runs.forEach((run, runIndex) => {
@@ -47,10 +59,27 @@ export function drawLivreLayer(
       viewport.convertToViewportPoint(x2, y2),
     ]);
     const origin = viewport.convertToViewportPoint(run.start.x, run.start.y);
-    layer.append(runMarker(viewportCorners, origin, ticks, run.text_object, runIndex));
+    const marker = runMarker(viewportCorners, origin, ticks, run.text_object, runIndex);
+    const place = places.get(runIndex);
+    if (place) {
+      marker.dataset.line = String(place.line);
+      marker.dataset.paragraph = String(place.paragraph);
+    }
+    layer.append(marker);
   });
-  // Behind the markers, so they never take their pointer events.
+  // Behind the markers, so they never take their pointer events; paragraphs behind lines.
+  const outlines = layout ? layoutShapes(layout, toViewport) : { lines: [], paragraphs: [] };
   layer.prepend(
+    ...outlines.paragraphs.map(({ x, y, width, height }, index) =>
+      element("rect", { class: "paragraph", x, y, width, height, "data-paragraph": index }),
+    ),
+    ...outlines.lines.map((corners, index) =>
+      element("polygon", {
+        class: "line",
+        points: corners.map(([x, y]) => `${x},${y}`).join(" "),
+        "data-line": index,
+      }),
+    ),
     ...[...hulls].map(([object, box]) =>
       element("rect", {
         class: "hull",
@@ -63,7 +92,9 @@ export function drawLivreLayer(
     ),
   );
 
-  svg.append(layer);
+  // In place of the previous layer, so a regrouped page keeps its order with pdf.js's.
+  if (previous) previous.replaceWith(layer);
+  else svg.append(layer);
   return layer;
 }
 

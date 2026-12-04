@@ -2,7 +2,15 @@
 // it is first shown, pdf.js renders the current page underneath, and the overlay <svg>
 // sits on top of the canvas.
 
-import init, { PdfDocument, version, type Page, type StageError } from "./pkg/livre_wasm.js";
+import init, {
+  default_thresholds,
+  PdfDocument,
+  version,
+  type Layout,
+  type Page,
+  type StageError,
+  type Thresholds,
+} from "./pkg/livre_wasm.js";
 import type {
   PageViewport,
   PDFDocumentLoadingTask,
@@ -13,7 +21,8 @@ import type {
 import { drawLivreLayer } from "./overlay-livre.js";
 import { drawGroundTruthLayer } from "./overlay-pdfjs.js";
 import { $ } from "./dom.js";
-import { overlayRedrawn, showPage } from "./inspector.js";
+import { onLevelSwitched, overlayRedrawn, selectedLevel, showPage } from "./inspector.js";
+import type { Level } from "./levels.js";
 
 // Pinned: pdf.js changes its API across majors. The worker must be the same version, and
 // `pdfjs.d.ts` describes this one.
@@ -83,7 +92,19 @@ interface State {
   viewport: PageViewport | null;
   /** A factor of the fit-to-width scale. */
   zoom: number;
+  /** What livre's layer outlines, as the level switch says. */
+  level: Level;
+  /** What `livre-layout` groups the page under: its defaults until something changes them. */
+  thresholds: Thresholds;
+  /**
+   * `livre-layout`'s grouping of the current page under `thresholds`, null when livre
+   * never reached the page.
+   */
+  layout: Layout | null;
 }
+
+// Before the state: it reads the default thresholds from the wasm module.
+await init();
 
 export const state: State = {
   name: null,
@@ -97,7 +118,14 @@ export const state: State = {
   numPages: 0,
   viewport: null,
   zoom: 1,
+  level: selectedLevel(),
+  thresholds: default_thresholds(),
+  layout: null,
 };
+
+onLevelSwitched((level) => {
+  state.level = level;
+});
 
 /** The rendered page an overlay draws over. */
 export interface Sheet {
@@ -113,13 +141,30 @@ export interface Sheet {
 export const overlays: ((svg: SVGSVGElement, sheet: Sheet) => void | Promise<void>)[] = [];
 
 // With no DTO for the page (livre failed earlier), draw nothing: the banner explains why.
-overlays.push((svg, { viewport }) => {
+overlays.push((svg, { viewport }) => drawLivre(svg, viewport));
+
+/** Draw livre's layer for the current page and its layout over `viewport`, if livre reached the page. */
+function drawLivre(svg: SVGSVGElement, viewport: PageViewport): void {
   const page = livrePage();
   if (!page) return;
-  drawLivreLayer(svg, page, viewport);
+  drawLivreLayer(svg, page, viewport, state.layout);
   // The markers are new elements, after a resize say: mark them again.
   overlayRedrawn();
-});
+}
+
+/**
+ * Group the current page again under `state.thresholds` and redraw livre's layer, if
+ * the page is on screen. Called when a page is shown and whenever the thresholds change.
+ */
+function regroup(): void {
+  state.layout = layOut();
+  if (state.viewport) drawLivre(ui.overlay, state.viewport);
+}
+
+/** `livre-layout`'s grouping of the current page under `state.thresholds`, if livre reached it. */
+function layOut(): Layout | null {
+  return state.livre?.layout(state.pageNumber - 1, state.thresholds) ?? null;
+}
 
 // Drawn whatever livre made of the page: it is the reference livre is judged against.
 overlays.push(async (svg, { pdf, pageNumber, viewport }) => {
@@ -151,8 +196,6 @@ let renderTask: RenderTask | null = null;
 // Bumped by every render call, so that only the latest one draws.
 let renderGeneration = 0;
 
-await init();
-
 /**
  * Analyse and open `bytes`, then show `page`. They are a `sample`, or a document fetched
  * from `link` if not null, or a local file. Later loads supersede earlier ones.
@@ -180,6 +223,7 @@ async function load(
     bytes,
     livre: new PdfDocument(bytes),
     livrePages: new Map(),
+    layout: null,
     pdf: null,
     pageNumber: 1,
     numPages: 0,
@@ -382,6 +426,8 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
   // Filled in by the pdf.js layer once it has the page's text content.
   ui.countItems.textContent = "–";
   showPage(livrePage());
+  // Not `regroup`: the viewport on screen is still the previous page's, until `render`.
+  state.layout = layOut();
   await render();
 }
 

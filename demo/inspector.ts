@@ -1,5 +1,6 @@
 // The inspector beside the page: its counts, the text object list, the Run tab and the
-// tabs themselves, and the hover and pin of runs from the list and from the overlay.
+// tabs themselves, the level switch, and the hover and pin of runs from the list and from
+// the overlay.
 //
 // The page tells it when the shown page changes (`showPage`) and when livre's layer was
 // drawn again (`overlayRedrawn`); it reads the overlay's markers by their `data-run` and
@@ -8,6 +9,7 @@
 import type { Page, Run } from "./pkg/livre_wasm.js";
 import { $ } from "./dom.js";
 import { drawnSize } from "./run-geometry.js";
+import { isLevel, LEVELS, type Level } from "./levels.js";
 
 /** A run by its index in `page.runs`. */
 export type RunIndex = number;
@@ -31,6 +33,7 @@ const ui = {
   runPlace: $("run-place", HTMLSpanElement),
   countRuns: $("count-runs", HTMLDivElement),
   countObjects: $("count-objects", HTMLDivElement),
+  levels: [...document.querySelectorAll<HTMLInputElement>('input[name="level"]')],
 };
 
 // livre's analysis of the shown page, null when livre never reached it.
@@ -44,6 +47,31 @@ let highlightedObject: number | null = null;
 /** The pinned run of the shown page, if any. */
 export function pinnedRun(): RunIndex | null {
   return pinned;
+}
+
+/** The level the switch is on: paragraphs unless the visitor picked another. */
+export function selectedLevel(): Level {
+  const value = ui.levels.find((input) => input.checked)?.value ?? "";
+  return isLevel(value) ? value : "paragraphs";
+}
+
+const levelListeners: ((level: Level) => void)[] = [];
+
+/** Call `listener` with the new level each time the switch moves. */
+export function onLevelSwitched(listener: (level: Level) => void): void {
+  levelListeners.push(listener);
+}
+
+/**
+ * Outline the selected level on livre's layer. A class on the <svg>, not on the group, so
+ * the level survives the redraw of each render and each page change.
+ */
+function syncLevel(): Level {
+  const level = selectedLevel();
+  for (const other of LEVELS) {
+    ui.overlay.classList.toggle(`level-${other}`, other === level);
+  }
+  return level;
 }
 
 /** Show `page`, the page now on screen, releasing any pinned, hovered or highlighted run. */
@@ -319,3 +347,11 @@ ui.tabs[0]?.parentElement?.addEventListener("keydown", (event) => {
   selectTab(next);
   next.focus();
 });
+
+for (const input of ui.levels) {
+  input.addEventListener("change", () => {
+    const level = syncLevel();
+    for (const listener of levelListeners) listener(level);
+  });
+}
+syncLevel();

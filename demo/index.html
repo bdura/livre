@@ -174,6 +174,36 @@
         class="flex w-full shrink-0 flex-col border-t border-zinc-200 bg-white lg:w-[360px] lg:border-t-0 lg:border-l dark:border-white/5 dark:bg-zinc-900/50"
         aria-label="Inspector"
       >
+        <!-- What livre's layer outlines on the page. Real radios, styled through their label. -->
+        <fieldset
+          class="flex items-center gap-3 border-b border-zinc-200 px-4 py-2.5 dark:border-white/5"
+        >
+          <legend class="float-left text-xs font-medium text-zinc-500">Level</legend>
+          <div class="chip flex items-center gap-1 p-1">
+            <label
+              class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+              title="Outline each run: a string shown at once"
+            >
+              <input type="radio" name="level" value="runs" class="sr-only" />
+              runs
+            </label>
+            <label
+              class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+              title="Outline each line livre-layout groups the runs into"
+            >
+              <input type="radio" name="level" value="lines" class="sr-only" />
+              lines
+            </label>
+            <label
+              class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+              title="Outline each paragraph livre-layout groups the lines into"
+            >
+              <input type="radio" name="level" value="paragraphs" class="sr-only" checked />
+              paragraphs
+            </label>
+          </div>
+        </fieldset>
+
         <div role="tablist" class="flex gap-4 border-b border-zinc-200 px-4 dark:border-white/5">
           <button
             type="button"

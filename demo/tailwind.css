@@ -125,6 +125,33 @@
   stroke-width: 2;
 }
 
+/*
+ * The level switch's outlines: a class on the <svg> shows the lines' or the paragraphs'.
+ * Not targets yet: hovering still reaches the runs above them.
+ */
+.overlay g.livre :is(.line, .paragraph) {
+  visibility: hidden;
+  pointer-events: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  fill: color-mix(in srgb, var(--color-livre) 7%, transparent);
+}
+
+.overlay.level-lines g.livre .line,
+.overlay.level-paragraphs g.livre .paragraph {
+  visibility: visible;
+}
+
+.overlay g.livre .paragraph {
+  rx: 3px;
+}
+
+/* At the lines and paragraphs levels a run fades to its dot and ticks, so the outline reads. */
+.overlay:is(.level-lines, .level-paragraphs) g.livre .run:not(.active) .box {
+  stroke: none;
+  fill: transparent;
+}
+
 .overlay g.pdfjs .item {
   stroke: var(--color-pdfjs);
   stroke-width: 1;

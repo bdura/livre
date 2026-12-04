@@ -60,7 +60,13 @@ test("every relative asset the page loads is in the site", () => {
 
 test("the page's scripts include its modules", () => {
   const scripts = scriptsFrom(["app.js"]);
-  for (const module of ["inspector.js", "overlay-livre.js", "svg.js", "pkg/livre_wasm.js"]) {
+  for (const module of [
+    "inspector.js",
+    "levels.js",
+    "overlay-livre.js",
+    "svg.js",
+    "pkg/livre_wasm.js",
+  ]) {
     assert.ok(scripts.includes(module), module);
   }
 });
@@ -208,4 +214,58 @@ test("character ticks are a quarter of the size drawn, across the advance", () =
 test("the size drawn is the length of the up vector", () => {
   assert.equal(drawnSize({ up: { x: 0, y: 26 } }), 26);
   assert.equal(drawnSize({ up: { x: -6, y: 8 } }), 10);
+});
+
+const { lineCorners, paragraphRect, layoutShapes } = await import(join(site, "levels.js"));
+
+/** A line's geometry: its baseline from `start` to `end`, and its `up` vector. */
+const line = (start, end, up) => ({
+  start: { x: start[0], y: start[1] },
+  end: { x: end[0], y: end[1] },
+  up: { x: up[0], y: up[1] },
+});
+
+const identity = (x, y) => [x, y];
+
+test("a horizontal line's shape is the rectangle from its start to its end, one up tall", () => {
+  assert.deepEqual(lineCorners(line([70, 700], [300, 700], [0, 12])), [
+    [70, 700],
+    [300, 700],
+    [300, 712],
+    [70, 712],
+  ]);
+});
+
+test("a rotated line's shape is the turned parallelogram", () => {
+  // Turned a quarter: advancing along +y, `up` pointing to -x.
+  assert.deepEqual(lineCorners(line([100, 100], [100, 300], [-10, 0])), [
+    [100, 100],
+    [100, 300],
+    [90, 300],
+    [90, 100],
+  ]);
+});
+
+test("a paragraph's rectangle contains every corner of its lines' shapes", () => {
+  const lines = [
+    line([70, 700], [300, 700], [0, 12]),
+    line([72, 685], [250, 690], [-2, 12]),
+    line([70, 670], [310, 668], [1, 11]),
+  ];
+  // A mapping that flips y, as a viewport does.
+  const toViewport = (x, y) => [2 * x, 1000 - 2 * y];
+  const { x, y, width, height } = paragraphRect(lines, toViewport);
+  for (const shape of lines) {
+    for (const [cx, cy] of lineCorners(shape).map(([px, py]) => toViewport(px, py))) {
+      assert.ok(cx >= x && cx <= x + width, `x ${cx} in [${x}, ${x + width}]`);
+      assert.ok(cy >= y && cy <= y + height, `y ${cy} in [${y}, ${y + height}]`);
+    }
+  }
+});
+
+test("a sample's layout gives a shape per line and a rectangle per paragraph", () => {
+  const layout = open("layout.pdf").layout(0, default_thresholds());
+  const { lines, paragraphs } = layoutShapes(layout, identity);
+  assert.equal(lines.length, layout.lines.length);
+  assert.equal(paragraphs.length, layout.paragraphs.length);
 });
