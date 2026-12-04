@@ -426,6 +426,61 @@ mod tests {
         assert_eq!(op.to_string(), name);
     }
 
+    /// Every operator of `content`, failing on the first that does not parse.
+    fn operators(content: &[u8]) -> Vec<Operator> {
+        let mut operators = Operators::new(content);
+        let result: Vec<Operator> = operators.by_ref().collect();
+        operators.finish().unwrap();
+        result
+    }
+
+    /// An operator ends at any delimiter (ISO 32000-2, 7.2.3), where the next operator's
+    /// operands may start: Typst writes no white space there.
+    #[rstest]
+    #[case(b"1 0 0 1 0 0 Tm[(a)]TJ", b"1 0 0 1 0 0 Tm [(a)] TJ")]
+    #[case(b"1 0 0 1 0 0 Tm<00>Tj", b"1 0 0 1 0 0 Tm <00> Tj")]
+    #[case(b"[<00>7<01>]TJ", b"[<00> 7 <01>] TJ")]
+    #[case(
+        b"BT 0 Tr/f0 15.4 Tf 1 0 0 -1 0 0 Tm[<0001>7<000b>]TJ",
+        b"BT 0 Tr /f0 15.4 Tf 1 0 0 -1 0 0 Tm [<0001> 7 <000b>] TJ"
+    )]
+    #[case(b"EMC/Span<</MCID 0>>BDC", b"EMC /Span <</MCID 0>> BDC")]
+    // Typst escapes glyph identifiers such as 9, 8 and 12 in literal strings.
+    #[case(
+        br"1 0 0 -1 0 0 Tm[(\000\t)28(\000\b\000\f)]TJ",
+        br"1 0 0 -1 0 0 Tm [(\000\t) 28 (\000\b\000\f)] TJ"
+    )]
+    fn operator_followed_by_a_delimiter(#[case] input: &[u8], #[case] spaced: &[u8]) {
+        let expected = operators(spaced);
+        assert_eq!(operators(input), expected);
+    }
+
+    #[test]
+    fn show_text_array_after_set_text_matrix() {
+        let result = operators(b"1 0 0 1 0 0 Tm[(a)]TJ");
+        assert!(matches!(
+            result.as_slice(),
+            [
+                Operator::Text(TextOperator::TextPositioningOperator(
+                    text::TextPositioningOperator::SetTextMatrix(_)
+                )),
+                Operator::Text(TextOperator::TextShowingOperator(
+                    text::TextShowingOperator::ShowTextArray(_)
+                )),
+            ]
+        ));
+    }
+
+    #[test]
+    fn marked_content_with_no_white_space() {
+        let result = operators(b"/Span<</MCID 0>>BDC q");
+        let [Operator::NotImplemented(name), q] = result.as_slice() else {
+            panic!("expected two operators, got {result:?}");
+        };
+        assert_eq!(name.as_bytes(), b"BDC");
+        assert_eq!(*q, SaveGraphicsState.into());
+    }
+
     #[test]
     fn operator_name_is_three_bytes_at_most() {
         let name = OperatorName::new(b"BDCX");
