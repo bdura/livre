@@ -13,7 +13,7 @@ export type Point = [number, number];
 /** A run box, start edge first: corners 0 and 3 lie on the start edge, 1 and 2 on the end edge. */
 export type Corners = [Point, Point, Point, Point];
 
-type Run = Page["text_objects"][number]["runs"][number];
+type Run = Page["runs"][number];
 type Vector = Run["up"];
 type Geometry = Pick<Run, "start" | "end" | "up" | "across"> & {
   characters: { start: Run["start"] }[];

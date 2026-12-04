@@ -86,11 +86,8 @@ const ui = {
   countItems: $("count-items", HTMLDivElement),
 };
 
-/** A run by its indices in `page.text_objects` and in that object's `runs`. */
-interface RunIndices {
-  object: number;
-  run: number;
-}
+/** A run by its index in `page.runs`. */
+type RunIndex = number;
 
 /** Everything the page knows about the loaded document. */
 interface State {
@@ -115,7 +112,7 @@ interface State {
    */
   viewport: PageViewport | null;
   /** The run the inspector keeps showing. */
-  pinned: RunIndices | null;
+  pinned: RunIndex | null;
   /** A factor of the fit-to-width scale. */
   zoom: number;
 }
@@ -174,7 +171,7 @@ overlays.push(async (svg, { pdf, pageNumber, viewport }) => {
 });
 
 // The run under the pointer and the text object hovered in the inspector's list.
-let hoveredRun: RunIndices | null = null;
+let hoveredRun: RunIndex | null = null;
 let highlightedObject: number | null = null;
 let loadToken = 0;
 
@@ -710,34 +707,46 @@ function showJson(): void {
   ui.json.textContent = JSON.stringify(shown, null, 2);
 }
 
+/** The runs of one text object, by their indices in `page.runs`. */
+interface TextObjectRuns {
+  /** The runs' `text_object`. */
+  object: number;
+  runs: RunIndex[];
+}
+
+/** The runs of `page` grouped by text object, in stream order. */
+function textObjects(page: Page): TextObjectRuns[] {
+  const objects: TextObjectRuns[] = [];
+  page.runs.forEach((run, index) => {
+    const last = objects.at(-1);
+    // A text object's runs are consecutive: `text_object` never decreases along `runs`.
+    if (last?.object === run.text_object) last.runs.push(index);
+    else objects.push({ object: run.text_object, runs: [index] });
+  });
+  return objects;
+}
+
 /** Refill the inspector for the current page: counts, text object list, run panel. */
 function showInspector(): void {
   const page = livrePage();
-  const objects = page?.text_objects ?? [];
-  const runs = objects.reduce((total, object) => total + object.runs.length, 0);
+  const objects = page ? textObjects(page) : [];
   // A dash, not 0, when livre never reached the page.
-  ui.countRuns.textContent = page ? String(runs) : "–";
+  ui.countRuns.textContent = page ? String(page.runs.length) : "–";
   ui.countObjects.textContent = page ? String(objects.length) : "–";
   // Filled in by the pdf.js layer once it has the page's text content.
   ui.countItems.textContent = "–";
   ui.objectsCount.textContent = String(objects.length);
 
   ui.objects.replaceChildren(
-    ...objects.map((object, index) => {
+    ...objects.map(({ object, runs: indices }) => {
+      const runs = indices.flatMap((index) => page?.runs[index] ?? []);
       const item = document.createElement("li");
-      item.dataset.object = String(index);
+      item.dataset.object = String(object);
 
       // Runs are joined as shown: no gap threshold decides yet where a space falls between them.
-      const text = object.runs.length
-        ? JSON.stringify(object.runs.map((run) => run.text).join(""))
-        : "(no runs)";
-      const count = `${object.runs.length} run${object.runs.length === 1 ? "" : "s"}`;
-      const row = listRow(String(index + 1), text, count);
-      if (object.runs.length === 0) {
-        row.classList.add("pl-6");
-        item.append(row);
-        return item;
-      }
+      const text = JSON.stringify(runs.map((run) => run.text).join(""));
+      const count = `${runs.length} run${runs.length === 1 ? "" : "s"}`;
+      const row = listRow(String(object + 1), text, count);
 
       const details = document.createElement("details");
       details.className = "group";
@@ -750,25 +759,25 @@ function showInspector(): void {
       row.prepend(chevron);
       summary.append(row);
 
-      const runs = document.createElement("ol");
-      runs.className = "pl-6";
-      runs.append(
-        ...object.runs.map((run, runIndex) => {
+      const list = document.createElement("ol");
+      list.className = "pl-6";
+      list.append(
+        ...runs.map((run, position) => {
           const line = document.createElement("li");
           const button = document.createElement("button");
           button.type = "button";
           button.className = "block w-full text-left";
-          button.dataset.object = String(index);
-          button.dataset.run = String(runIndex);
+          button.dataset.object = String(object);
+          button.dataset.run = String(indices[position]);
           button.append(
-            listRow(String(runIndex + 1), JSON.stringify(run.text), String(round(drawnSize(run)))),
+            listRow(String(position + 1), JSON.stringify(run.text), String(round(drawnSize(run)))),
           );
           line.append(button);
           return line;
         }),
       );
 
-      details.append(summary, runs);
+      details.append(summary, list);
       item.append(details);
       return item;
     }),
@@ -800,38 +809,39 @@ function listRow(number: string, text: string, note: string): HTMLDivElement {
   return row;
 }
 
-/** Show the run at `indices` in the Run tab, or the empty state. */
-function showRun(indices: RunIndices | null): void {
-  const run = indices && livrePage()?.text_objects[indices.object]?.runs[indices.run];
+/** Show the run at `index` in the Run tab, or the empty state. */
+function showRun(index: RunIndex | null): void {
+  const page = livrePage();
+  const run = index === null ? undefined : page?.runs[index];
   ui.runEmpty.hidden = Boolean(run);
   ui.runDetails.hidden = !run;
-  markActiveRun(run ? indices : null);
-  if (!run) return;
+  markActiveRun(run ? index : null);
+  if (!run || !page || index === null) return;
 
   // JSON quoting shows control characters such as the NULs of 2-byte composite strings.
   ui.runText.textContent = JSON.stringify(run.text);
-  ui.runPinned.hidden = !samePlace(indices, state.pinned);
+  ui.runPinned.hidden = index !== state.pinned;
   ui.runFont.textContent = run.font_kind
     ? `${run.font} · ${run.base_font ?? "(no /BaseFont)"} (${run.font_kind}) · ${sizeLabel(run)}`
     : "(none)";
   ui.runOrigin.textContent = `(${round(run.start.x)}, ${round(run.start.y)})`;
   ui.runEnd.textContent = `(${round(run.end.x)}, ${round(run.end.y)})`;
   ui.runBytes.textContent = run.bytes.match(/../g)?.join(" ") ?? "";
-  const runs = livrePage()?.text_objects[indices.object]?.runs.length ?? 0;
-  ui.runObject.textContent = `Object ${indices.object + 1}`;
-  ui.runObject.dataset.object = String(indices.object);
-  ui.runObject.dataset.run = String(indices.run);
-  ui.runPlace.textContent = ` · run ${indices.run + 1} of ${runs}`;
+  const siblings = textObjects(page).find(({ object }) => object === run.text_object)?.runs ?? [];
+  ui.runObject.textContent = `Object ${run.text_object + 1}`;
+  ui.runObject.dataset.object = String(run.text_object);
+  ui.runObject.dataset.run = String(index);
+  ui.runPlace.textContent = ` · run ${siblings.indexOf(index) + 1} of ${siblings.length}`;
 }
 
-/** Mark the run at `indices` both on the page and in the text object list. */
-function markActiveRun(indices: RunIndices | null): void {
+/** Mark the run at `index` both on the page and in the text object list. */
+function markActiveRun(index: RunIndex | null): void {
   for (const marker of ui.overlay.querySelectorAll("g.livre .run.active"))
     marker.classList.remove("active");
   for (const line of ui.objects.querySelectorAll<HTMLElement>("[data-active]"))
     delete line.dataset.active;
-  if (!indices) return;
-  const place = `[data-object="${indices.object}"][data-run="${indices.run}"]`;
+  if (index === null) return;
+  const place = `[data-run="${index}"]`;
   ui.overlay.querySelector(`g.livre .run${place}`)?.classList.add("active");
   const line = ui.objects.querySelector<HTMLElement>(`button${place}`);
   if (line) line.dataset.active = "";
@@ -849,42 +859,40 @@ function highlightHull(object: number | null): void {
   }
 }
 
-/** Open the text object of `indices` in its tab, with the run's line in view. */
-function revealRun(indices: RunIndices): void {
+/** Open the text object of the run at `index` in its tab, with the run's line in view. */
+function revealRun(index: RunIndex): void {
+  const run = livrePage()?.runs[index];
+  if (!run) return;
   selectTab($("tab-objects", HTMLButtonElement));
-  const item = ui.objects.querySelector(`li[data-object="${indices.object}"]`);
+  const item = ui.objects.querySelector(`li[data-object="${run.text_object}"]`);
   const details = item?.querySelector("details");
   if (details) details.open = true;
-  const line = item?.querySelector<HTMLButtonElement>(`button[data-run="${indices.run}"]`);
+  const line = item?.querySelector<HTMLButtonElement>(`button[data-run="${index}"]`);
   line?.scrollIntoView({ block: "nearest" });
   line?.focus({ preventScroll: true });
 }
 
-/** Pin the run at `indices`, or release it if it is already pinned, and show it. */
-function pinRun(indices: RunIndices): void {
-  state.pinned = samePlace(indices, state.pinned) ? null : indices;
-  showRun(indices);
+/** Pin the run at `index`, or release it if it is already pinned, and show it. */
+function pinRun(index: RunIndex): void {
+  state.pinned = index === state.pinned ? null : index;
+  showRun(index);
   selectTab($("tab-run", HTMLButtonElement));
 }
 
-/** The indices of the marker `target` belongs to, if any. */
-function runIndices(target: EventTarget | null): RunIndices | null {
+/** The index of the run whose marker `target` belongs to, if any. */
+function markerRunIndex(target: EventTarget | null): RunIndex | null {
   if (!(target instanceof Element)) return null;
   const marker = target.closest<SVGGElement>("g.livre .run");
   if (!marker) return null;
-  return { object: Number(marker.dataset.object), run: Number(marker.dataset.run) };
+  return Number(marker.dataset.run);
 }
 
-/** The indices of the run line `target` belongs to in the list, or of the Run tab's link. */
-function listRunIndices(target: EventTarget | null): RunIndices | null {
+/** The index of the run whose line `target` belongs to in the list, or of the Run tab's link. */
+function listRunIndex(target: EventTarget | null): RunIndex | null {
   if (!(target instanceof Element)) return null;
   const line = target.closest<HTMLElement>("[data-object][data-run]");
   if (!line) return null;
-  return { object: Number(line.dataset.object), run: Number(line.dataset.run) };
-}
-
-function samePlace(a: RunIndices | null, b: RunIndices | null): boolean {
-  return Boolean(a && b && a.object === b.object && a.run === b.run);
+  return Number(line.dataset.run);
 }
 
 function round(value: number): number {
@@ -965,27 +973,31 @@ ui.page.addEventListener("change", () => show(Number(ui.page.value) || 1));
 
 // The markers live in the <svg>, rebuilt on each render: listen on the <svg> itself.
 ui.overlay.addEventListener("pointerover", (event) => {
-  const indices = runIndices(event.target);
-  if (!indices) return;
-  hoveredRun = indices;
-  showRun(indices);
+  const index = markerRunIndex(event.target);
+  if (index === null) return;
+  hoveredRun = index;
+  showRun(index);
 });
 ui.overlay.addEventListener("pointerout", (event) => {
   // Moving between the parts of one marker is not leaving it.
-  if (!runIndices(event.target) || runIndices(event.relatedTarget ?? document.body)) return;
+  if (
+    markerRunIndex(event.target) === null ||
+    markerRunIndex(event.relatedTarget ?? document.body) !== null
+  )
+    return;
   hoveredRun = null;
   showRun(state.pinned);
 });
 ui.overlay.addEventListener("click", (event) => {
-  const indices = runIndices(event.target);
-  if (indices) pinRun(indices);
+  const index = markerRunIndex(event.target);
+  if (index !== null) pinRun(index);
 });
 
 ui.objects.addEventListener("pointerover", (event) => {
   if (!(event.target instanceof Element)) return;
   const item = event.target.closest<HTMLLIElement>("li[data-object]");
   if (item) highlightHull(Number(item.dataset.object));
-  hoveredRun = listRunIndices(event.target);
+  hoveredRun = listRunIndex(event.target);
   showRun(hoveredRun ?? state.pinned);
 });
 ui.objects.addEventListener("pointerleave", () => {
@@ -994,12 +1006,12 @@ ui.objects.addEventListener("pointerleave", () => {
   showRun(state.pinned);
 });
 ui.objects.addEventListener("click", (event) => {
-  const indices = listRunIndices(event.target);
-  if (indices) pinRun(indices);
+  const index = listRunIndex(event.target);
+  if (index !== null) pinRun(index);
 });
 ui.runObject.addEventListener("click", () => {
-  const indices = listRunIndices(ui.runObject);
-  if (indices) revealRun(indices);
+  const index = listRunIndex(ui.runObject);
+  if (index !== null) revealRun(index);
 });
 
 for (const tab of ui.tabs) tab.addEventListener("click", () => selectTab(tab));

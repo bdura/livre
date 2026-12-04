@@ -36,8 +36,10 @@ pub struct Page {
     pub media_box_defaulted: bool,
     /// Size of a user space unit, in multiples of 1/72 inch.
     pub user_unit: f32,
-    /// Text objects in content stream order, including those parsed before `error`.
-    pub text_objects: Vec<TextObject>,
+    /// Every shown string of the page, in content stream order across its text objects,
+    /// including those read before `error`. A run's position here is its index, the one
+    /// `livre-layout` names it by.
+    pub runs: Vec<Run>,
     /// The failure that stopped this page's extraction, if any.
     pub error: Option<StageError>,
 }
@@ -56,13 +58,6 @@ pub struct Rect {
     pub ymin: f32,
     pub xmax: f32,
     pub ymax: f32,
-}
-
-/// One `BT` ... `ET` block.
-#[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
-pub struct TextObject {
-    /// The strings it shows, in content stream order.
-    pub runs: Vec<Run>,
 }
 
 /// One shown string.
@@ -100,6 +95,10 @@ pub struct Run {
     pub bytes: String,
     /// One per character code, in string order.
     pub characters: Vec<Character>,
+    /// The ordinal of the run's `BT` ... `ET` block among the page's text objects that
+    /// show text, from 0: shared by the runs of one block, never decreasing along
+    /// [`Page::runs`].
+    pub text_object: usize,
 }
 
 /// One character code of a shown string, and the glyph it places.

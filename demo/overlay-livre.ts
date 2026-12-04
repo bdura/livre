@@ -18,11 +18,11 @@ import { element } from "./svg.js";
  *
  * `page` may be partial when it has an error. `viewport` is the pdf.js `PageViewport`
  * the page was rendered with; points go through `convertToViewportPoint`, so rotation,
- * crop box and scale apply to both overlays alike. A page with no text objects yields
- * an empty group.
+ * crop box and scale apply to both overlays alike. A page with no runs yields an empty
+ * group.
  *
- * Each run's group carries `data-object` and `data-run`, its indices in
- * `page.text_objects` and in that object's `runs`; each hull carries `data-object`.
+ * Each run's group carries `data-run`, its index in `page.runs`, and `data-object`, its
+ * `text_object`; each hull carries `data-object`.
  * The page reads them to show a run in its inspector and to highlight a hull.
  */
 export function drawLivreLayer(
@@ -33,34 +33,35 @@ export function drawLivreLayer(
   svg.querySelector(":scope > g.livre")?.remove();
   const layer = element("g", { class: "livre" });
 
-  page.text_objects.forEach((object, objectIndex) => {
-    if (object.runs.length === 0) return;
-    const box = new Bounds();
-    object.runs.forEach((run, runIndex) => {
-      const corners = runCorners(run);
-      const viewportCorners = corners.map(([x, y]) =>
-        viewport.convertToViewportPoint(x, y),
-      ) as Corners;
-      for (const corner of viewportCorners) box.add(...corner);
-      const ticks = runTicks(run).map(([[x1, y1], [x2, y2]]): [Point, Point] => [
-        viewport.convertToViewportPoint(x1, y1),
-        viewport.convertToViewportPoint(x2, y2),
-      ]);
-      const origin = viewport.convertToViewportPoint(run.start.x, run.start.y);
-      layer.append(runMarker(viewportCorners, origin, ticks, objectIndex, runIndex));
-    });
-    // Behind the markers, so it never takes their pointer events.
-    layer.prepend(
+  const hulls = new Map<number, Bounds>();
+  page.runs.forEach((run, runIndex) => {
+    const corners = runCorners(run);
+    const viewportCorners = corners.map(([x, y]) =>
+      viewport.convertToViewportPoint(x, y),
+    ) as Corners;
+    let box = hulls.get(run.text_object);
+    if (!box) hulls.set(run.text_object, (box = new Bounds()));
+    for (const corner of viewportCorners) box.add(...corner);
+    const ticks = runTicks(run).map(([[x1, y1], [x2, y2]]): [Point, Point] => [
+      viewport.convertToViewportPoint(x1, y1),
+      viewport.convertToViewportPoint(x2, y2),
+    ]);
+    const origin = viewport.convertToViewportPoint(run.start.x, run.start.y);
+    layer.append(runMarker(viewportCorners, origin, ticks, run.text_object, runIndex));
+  });
+  // Behind the markers, so they never take their pointer events.
+  layer.prepend(
+    ...[...hulls].map(([object, box]) =>
       element("rect", {
         class: "hull",
         x: box.xmin,
         y: box.ymin,
         width: box.xmax - box.xmin,
         height: box.ymax - box.ymin,
-        "data-object": objectIndex,
+        "data-object": object,
       }),
-    );
-  });
+    ),
+  );
 
   svg.append(layer);
   return layer;

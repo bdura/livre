@@ -19,7 +19,7 @@ const html = readFileSync(join(site, "index.html"), "utf8");
 const samples = [...html.matchAll(/<option value="([^"]+\.pdf)"/g)].map((match) => match[1]);
 
 const open = (name) => new PdfDocument(readFileSync(join(site, "fixtures", name)));
-const runs = (page) => page.text_objects.flatMap((object) => object.runs);
+const runs = (page) => page.runs;
 const firstPage = (name) => open(name).page(0);
 
 test("the page offers samples", () => {
