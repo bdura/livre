@@ -255,3 +255,26 @@
 .threshold-range:focus-visible::-moz-range-thumb {
   @apply outline-2 outline-livre;
 }
+
+/* The space gap's mirrored slider, for the cut at minus its value: a hollow thumb. */
+.threshold-mirror::-webkit-slider-thumb {
+  @apply bg-white ring-livre dark:bg-zinc-900;
+}
+
+.threshold-mirror::-moz-range-thumb {
+  @apply bg-white ring-livre dark:bg-zinc-900;
+}
+
+/* The open row's histogram, under the slider, and its notes across the whole row. */
+.threshold-row[data-open] {
+  @apply -mx-2 rounded-md bg-zinc-50 px-2 pb-1.5 dark:bg-white/[.03];
+}
+
+.threshold-histogram {
+  grid-column: 2;
+  @apply pt-1;
+}
+
+.threshold-note {
+  grid-column: 1 / -1;
+}

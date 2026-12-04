@@ -183,6 +183,7 @@ function drawLivre(svg: SVGSVGElement, viewport: PageViewport): void {
 function regroup(): void {
   state.layout = layOut();
   showLayout(state.layout);
+  thresholdStrip.refresh();
   if (state.viewport) drawLivre(ui.overlay, state.viewport);
 }
 
@@ -192,10 +193,17 @@ function layOut(): Layout | null {
 }
 
 // Regrouping only: the page's runs stay with livre, a slider never reads the page again.
-mountThresholds(ui.thresholds, ui.thresholdsReset, state.thresholds, defaults, () => {
-  regroup();
-  syncAddress();
-});
+const thresholdStrip = mountThresholds(
+  ui.thresholds,
+  ui.thresholdsReset,
+  state.thresholds,
+  defaults,
+  () => state.layout,
+  () => {
+    regroup();
+    syncAddress();
+  },
+);
 mountCopy(ui.thresholdsCopy, ui.thresholdsSnippet, () => rustSnippet(state.thresholds, defaults));
 
 // Drawn whatever livre made of the page: it is the reference livre is judged against.
@@ -462,6 +470,7 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
   // Not `regroup`: the viewport on screen is still the previous page's, until `render`.
   state.layout = layOut();
   showPage(livrePage(), state.layout);
+  thresholdStrip.refresh();
   await render();
 }
 

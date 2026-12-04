@@ -61,6 +61,7 @@ test("every relative asset the page loads is in the site", () => {
 test("the page's scripts include its modules", () => {
   const scripts = scriptsFrom(["app.js"]);
   for (const module of [
+    "histogram.js",
     "inspector.js",
     "levels.js",
     "overlay-livre.js",
@@ -456,4 +457,153 @@ test("on the layout sample, a wider space gap guesses fewer spaces", () => {
   const wide = guessedSpaces(doc.layout(4, atMaximum("space_gap")));
   const normal = guessedSpaces(doc.layout(4, default_thresholds()));
   assert.ok(wide < normal, `${wide} < ${normal}`);
+});
+
+const { measureValues, histogramAxis, binValues, splitByCut, flips } = await import(
+  join(site, "histogram.js")
+);
+
+/** A spec of `THRESHOLDS` by field. */
+const specOf = (field) => THRESHOLDS.find((spec) => spec.field === field);
+
+const gap = (across, along) => ({ parallel: true, across, along, failed: [] });
+const step = (along, below, size) => ({ parallel: true, along, below, size, failed: [] });
+const point = { x: 0, y: 0 };
+
+/**
+ * Two lines over three runs, in one paragraph: runs 0 and 1 join, run 2 starts the second
+ * line. `lineBefore` and `paragraphBefore` replace what precedes the second line and the
+ * second paragraph, splitting the paragraph in two when the latter is given.
+ */
+const handLayout = ({ lineBefore, paragraphBefore } = {}) => ({
+  lines: [
+    {
+      runs: [0, 1],
+      text: "ab",
+      start: point,
+      end: point,
+      up: point,
+      before: { kind: "first" },
+      joints: [{ gap: gap(0.1, -0.3), space: false }],
+    },
+    {
+      runs: [2],
+      text: "c",
+      start: point,
+      end: point,
+      up: point,
+      before: lineBefore ?? { kind: "measured", ...gap(-1.2, -5) },
+      joints: [],
+    },
+  ],
+  paragraphs: paragraphBefore
+    ? [
+        { lines: [0], before: { kind: "first" }, joints: [] },
+        { lines: [1], before: paragraphBefore, joints: [] },
+      ]
+    : [{ lines: [0, 1], before: { kind: "first" }, joints: [step(-0.4, 1.3, 0.02)] }],
+});
+
+test("each threshold's histogram takes its measure from every measured boundary", () => {
+  const layout = handLayout();
+  assert.deepEqual(measureValues(layout, "baseline_tolerance"), [0.1, 1.2]);
+  assert.deepEqual(measureValues(layout, "space_gap"), [-0.3, -5]);
+  assert.deepEqual(measureValues(layout, "alignment_tolerance"), [0.4]);
+  assert.deepEqual(measureValues(layout, "max_leading"), [1.3]);
+  assert.deepEqual(measureValues(layout, "size_tolerance"), [0.02]);
+
+  const measuredStep = { kind: "measured", ...step(0.2, 2.5, 0) };
+  assert.deepEqual(
+    measureValues(handLayout({ paragraphBefore: measuredStep }), "max_leading"),
+    [2.5],
+  );
+});
+
+test("unmeasurable boundaries add nothing to a histogram", () => {
+  const layout = handLayout({
+    lineBefore: { kind: "unmeasurable" },
+    paragraphBefore: { kind: "unmeasurable" },
+  });
+  assert.deepEqual(measureValues(layout, "baseline_tolerance"), [0.1]);
+  assert.deepEqual(measureValues(layout, "space_gap"), [-0.3]);
+  for (const field of ["alignment_tolerance", "max_leading", "size_tolerance"]) {
+    assert.deepEqual(measureValues(layout, field), [], field);
+  }
+});
+
+test("values at the axis' ends land in its end bins, beyond it in the last", () => {
+  const axis = histogramAxis(specOf("max_leading"));
+  assert.deepEqual(axis, { min: 0, max: 5 });
+  const values = [0, 5, 7.5, 1.31, 1.86, -2];
+  const bins = binValues(values, axis, 40);
+  assert.equal(bins.counts.length, 40);
+  assert.equal(bins.counts[0], 2);
+  assert.equal(bins.counts[39], 2);
+  assert.equal(bins.below, 1);
+  assert.equal(bins.above, 1);
+  assert.equal(
+    bins.counts.reduce((sum, count) => sum + count, 0),
+    values.length,
+  );
+  // 1.31 and 1.86 apart, each in the bin covering it.
+  assert.equal(bins.counts[Math.floor(1.31 / 0.125)], 1);
+  assert.equal(bins.counts[Math.floor(1.86 / 0.125)], 1);
+});
+
+test("the counts either side of a cut are those of a direct filter", () => {
+  const values = measureValues(open("layout.pdf").layout(0, default_thresholds()), "max_leading");
+  for (const cut of [0, 1.31, 1.5, 2, 5]) {
+    assert.deepEqual(
+      splitByCut(values, cut),
+      {
+        under: values.filter((value) => value <= cut).length,
+        over: values.filter((value) => value > cut).length,
+      },
+      String(cut),
+    );
+  }
+});
+
+test("the space gap's axis is symmetric, a step backwards left of zero", () => {
+  const spec = specOf("space_gap");
+  const axis = histogramAxis(spec);
+  assert.deepEqual(axis, { min: -spec.max, max: spec.max });
+  const bins = binValues([-0.3], axis, 40);
+  const index = bins.counts.findIndex((count) => count > 0);
+  // Of 40 bins from -1 to 1, the first 20 lie left of zero.
+  assert.ok(index >= 0 && index < 20, String(index));
+  assert.ok(binValues([0.3], axis, 40).counts.findIndex((count) => count > 0) >= 20);
+});
+
+test("a layout against itself flips nothing", () => {
+  const layout = open("layout.pdf").layout(0, default_thresholds());
+  const none = { joined: 0, broken: 0 };
+  assert.deepEqual(flips(layout, layout), { runs: none, lines: none });
+  assert.deepEqual(flips(handLayout(), handLayout()), { runs: none, lines: none });
+});
+
+test("a tighter leading on the layout sample turns as many joins into breaks as it adds paragraphs", () => {
+  const doc = open("layout.pdf");
+  const normal = doc.layout(0, default_thresholds());
+  const tight = doc.layout(0, { ...default_thresholds(), max_leading: 1.5 });
+  const added = tight.paragraphs.length - normal.paragraphs.length;
+  assert.equal(added, 6);
+  const { runs, lines } = flips(normal, tight);
+  assert.deepEqual(lines, { joined: 0, broken: added });
+  assert.deepEqual(runs, { joined: 0, broken: 0 });
+  assert.deepEqual(flips(tight, normal).lines, { joined: added, broken: 0 });
+});
+
+test("lines regrouped differently still compare by the runs either side", () => {
+  // Run 2 joins the first line: the run boundary 1|2 becomes a join, and the paragraph
+  // boundary 1|2 is gone, so it counts at neither level as a line-level flip.
+  const split = handLayout({ paragraphBefore: { kind: "measured", ...step(0, 3, 0) } });
+  const joined = {
+    lines: [{ ...split.lines[0], runs: [0, 1, 2] }],
+    paragraphs: [{ lines: [0], before: { kind: "first" }, joints: [] }],
+  };
+  assert.deepEqual(flips(split, joined), {
+    runs: { joined: 1, broken: 0 },
+    lines: { joined: 0, broken: 0 },
+  });
 });
