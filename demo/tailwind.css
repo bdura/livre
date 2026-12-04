@@ -51,6 +51,8 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+  /* The measure's labels may sit in the margin around the page. */
+  overflow: visible;
 }
 
 /* A class on the <svg>, toggled by the layer chips, survives the redraw of each render. */
@@ -154,8 +156,48 @@
 }
 
 /* While a group is active, the rest of livre's layer fades; a highlighted hull wins. */
-.overlay.focus-group:not(.focus-object) g.livre > :not(.active, .in-group) {
+.overlay.focus-group:not(.focus-object) g.livre > :not(.active, .in-group, .measure) {
   opacity: 0.3;
+}
+
+/*
+ * What the active boundary measured: its two points, the across and along legs as arrows,
+ * a label per leg. Labels are sized in pixels: the layer is redrawn at each zoom with one
+ * unit to a CSS pixel, so they keep their size on screen. A halo of the page's white keeps
+ * them readable over the glyphs, in both schemes, since the page itself stays white.
+ */
+.overlay g.livre .measure {
+  pointer-events: none;
+}
+
+.overlay g.livre .measure .casing {
+  stroke: white;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.overlay g.livre .measure .leg {
+  stroke-width: 2;
+  marker-end: url(#measure-arrow);
+}
+
+.overlay g.livre .measure path {
+  fill: currentColor;
+  stroke: none;
+}
+
+.overlay g.livre .measure circle {
+  fill: currentColor;
+  stroke: white;
+  stroke-width: 1.5;
+}
+
+.overlay g.livre .measure .label {
+  @apply fill-pink-700 font-mono text-[11px];
+  stroke: white;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 
 /* At the lines and paragraphs levels a run fades to its dot and ticks, so the outline reads. */

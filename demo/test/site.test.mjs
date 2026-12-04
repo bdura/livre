@@ -61,6 +61,7 @@ test("every relative asset the page loads is in the site", () => {
 test("the page's scripts include its modules", () => {
   const scripts = scriptsFrom(["app.js"]);
   for (const module of [
+    "break-geometry.js",
     "histogram.js",
     "inspector.js",
     "levels.js",
@@ -713,4 +714,115 @@ test("the boundary before a group is its joint inside a group, else the group's 
   assert.equal(joined.broken, false);
   assert.equal(boundaryLabel(joined.boundary, default_thresholds()), "join");
   assert.equal(boundaryBefore(handLayout(), "paragraphs", 2), null);
+});
+
+const { lineStepGeometry, runGapGeometry, boundaryGeometry } = await import(
+  join(site, "break-geometry.js")
+);
+
+const vector = ([x1, y1], [x2, y2]) => ({ x: x2 - x1, y: y2 - y1 });
+const dot = (a, b) => a.x * b.x + a.y * b.y;
+const length = (v) => Math.hypot(v.x, v.y);
+
+/**
+ * The values a boundary's legs give, recomputed from the drawn points as livre-layout
+ * computes them: the across leg on the frame's normal, `below` against it, and the along
+ * leg on its advance direction, each over the frame's size.
+ */
+const legValues = ({ across, along, frame }) => {
+  const normal = dot(vector(across.from, across.to), frame.normal) / frame.size;
+  return {
+    across: across.name === "below" ? -normal : normal,
+    along: dot(vector(along.from, along.to), frame.advance) / frame.size,
+  };
+};
+
+const upright = (y, x = 72, size = 14) => ({
+  start: { x, y },
+  end: { x: x + 300, y },
+  up: { x: 0, y: size },
+});
+
+test("two lines 28 below at size 14 give an across leg of 28 downwards and no along leg", () => {
+  const geometry = lineStepGeometry(upright(700), upright(672), { along: 0, below: 2 });
+  assert.deepEqual(geometry.across.from, [72, 700]);
+  assert.deepEqual(geometry.across.to, [72, 672]);
+  near(length(vector(geometry.along.from, geometry.along.to)), 0);
+  const values = legValues(geometry);
+  near(values.across, 2);
+  near(values.along, 0);
+  assert.equal(geometry.across.name, "below");
+  assert.equal(geometry.across.value, 2);
+});
+
+test("an indented line gives an along leg equal to the indent", () => {
+  const geometry = lineStepGeometry(upright(700), upright(672, 86), { along: 1, below: 2 });
+  assert.deepEqual(geometry.along.from, [72, 672]);
+  assert.deepEqual(geometry.along.to, [86, 672]);
+  near(legValues(geometry).along, 1);
+});
+
+test("on a page turned a quarter, the legs follow the line's own directions", () => {
+  // Advancing up the page, `up` towards the left: the next line lies to the right.
+  const turned = (x, y) => ({ start: { x, y }, end: { x, y: y + 300 }, up: { x: -14, y: 0 } });
+  const geometry = lineStepGeometry(turned(100, 700), turned(128, 707), {
+    along: 0.5,
+    below: 2,
+  });
+  assert.deepEqual(geometry.corner, [128, 700]);
+  near(geometry.frame.advance.y, 1);
+  const values = legValues(geometry);
+  near(values.across, 2);
+  near(values.along, 0.5);
+});
+
+test("a run gap goes from the earlier run's end, in its frame", () => {
+  const earlier = { ...upright(700), across: { x: 7, y: 0 } };
+  const geometry = runGapGeometry(
+    earlier,
+    { start: { x: 375.5, y: 701.4 } },
+    {
+      along: 0.25,
+      across: 0.1,
+    },
+  );
+  assert.deepEqual(geometry.from, [372, 700]);
+  assert.equal(geometry.across.name, "across");
+  const values = legValues(geometry);
+  near(values.across, 0.1);
+  near(values.along, 0.25);
+});
+
+test("a line whose start and end coincide advances at a right angle to up, clockwise", () => {
+  const empty = { start: { x: 72, y: 700 }, end: { x: 72, y: 700 }, up: { x: 0, y: 14 } };
+  const geometry = lineStepGeometry(empty, upright(672, 86), { along: 1, below: 2 });
+  near(geometry.frame.advance.x, 1);
+  near(geometry.frame.advance.y, 0);
+  near(legValues(geometry).along, 1);
+});
+
+test("on the layout sample's page 1, the drawn legs measure what livre-layout measured", () => {
+  if (!samples.includes("layout.pdf")) return;
+  const doc = open("layout.pdf");
+  const { runs } = doc.page(0);
+  const close = (actual, expected, what) =>
+    assert.ok(Math.abs(actual - expected) < 1e-3, `${what}: ${actual} ≈ ${expected}`);
+  let measured = 0;
+  for (const thresholds of [default_thresholds(), { ...default_thresholds(), max_leading: 1.5 }]) {
+    const layout = doc.layout(0, thresholds);
+    for (const level of ["runs", "lines", "paragraphs"]) {
+      runs.forEach((_, run) => {
+        const view = boundaryBefore(layout, level, run);
+        const geometry = boundaryGeometry(layout, runs, level, run);
+        if (view?.boundary.kind !== "measured") return assert.equal(geometry, null);
+        measured++;
+        const values = legValues(geometry);
+        const what = `${level} before run ${run}`;
+        close(values.along, geometry.along.value, `${what}, along`);
+        close(values.across, geometry.across.value, `${what}, ${geometry.across.name}`);
+        close(geometry.along.value, view.boundary.along, `${what}, along shown`);
+      });
+    }
+  }
+  assert.ok(measured > 0);
 });

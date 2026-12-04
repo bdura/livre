@@ -24,11 +24,14 @@
 // of the paragraph below (a break, drawn heavier). The runs level has none: the run's
 // detail shows the gap before it. A rule, or a guessed space, is a boundary target too:
 // hovered, focused or pinned, it lights the groups on either side, shows its label on
-// the rule, and its measure table in the detail. The tally above the text counts the
+// the rule, its measure table in the detail, and on the PDF the offset it measured
+// (`drawMeasure`). The tally above the text counts the
 // breaks by failed condition; an entry hovered or focused marks, `marked`, what it counts.
 
 import type { Layout, Page, Run, Thresholds } from "./pkg/livre_wasm.js";
+import { boundaryGeometry, type BreakGeometry } from "./break-geometry.js";
 import { $ } from "./dom.js";
+import { drawMeasure } from "./overlay-livre.js";
 import { drawnSize } from "./run-geometry.js";
 import {
   boundaryBefore,
@@ -621,6 +624,7 @@ function markActive(): void {
   ])
     element.classList.remove("active", "active-run", "in-group");
   ruleOf(activeBoundary())?.classList.add("active");
+  drawMeasure(ui.overlay, activeGeometry());
   const shown = lit();
   ui.overlay.classList.toggle("focus-group", shown !== null);
   if (!shown || !layout) return;
@@ -636,6 +640,13 @@ function markActive(): void {
     marker(run)?.classList.add("active-run");
     ui.text.querySelector(`span[data-run="${run}"]`)?.classList.add("active-run");
   }
+}
+
+/** What the active boundary measured, to draw on the PDF; null when it measured nothing. */
+function activeGeometry(): BreakGeometry | null {
+  const ref = activeBoundary();
+  if (!ref || !layout || !page || !resolve(ref)) return null;
+  return boundaryGeometry(layout, page.runs, ref.level, ref.run);
 }
 
 /** The outline on livre's layer of group `index` at `level`: at the runs level, its marker. */
