@@ -468,7 +468,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "livre"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aes",
  "cbc",
@@ -491,7 +491,7 @@ dependencies = [
 
 [[package]]
 name = "livre-derive"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "proc-macro2",
  "quote",
