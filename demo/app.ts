@@ -28,10 +28,11 @@ import {
   onLevelSwitched,
   overlayRedrawn,
   selectedLevel,
+  setLevel,
   showLayout,
   showPage,
 } from "./inspector.js";
-import type { Level } from "./levels.js";
+import { DEFAULT_LEVEL, type Level, readLevel, writeLevel } from "./levels.js";
 import {
   mountCopy,
   mountThresholds,
@@ -154,6 +155,11 @@ await init();
 /** `livre-layout`'s own thresholds, which the address and the Rust snippet are relative to. */
 const defaults = default_thresholds();
 
+// From the address, before the first page is shown, so its first layout, outlines and text
+// use it; and before `syncAddress` listens to the switch, which would drop `?url=` as no
+// document is shown yet. An unknown level leaves the switch at its default.
+setLevel(readLevel(new URLSearchParams(window.location.search), DEFAULT_LEVEL));
+
 export const state: State = {
   name: null,
   key: null,
@@ -174,6 +180,7 @@ export const state: State = {
 
 onLevelSwitched((level) => {
   state.level = level;
+  syncAddress();
 });
 
 /** The rendered page an overlay draws over. */
@@ -482,9 +489,10 @@ function linkName(url: string): string {
 }
 
 /**
- * Keep `?url=`, `?page=` and the thresholds in the address bar in step with the shown
- * document, page and grouping, so a linked PDF can be shared open at a page, grouped as on
- * screen. Page 1 goes without `?page=`, a default threshold without its parameter.
+ * Keep `?url=`, `?page=`, `?level=` and the thresholds in the address bar in step with the
+ * shown document, page, level and grouping, so a linked PDF can be shared open at a page,
+ * seen and grouped as on screen. Page 1 goes without `?page=`, the paragraphs level without
+ * `?level=`, a default threshold without its parameter.
  */
 function syncAddress(): void {
   const { link, pageNumber } = state;
@@ -493,6 +501,7 @@ function syncAddress(): void {
   else address.searchParams.set("url", link);
   if (pageNumber === 1) address.searchParams.delete("page");
   else address.searchParams.set("page", String(pageNumber));
+  writeLevel(address.searchParams, state.level, DEFAULT_LEVEL);
   writeThresholds(address.searchParams, state.thresholds, defaults);
   window.history.replaceState(null, "", address);
 }

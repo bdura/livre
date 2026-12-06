@@ -36,6 +36,21 @@ export function isLevel(value: string): value is Level {
   return (LEVELS as readonly string[]).includes(value);
 }
 
+/** The level the switch starts on, and that the address leaves out. */
+export const DEFAULT_LEVEL: Level = "paragraphs";
+
+/** The level named by `params`' `level`, or `fallback` when absent or not a level. */
+export function readLevel(params: URLSearchParams, fallback: Level): Level {
+  const value = params.get("level") ?? "";
+  return isLevel(value) ? value : fallback;
+}
+
+/** Set `params`' `level` to `level`, or delete it when `level` is `fallback`. */
+export function writeLevel(params: URLSearchParams, level: Level, fallback: Level): void {
+  if (level === fallback) params.delete("level");
+  else params.set("level", level);
+}
+
 /** Maps a point of default user space to the viewport, as `convertToViewportPoint` does. */
 export type ToViewport = (x: number, y: number) => Point;
 

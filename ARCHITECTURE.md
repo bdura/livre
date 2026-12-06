@@ -474,7 +474,7 @@ union tagged by `kind`, the condition enums kebab-case strings.
 ├── index.html            # The page: the bar (logo, document control and its menu, GitHub; on phones the "⋯" menu and the view tabs), error strips, the page strip, canvas and overlay svg, the separator, the panel (thresholds, text, dock, footer)
 ├── app.ts                # The entry: loads the wasm and pdf.js, opens samples, files and links, renders, zooms (buttons, wheel, pinch, double tap), navigates, regroups, keeps the address, switches the phone tabs
 ├── inspector.ts          # The panel's text and dock: level switch, text cut by level and its copy, tally, the fixed-height dock, grouped hover and pin from the text, the runs and the gaps
-├── levels.ts             # DOM-free: outlines, gap targets and text cuts per level, the text copied by level, measure tables, break labels and tally, tested under Node
+├── levels.ts             # DOM-free: outlines, gap targets and text cuts per level, the text copied by level, measure tables, break labels and tally, the level's address parameter, tested under Node
 ├── thresholds.ts         # The thresholds section (closed to a summary, open onto a histogram track per field; reset all, copy as Rust); its table, summary, address parameters and snippet DOM-free
 ├── histogram.ts          # DOM-free: a threshold's measure over a page's boundaries, binned, and the boundaries a change flips
 ├── break-geometry.ts     # DOM-free: a boundary's measured offset as two legs over the PDF, in the earlier side's frame
@@ -835,16 +835,18 @@ boundary pinned on the page keeps its measures in view while a threshold moves.
 There are no zoom buttons and no separator. The tab is a view of the moment,
 kept nowhere.
 
-What the page keeps follows one rule: documents are never stored; what would travel
-with a shared link lives in the address only: the link (`?url=`), the page past
-the first (`?page=`) and the thresholds that differ from the defaults (`baseline`,
-`space`, `alignment`, `leading`, `size`), kept in step so the view can be shared.
-The level, the pin, the layers and the tab are not in the address and reset on
-reload. Display preferences (the panel's width) live in `localStorage` under the
-single key `livre-demo:prefs` (`demo/prefs.ts`), a JSON object read leniently
-and clamped on restore, a throwing storage reading as empty. The page opens
-on the layout sample (see `crates/livre-layout/`), at the paragraphs level;
-it is built by Nix, never committed.
+What the page keeps follows one rule: documents are never stored; what would
+travel with a shared link lives in the address only: the link (`?url=`),
+the page past the first (`?page=`), the level other than paragraphs (`?level=runs`
+or `?level=lines`; an unknown value opens at paragraphs) and the thresholds
+that differ from the defaults (`baseline`, `space`, `alignment`, `leading`,
+`size`), kept in step so the view can be shared. The pin (a run index,
+meaningless once the page or the thresholds change), the layers and the tab are
+not in the address and reset on reload. Display preferences (the panel's width)
+live in `localStorage` under the single key `livre-demo:prefs` (`demo/prefs.ts`),
+a JSON object read leniently and clamped on restore, a throwing storage reading
+as empty. The page opens on the layout sample (see `crates/livre-layout/`),
+at the paragraphs level; it is built by Nix, never committed.
 
 **Benchmark**: Two bench targets in `crates/livre/benches/` measure text extraction
 in steps (open, fonts, content, text, and end to end): `extraction` times them with

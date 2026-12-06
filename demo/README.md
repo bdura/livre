@@ -75,16 +75,19 @@ with the level beside them; the dock stays under every tab.
 ## The address and the browser's storage
 
 The link goes in the address as `?url=`, and the page shown past the first as
-`?page=`, so `…/livre/?url=https://…/file.pdf&page=3` opens that document at
-that page and can be shared, in a bug report say. The grouping thresholds that
-differ from `livre-layout`'s defaults go there too, as `baseline`, `space`,
-`alignment`, `leading` and `size` (`&alignment=0.8&leading=2.6`), so the link
-groups the page as it was on screen; a value out of its slider's range is clamped,
-one that is not a number ignored. The level, the pin, the layers and the phone
-tab are not in the address and reset on reload. Documents are never stored.
-The one thing kept in the browser is the panel's width, a display preference that
-would not travel with a link: `localStorage` holds a single key, `livre-demo:prefs`,
-a JSON object read leniently and clamped to the window on restore.
+`?page=`, so `…/livre/?url=https://…/file.pdf&page=3` opens that document at that
+page and can be shared, in a bug report say. The grouping thresholds that differ
+from `livre-layout`'s defaults go there too, as `baseline`, `space`, `alignment`,
+`leading` and `size` (`&alignment=0.8&leading=2.6`), so the link groups the page
+as it was on screen; a value out of its slider's range is clamped, one that is
+not a number ignored. The level goes there as `?level=runs` or `?level=lines`,
+and is left out at `paragraphs`, the default; an unknown value opens at paragraphs.
+The pin (a run index, meaningless once the page or the thresholds change),
+the layers and the phone tab are not in the address and reset on reload.
+Documents are never stored. The one thing kept in the browser is the panel's width,
+a display preference that would not travel with a link: `localStorage` holds a
+single key, `livre-demo:prefs`, a JSON object read leniently and clamped to the
+window on restore.
 
 ## The scripts
 

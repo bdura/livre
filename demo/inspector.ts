@@ -47,6 +47,7 @@ import {
   breakTally,
   formatMeasure,
   groupOf,
+  DEFAULT_LEVEL,
   groupRuns,
   isLevel,
   LEVELS,
@@ -154,7 +155,7 @@ export function pinnedRun(): RunIndex | null {
 /** The level the switch is on: paragraphs unless the visitor picked another. */
 export function selectedLevel(): Level {
   const value = ui.levels.find((input) => input.checked)?.value ?? "";
-  return isLevel(value) ? value : "paragraphs";
+  return isLevel(value) ? value : DEFAULT_LEVEL;
 }
 
 const levelListeners: ((level: Level) => void)[] = [];
@@ -162,6 +163,17 @@ const levelListeners: ((level: Level) => void)[] = [];
 /** Call `listener` with the new level each time the switch moves. */
 export function onLevelSwitched(listener: (level: Level) => void): void {
   levelListeners.push(listener);
+}
+
+/**
+ * Move the switch to `level` as a visitor's pick would, both forms of it, telling the
+ * `onLevelSwitched` listeners; nothing when it is there already. Focus stays where it is.
+ */
+export function setLevel(level: Level): void {
+  const input = ui.levels.find((candidate) => candidate.value === level);
+  if (input === undefined || input.checked) return;
+  input.checked = true;
+  input.dispatchEvent(new Event("change"));
 }
 
 /**

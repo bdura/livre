@@ -373,6 +373,30 @@ test("a run index past the end lies in no group", () => {
   assert.deepEqual(groupRuns(layout, "paragraphs", layout.paragraphs.length), []);
 });
 
+const { readLevel, writeLevel } = await import(join(site, "levels.js"));
+
+test("the address names the level, an absent or unknown one reads as the fallback", () => {
+  assert.equal(readLevel(new URLSearchParams("level=lines"), "paragraphs"), "lines");
+  assert.equal(readLevel(new URLSearchParams("page=2"), "paragraphs"), "paragraphs");
+  assert.equal(readLevel(new URLSearchParams("level=words"), "paragraphs"), "paragraphs");
+});
+
+test("the address carries the level only when it is not the fallback", () => {
+  const params = new URLSearchParams("url=https%3A%2F%2Fexample.org%2Fa.pdf&page=3&alignment=0.8");
+  writeLevel(params, "runs", "paragraphs");
+  assert.equal(params.get("level"), "runs");
+  writeLevel(params, "paragraphs", "paragraphs");
+  assert.equal(params.get("level"), null);
+  assert.deepEqual(
+    [...params],
+    [
+      ["url", "https://example.org/a.pdf"],
+      ["page", "3"],
+      ["alignment", "0.8"],
+    ],
+  );
+});
+
 const { levelText } = await import(join(site, "levels.js"));
 
 /** The layout sample's first page under the default thresholds: its runs and layout. */
