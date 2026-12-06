@@ -139,6 +139,24 @@ from `LIVRE_LAYOUT_SAMPLE`. To change it, edit the `.typ` file and build again.
 
 The other samples are the test PDFs of `crates/livre/tests/resources/`.
 
+## Common changes
+
+- **Add a sample**: in `index.html`, add a
+  `<button role="menuitemradio" data-sample="<name>.pdf">` under the
+  document menu's "Parser fixtures" heading, with a one-line description in
+  a `data-description` span. Then ship the PDF in the site's `fixtures/`:
+  add its name to the `for pdf in …` loop of `nix/demo.nix` for a file of
+  `crates/livre/tests/resources/`, or a `cp` line for a PDF from elsewhere.
+  The Node test reads the menu's samples, so the shipped wasm must read every
+  page of the new sample without a stage error.
+- **Follow a new grouping condition**: mirror the variant in the DTO's enum
+  (`crates/livre-wasm/src/dto.rs`) and in the match of `analyze.rs`, whose wildcard
+  would otherwise drop it; `tsc` then points at `TALLY_NAMES` in `levels.ts`.
+- **Follow a new threshold**: add it to the `Thresholds` DTO and its `From` in
+  `analyze.rs`, a row of `THRESHOLDS` in `thresholds.ts` (label, description,
+  address parameter, slider range), the values it is compared with in
+  `measureValues` of `histogram.ts`, and its row in `measureRows` of `levels.ts`.
+
 ## Local development
 
 Run `nix run .#demo` from the repository root, and again after each change:

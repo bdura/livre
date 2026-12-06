@@ -3,7 +3,9 @@
 #
 # `name` is the file name without `.pdf`; `bench` selects the entries the
 # benchmark reads. Every URL names a version or a commit, so its content
-# cannot change.
+# cannot change. A document with `bench = true` also needs its row in
+# `EXPECTED` (`crates/livre/benches/common/mod.rs`): both bench targets check
+# every document against it before measuring anything.
 #
 # Provenance:
 #
