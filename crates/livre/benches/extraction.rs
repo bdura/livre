@@ -3,6 +3,12 @@
 //! One group per document, with the benches `open`, `fonts`, `content`, `text` and
 //! `end_to_end`. Filter by step with `cargo bench -p livre --bench extraction -- text`.
 //! Each document is checked against its expected outcome before anything is timed.
+//! The corpus comes from `LIVRE_BENCH_CORPUS`, which the dev shell (`nix develop`) sets.
+//!
+//! To compare two states of the code, run with `-- --save-baseline before` on the first,
+//! then with `-- --baseline before` on the second. Trust only the `fonts`, `text` and
+//! `end_to_end` changes: the sub-millisecond `open` and `content` benches settle on a
+//! different level in each run, up to 13% apart on unchanged code.
 
 mod common;
 
