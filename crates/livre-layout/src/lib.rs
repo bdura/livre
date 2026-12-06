@@ -122,6 +122,12 @@ pub struct Thresholds {
     /// space is inserted between them; a smaller gap is kerning. A gap backwards by more than
     /// this starts a new line. A fraction of the drawn font size.
     pub space_gap: f32,
+    /// The gap along the baseline, from one run's end to the next one's start, above which
+    /// the next run starts a new line: a gutter between table cells, columns or a label and
+    /// its value, not a word space. A fraction of the drawn font size; above
+    /// [`space_gap`](Self::space_gap), or no gap is wide enough for a space. Set high by
+    /// default, so that a loose justified line stays whole.
+    pub column_gap: f32,
     /// How far a line's start may lie from the previous line's start, along the baseline, for
     /// the line to join its paragraph. A fraction of the drawn font size.
     pub alignment_tolerance: f32,
@@ -134,12 +140,13 @@ pub struct Thresholds {
     pub size_tolerance: f32,
 }
 
-/// Starting values: 0.5, 0.2, 0.5, 2.0 and 0.05, in field order.
+/// Starting values: 0.5, 0.2, 1.5, 0.5, 2.0 and 0.05, in field order.
 impl Default for Thresholds {
     fn default() -> Self {
         Self {
             baseline_tolerance: 0.5,
             space_gap: 0.2,
+            column_gap: 1.5,
             alignment_tolerance: 0.5,
             max_leading: 2.0,
             size_tolerance: 0.05,
@@ -156,6 +163,7 @@ mod tests {
         let thresholds = Thresholds::default();
         assert_eq!(thresholds.baseline_tolerance, 0.5);
         assert_eq!(thresholds.space_gap, 0.2);
+        assert_eq!(thresholds.column_gap, 1.5);
         assert_eq!(thresholds.alignment_tolerance, 0.5);
         assert_eq!(thresholds.max_leading, 2.0);
         assert_eq!(thresholds.size_tolerance, 0.05);

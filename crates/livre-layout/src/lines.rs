@@ -63,7 +63,8 @@ pub struct RunGap {
     pub across: f32,
     /// How far the run starts after the line's end, along the advance direction; negative
     /// when it starts before it. Compared to [`space_gap`](Thresholds::space_gap) on both
-    /// sides: forwards for a space, backwards for a new line.
+    /// sides: forwards for a space, backwards for a new line. Compared forwards to
+    /// [`column_gap`](Thresholds::column_gap) too, for a new line.
     pub along: f32,
 }
 
@@ -94,6 +95,9 @@ impl RunGap {
         if self.along < -thresholds.space_gap {
             failed.push(LineCondition::Behind);
         }
+        if self.along > thresholds.column_gap {
+            failed.push(LineCondition::Ahead);
+        }
         failed
     }
 
@@ -119,6 +123,9 @@ pub enum LineCondition {
     /// The run starts farther back than [`space_gap`](Thresholds::space_gap) before the
     /// line's end.
     Behind,
+    /// The run starts farther ahead than [`column_gap`](Thresholds::column_gap) after the
+    /// line's end.
+    Ahead,
 }
 
 /// Where two consecutive runs of a line meet.
@@ -175,7 +182,11 @@ impl Line {
 ///   advance direction;
 /// - **not behind**: `r` starts no more than [`space_gap`](Thresholds::space_gap) before
 ///   `p`'s end, along the advance direction. Kerning moves the next string slightly
-///   backwards; a longer jump back, as in overprinted "fake bold", starts a new line.
+///   backwards; a longer jump back, as in overprinted "fake bold", starts a new line;
+/// - **not too far ahead**: `r` starts no more than
+///   [`column_gap`](Thresholds::column_gap) after `p`'s end, along the advance direction. A
+///   wider gap is a gutter between table cells, columns, or a label and its value, so runs
+///   on one baseline may still form several lines.
 ///
 /// When `r` starts more than [`space_gap`](Thresholds::space_gap) after `p`'s end, its text
 /// is preceded by a space in [`Line::text`]; see there for the exceptions. A run with empty
@@ -555,6 +566,39 @@ mod tests {
         };
         assert_eq!(gap.failed(&with(0.4)), [LineCondition::Baseline]);
         assert!(gap.failed(&with(0.45)).is_empty());
+    }
+
+    #[test]
+    fn cells_a_column_gap_apart_on_one_baseline_are_a_line_each() {
+        // Offsets of 3000 thousandths: gaps of 3 sizes, past the default column gap of 1.5.
+        let (_, lines) =
+            lines_of(b"BT /F1 12 Tf 72 700 Td [(Name) -3000 (Type) -3000 (Value)] TJ ET");
+        assert_eq!(texts(&lines), ["Name", "Type", "Value"]);
+        for line in &lines[1..] {
+            let gap = measured(line);
+            assert!(close(gap.along, 3.0), "{gap:?}");
+            assert_eq!(gap.failed(&Thresholds::default()), [LineCondition::Ahead]);
+        }
+    }
+
+    #[test]
+    fn gap_short_of_the_column_gap_joins_with_a_space() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td [(Name) -1400 (Type)] TJ ET");
+        assert_eq!(texts(&lines), ["Name Type"]);
+        assert!(lines[0].joints[0].space);
+    }
+
+    #[test]
+    fn failed_lists_ahead_past_the_column_gap() {
+        let (_, lines) = lines_of(b"BT /F1 12 Tf 72 700 Td [(a) -1400 (b)] TJ ET");
+        let gap = lines[0].joints[0].gap;
+        assert!(close(gap.along, 1.4));
+        let with = |column_gap| Thresholds {
+            column_gap,
+            ..Thresholds::default()
+        };
+        assert_eq!(gap.failed(&with(1.3)), [LineCondition::Ahead]);
+        assert!(gap.failed(&with(1.5)).is_empty());
     }
 
     #[test]

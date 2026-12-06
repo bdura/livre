@@ -199,12 +199,31 @@ fn line_break() {
 }
 
 // Fails: the rows are written left, right, left, right, and lines keep the content
-// stream's order, so each row is one line holding both columns. Reading order is a later
-// layer's job.
+// stream's order, so the columns come out interleaved. Reading order is a later layer's
+// job.
 #[test]
 fn two_columns_is_not_in_column_order() {
     let text = text("two-columns");
     assert!(!is_column_order(&text), "{text:?}");
+}
+
+// The gutter is wider than the column gap: each half row is a line of its own, in the
+// content stream's order, and none holds text from both columns.
+#[test]
+fn two_columns_split_at_the_gutter() {
+    let text = text("two-columns");
+    let lines: Vec<String> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(normalize)
+        .collect();
+    let [left, right] = COLUMNS;
+    let interleaved: Vec<&str> = left
+        .into_iter()
+        .zip(right)
+        .flat_map(<[_; 2]>::from)
+        .collect();
+    assert_eq!(lines, interleaved, "{text:?}");
 }
 
 // Fails: the Hebrew letters are shown left to right, last letter first, and lines keep
