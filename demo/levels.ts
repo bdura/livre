@@ -320,9 +320,9 @@ function isLineStep(measure: Measure): measure is LineStep {
 /**
  * The rows of `measure`'s table under `thresholds`, one per bounded measure. A run gap:
  * `parallel`, `|across|` against the baseline tolerance, `along` against minus the space
- * gap. A line step: `parallel`, `|along|` against the alignment tolerance, `below`
- * against the maximum leading (against 0 when the step failed `above`), `size` against
- * the size tolerance.
+ * gap, then against the column gap. A line step: `parallel`, `|along|` against the
+ * alignment tolerance, `below` against the maximum leading (against 0 when the step failed
+ * `above`), `size` against the size tolerance.
  */
 export function measureRows(measure: Measure, thresholds: Thresholds): MeasureRow[] {
   if (!isLineStep(measure)) {
@@ -338,6 +338,7 @@ export function measureRows(measure: Measure, thresholds: Thresholds): MeasureRo
         "baseline",
       ),
       compared("along", along, "≥", -thresholds.space_gap, failed, "behind"),
+      compared("along", along, "≤", thresholds.column_gap, failed, "ahead"),
     ];
   }
   const { along, below, size, failed } = measure;
@@ -393,6 +394,7 @@ export const TALLY_NAMES: Readonly<Record<TallyKey, string>> = {
   parallel: "parallel",
   baseline: "across",
   behind: "behind",
+  ahead: "ahead",
   alignment: "along",
   above: "above",
   leading: "below",
@@ -422,7 +424,7 @@ export function breakTally(layout: Layout, level: Level): TallyEntry[] {
       : layout.paragraphs.map((paragraph) => paragraph.before);
   const order: TallyKey[] =
     level === "runs"
-      ? ["parallel", "baseline", "behind", "unmeasurable"]
+      ? ["parallel", "baseline", "behind", "ahead", "unmeasurable"]
       : ["parallel", "alignment", "above", "leading", "size", "unmeasurable"];
   const counted = new Map<TallyKey, number[]>(order.map((key) => [key, []]));
   befores.forEach((before, index) => {

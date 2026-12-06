@@ -51,8 +51,10 @@ Every distance is measured along and across the previous run or line, as a fract
 of its font size as drawn, so the rules hold for rotated text and any unit.
 The thresholds are the fields of `Thresholds`; the defaults are starting values.
 
-1. **Lines.** A run continues the current line when it runs in the same direction as
-   the previous run, starts on its baseline, and does not jump back before its end.
+1. **Lines.** A run continues the current line when it runs in the same direction
+   as the previous run, starts on its baseline, does not jump back before
+   its end, and does not start more than one and a half font sizes after it:
+   a wider gap is a gutter between table cells or columns, and starts a new line.
 2. **Spaces.** Within a line, a gap wider than a fifth of the font size between
    two runs becomes a space, unless one side already has whitespace there.
 3. **Paragraphs.** A line continues the current paragraph when it starts under the

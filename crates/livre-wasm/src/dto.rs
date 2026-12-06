@@ -163,6 +163,9 @@ pub struct Thresholds {
     /// The gap along the baseline above which a space separates two runs; a gap backwards by
     /// more than this starts a new line. A fraction of the previous run's drawn size.
     pub space_gap: f32,
+    /// The gap along the baseline above which the next run starts a new line: a gutter
+    /// between cells or columns, not a word space. A fraction of the previous run's drawn size.
+    pub column_gap: f32,
     /// How far a line's start may lie from the previous line's start, along the baseline, for
     /// the line to join its paragraph. A fraction of the previous line's drawn size.
     pub alignment_tolerance: f32,
@@ -186,7 +189,7 @@ pub struct Layout {
     pub paragraphs: Vec<Paragraph>,
 }
 
-/// Consecutive runs on one baseline.
+/// Consecutive runs on one baseline, with no gutter between them.
 #[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
 pub struct Line {
     /// Indices into [`Page::runs`], increasing.
@@ -286,6 +289,8 @@ pub enum LineCondition {
     Baseline,
     /// The run starts farther back than `space_gap` before the line's end.
     Behind,
+    /// The run starts farther ahead than `column_gap` after the line's end.
+    Ahead,
 }
 
 /// A condition of the paragraph rule.

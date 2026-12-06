@@ -112,6 +112,7 @@ pub fn default_thresholds() -> Thresholds {
     Thresholds {
         baseline_tolerance: defaults.baseline_tolerance,
         space_gap: defaults.space_gap,
+        column_gap: defaults.column_gap,
         alignment_tolerance: defaults.alignment_tolerance,
         max_leading: defaults.max_leading,
         size_tolerance: defaults.size_tolerance,
@@ -124,6 +125,7 @@ impl From<Thresholds> for livre_layout::Thresholds {
         let mut out = Self::default();
         out.baseline_tolerance = thresholds.baseline_tolerance;
         out.space_gap = thresholds.space_gap;
+        out.column_gap = thresholds.column_gap;
         out.alignment_tolerance = thresholds.alignment_tolerance;
         out.max_leading = thresholds.max_leading;
         out.size_tolerance = thresholds.size_tolerance;
@@ -341,6 +343,7 @@ fn run_gap(gap: &livre_layout::RunGap, thresholds: &livre_layout::Thresholds) ->
                 C::Parallel => Some(LineCondition::Parallel),
                 C::Baseline => Some(LineCondition::Baseline),
                 C::Behind => Some(LineCondition::Behind),
+                C::Ahead => Some(LineCondition::Ahead),
                 // A condition added to the non-exhaustive enum later, which the page cannot
                 // name yet.
                 _ => None,

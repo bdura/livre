@@ -40,7 +40,7 @@ export interface ThresholdSpec {
   step: number;
 }
 
-/** The five thresholds, in the order of `Thresholds`' fields: line rules, then paragraph rules. */
+/** The six thresholds, in the order of `Thresholds`' fields: line rules, then paragraph rules. */
 export const THRESHOLDS: readonly ThresholdSpec[] = [
   {
     field: "baseline_tolerance",
@@ -60,6 +60,16 @@ export const THRESHOLDS: readonly ThresholdSpec[] = [
     param: "space",
     min: 0,
     max: 1,
+    step: 0.01,
+  },
+  {
+    field: "column_gap",
+    label: "column gap",
+    title:
+      "The gap along the baseline above which the next run starts a new line: a gutter between table cells or columns, not a word space. A fraction of the font size.",
+    param: "column",
+    min: 0,
+    max: 5,
     step: 0.01,
   },
   {

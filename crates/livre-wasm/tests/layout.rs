@@ -176,6 +176,7 @@ fn default_thresholds_are_the_crates() {
     let crates = livre_layout::Thresholds::default();
     assert_eq!(ours.baseline_tolerance, crates.baseline_tolerance);
     assert_eq!(ours.space_gap, crates.space_gap);
+    assert_eq!(ours.column_gap, crates.column_gap);
     assert_eq!(ours.alignment_tolerance, crates.alignment_tolerance);
     assert_eq!(ours.max_leading, crates.max_leading);
     assert_eq!(ours.size_tolerance, crates.size_tolerance);
@@ -186,6 +187,7 @@ fn thresholds_convert_field_by_field() {
     let thresholds = Thresholds {
         baseline_tolerance: 1.0,
         space_gap: 2.0,
+        column_gap: 6.0,
         alignment_tolerance: 3.0,
         max_leading: 4.0,
         size_tolerance: 5.0,
@@ -193,6 +195,7 @@ fn thresholds_convert_field_by_field() {
     let converted = livre_layout::Thresholds::from(thresholds);
     assert_eq!(converted.baseline_tolerance, 1.0);
     assert_eq!(converted.space_gap, 2.0);
+    assert_eq!(converted.column_gap, 6.0);
     assert_eq!(converted.alignment_tolerance, 3.0);
     assert_eq!(converted.max_leading, 4.0);
     assert_eq!(converted.size_tolerance, 5.0);
@@ -224,5 +227,26 @@ fn a_boundary_serialises_tagged_by_kind() {
             "along": -0.5,
             "failed": ["baseline", "behind"],
         })
+    );
+}
+
+#[test]
+fn a_break_past_the_column_gap_fails_ahead() {
+    let bytes = single_page("BT /F1 12 Tf 72 700 Td [(Name) -3000 (Type)] TJ ET");
+    let document = Document::open(&bytes).unwrap();
+    let layout = document
+        .layout(0, &livre_layout::Thresholds::default())
+        .unwrap();
+
+    let [_, second] = layout.lines.as_slice() else {
+        panic!("{} lines, not two: {layout:?}", layout.lines.len());
+    };
+    let Boundary::Measured(gap) = &second.before else {
+        panic!("not measured: {:?}", second.before);
+    };
+    assert_eq!(gap.failed, [LineCondition::Ahead]);
+    assert_eq!(
+        serde_json::to_value(&gap.failed).unwrap(),
+        serde_json::json!(["ahead"])
     );
 }

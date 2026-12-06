@@ -559,6 +559,7 @@ test("the closed thresholds' summary names the changed fields, in order, at thei
     thresholdSummary({ ...defaults, baseline_tolerance: 1.234 }, defaults),
     "baseline 1.23",
   );
+  assert.equal(thresholdSummary({ ...defaults, column_gap: 2 }, defaults), "column gap 2.00");
 });
 
 test("the address carries only the thresholds that differ, and reads them back", () => {
@@ -584,6 +585,14 @@ test("the address carries only the thresholds that differ, and reads them back",
   writeThresholds(one, defaults, defaults);
   assert.equal(one.get("alignment"), null);
   assert.equal(one.get("page"), "3");
+});
+
+test("the column gap travels in the address as `column`", () => {
+  const defaults = default_thresholds();
+  const params = new URLSearchParams();
+  writeThresholds(params, { ...defaults, column_gap: 2.5 }, defaults);
+  assert.equal(params.toString(), "column=2.5");
+  assert.equal(readThresholds(params, defaults).column_gap, 2.5);
 });
 
 test("unparsable thresholds in the address are ignored, out-of-range ones clamped", () => {
@@ -652,7 +661,24 @@ test("on the layout sample, a wider space gap guesses fewer spaces", () => {
   assert.ok(wide < normal, `${wide} < ${normal}`);
 });
 
-const { measureValues, histogramAxis, binValues, splitByCut, flips } = await import(
+test("on the layout sample, a column gap of zero breaks a line at every gap ahead", () => {
+  const doc = open("layout.pdf");
+  const zero = doc.layout(0, { ...default_thresholds(), column_gap: 0 });
+  const normal = doc.layout(0, default_thresholds());
+  assert.ok(
+    zero.lines.length > normal.lines.length,
+    `${zero.lines.length} > ${normal.lines.length}`,
+  );
+  // No joint is left ahead of its line's end, and the breaks it added fail ahead.
+  for (const line of zero.lines) {
+    assert.ok(line.joints.every(({ gap }) => gap.along <= 0));
+  }
+  assert.ok(
+    zero.lines.some(({ before }) => before.kind === "measured" && before.failed.includes("ahead")),
+  );
+});
+
+const { measureValues, histogramAxis, binValues, splitByCut, flips, isLineField } = await import(
   join(site, "histogram.js")
 );
 
@@ -768,6 +794,15 @@ test("the space gap's axis is symmetric, a step backwards left of zero", () => {
   assert.ok(binValues([0.3], axis, 40).counts.findIndex((count) => count > 0) >= 20);
 });
 
+test("the column gap's histogram counts only the gaps ahead of the line's end", () => {
+  // The hand layout's gaps all step backwards: none is the column gap's to decide.
+  assert.deepEqual(measureValues(handLayout(), "column_gap"), []);
+  const ahead = handLayout({ lineBefore: { kind: "measured", ...gap(0, 2.4) } });
+  assert.deepEqual(measureValues(ahead, "column_gap"), [2.4]);
+  assert.deepEqual(histogramAxis(specOf("column_gap")), { min: 0, max: 5 });
+  assert.ok(isLineField("column_gap"));
+});
+
 test("a layout against itself flips nothing", () => {
   const layout = open("layout.pdf").layout(0, default_thresholds());
   const none = { joined: 0, broken: 0 };
@@ -801,9 +836,8 @@ test("lines regrouped differently still compare by the runs either side", () => 
   });
 });
 
-const { measureRows, boundaryRows, boundaryLabel, breakTally, boundaryBefore } = await import(
-  join(site, "levels.js")
-);
+const { measureRows, boundaryRows, boundaryLabel, breakTally, boundaryBefore, TALLY_NAMES } =
+  await import(join(site, "levels.js"));
 
 const near = (actual, expected) =>
   assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≈ ${expected}`);
@@ -836,6 +870,34 @@ test("a step failing two conditions gives a label naming both", () => {
   );
   assert.match(label, /below 2\.30 > 2\.00/);
   assert.match(label, /size 0\.20 > 0\.05/);
+});
+
+test("a run gap failing ahead gives a second along row, failing, 0.90 over the column gap", () => {
+  const thresholds = default_thresholds();
+  const rows = measureRows({ ...gap(0, 2.4), failed: ["ahead"] }, thresholds);
+  assert.deepEqual(
+    rows.map((row) => row.name),
+    ["parallel", "|across|", "along", "along"],
+  );
+  const failing = rows.filter((row) => row.failed);
+  assert.equal(failing.length, 1);
+  const [ahead] = failing;
+  assert.equal(ahead, rows[3]);
+  assert.equal(ahead.comparison, "≤");
+  near(ahead.threshold, thresholds.column_gap);
+  near(ahead.margin, 0.9);
+  assert.equal(
+    boundaryLabel({ kind: "measured", ...gap(0, 2.4), failed: ["ahead"] }, thresholds),
+    "along 2.40 > 1.50",
+  );
+});
+
+test("a break failing ahead is tallied under ahead, after behind", () => {
+  const layout = handLayout({
+    lineBefore: { kind: "measured", ...gap(0, 2.4), failed: ["ahead"] },
+  });
+  assert.deepEqual(breakTally(layout, "runs"), [{ key: "ahead", breaks: [1] }]);
+  assert.equal(TALLY_NAMES.ahead, "ahead");
 });
 
 test("an unmeasurable boundary is labelled so and has no table rows", () => {

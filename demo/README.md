@@ -151,11 +151,15 @@ The other samples are the test PDFs of `crates/livre/tests/resources/`.
   page of the new sample without a stage error.
 - **Follow a new grouping condition**: mirror the variant in the DTO's enum
   (`crates/livre-wasm/src/dto.rs`) and in the match of `analyze.rs`, whose wildcard
-  would otherwise drop it; `tsc` then points at `TALLY_NAMES` in `levels.ts`.
+  would otherwise drop it; `tsc` then points at `TALLY_NAMES` in `levels.ts`,
+  but not at the `order` of `breakTally` beside it, which leaves out of the tally
+  any key it does not list.
 - **Follow a new threshold**: add it to the `Thresholds` DTO and its `From` in
   `analyze.rs`, a row of `THRESHOLDS` in `thresholds.ts` (label, description,
   address parameter, slider range), the values it is compared with in
   `measureValues` of `histogram.ts`, and its row in `measureRows` of `levels.ts`.
+  A threshold of the line rule also goes into `LINE_FIELDS` of `histogram.ts`,
+  or its flip counts are taken between lines rather than between runs.
 
 ## Local development
 
