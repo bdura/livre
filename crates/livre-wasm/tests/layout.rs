@@ -1,6 +1,6 @@
 //! `Document::layout`: a page's runs grouped by `livre-layout`, named by their indices in
 //! `Page::runs`, on the layout sample typeset by Nix (`nix/layout-sample.nix`), whose path the
-//! dev shell sets in `LIVRE_LAYOUT_SAMPLE`.
+//! dev shell sets in `LIVRE_LAYOUT_SAMPLE`, and on the letter for its blank lines.
 
 mod testing;
 
@@ -73,13 +73,13 @@ fn every_run_and_every_line_is_grouped_once() {
             .iter()
             .flat_map(|p| p.lines.clone())
             .collect();
-        assert_eq!(
-            lines,
-            (0..layout.lines.len()).collect::<Vec<_>>(),
-            "page {index}"
-        );
+        let not_blank: Vec<usize> = (0..layout.lines.len())
+            .filter(|&line| !layout.lines[line].blank)
+            .collect();
+        assert_eq!(lines, not_blank, "page {index}");
 
         for line in &layout.lines {
+            assert_eq!(line.blank, line.text.trim().is_empty(), "page {index}");
             assert_eq!(line.joints.len(), line.runs.len() - 1, "page {index}");
         }
         for paragraph in &layout.paragraphs {
@@ -249,4 +249,52 @@ fn a_break_past_the_column_gap_fails_ahead() {
         serde_json::to_value(&gap.failed).unwrap(),
         serde_json::json!(["ahead"])
     );
+}
+
+/// The letter, whose page draws an empty paragraph as a lone space, dozens of times.
+const LETTER: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../livre/tests/resources/letter.pdf"
+));
+
+#[test]
+fn paragraphs_name_the_lines_with_text_and_count_the_blank_ones_between() {
+    let document = Document::open(LETTER).unwrap();
+    let thresholds = livre_layout::Thresholds::default();
+    let layout = document.layout(0, &thresholds).unwrap();
+    assert!(layout.lines.iter().any(|line| line.blank));
+
+    // Every line with text, once and in order: a blank line is in no paragraph.
+    let named: Vec<usize> = layout
+        .paragraphs
+        .iter()
+        .flat_map(|p| p.lines.clone())
+        .collect();
+    let with_text: Vec<usize> = (0..layout.lines.len())
+        .filter(|&line| !layout.lines[line].blank)
+        .collect();
+    assert_eq!(named, with_text);
+
+    // The count `livre-layout` gives each step is the gap in the indices named here.
+    let mut skipped = 0;
+    for paragraph in &layout.paragraphs {
+        for (pair, step) in paragraph.lines.windows(2).zip(&paragraph.joints) {
+            assert_eq!(step.blank, pair[1] - pair[0] - 1, "{pair:?}");
+            skipped += step.blank;
+        }
+    }
+    for pair in layout.paragraphs.windows(2) {
+        if let Boundary::Measured(step) = &pair[1].before {
+            let above = pair[0].lines.last().unwrap();
+            assert_eq!(step.blank, pair[1].lines[0] - above - 1);
+            skipped += step.blank;
+        }
+    }
+    assert!(skipped > 0);
+
+    let doc = InMemoryDocument::from_bytes(LETTER).unwrap();
+    let text = doc.pages().unwrap()[0].text(&doc).unwrap();
+    let runs = text.runs().collect::<Result<Vec<_>, _>>().unwrap();
+    let expected = livre_layout::join(&livre_layout::group(&runs, text.fonts(), &thresholds));
+    assert_eq!(joined(&layout), expected);
 }

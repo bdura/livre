@@ -59,6 +59,10 @@ The thresholds are the fields of `Thresholds`; the defaults are starting values.
    two runs becomes a space, unless one side already has whitespace there.
 3. **Paragraphs.** A line continues the current paragraph when it starts under the
    previous line's start, at most two font sizes below it, in the same font size.
+   A line of only whitespace is in no paragraph, and the next line is measured
+   against the last line with text: an empty paragraph, which a word processor
+   draws as a lone space, neither shows in the text nor glues its neighbours.
+   `lines` still returns such lines, and `Line::is_blank` tells them apart.
 
 Lines and paragraphs come in the order the PDF draws them, which is often,
 but not always, the reading order. `join` does not reorder them.
@@ -79,9 +83,10 @@ from the line's end to the run's start in fractions of the previous run's size;
 Paragraphs do the same with their lines. `Paragraph::before` holds a `LineStep`
 when measured, and `Paragraph::joints` one `LineStep` per line after the first.
 A `LineStep` gives `parallel`, `along` and `below`, signed, from the previous
-line's start to the line's start in fractions of the previous line's size,
-and `size`, the relative difference of their sizes; `LineStep::failed` lists the
-`ParagraphCondition`s it fails.
+line's start to the line's start in fractions of the previous line's size, `size`,
+the relative difference of their sizes, and `blank`, how many blank lines were
+skipped between the two; `LineStep::failed` lists the `ParagraphCondition`s it
+fails.
 
 `failed` is never empty on a measured `before` and always empty on a joint,
 under the thresholds the grouping was given. Why each paragraph starts:
@@ -121,6 +126,9 @@ The values themselves tell a near miss from a far one: a heading that broke on
   comes out twice.
 - **Indents and alignment**: a first-line indent starts a new paragraph after the
   first line, and centred or right-aligned text gives a paragraph per line.
+- **Blank lines**: an empty paragraph separates its neighbours through the leading
+  it adds only, so lines set solid, or a larger `max_leading`, join across it.
+  A space drawn elsewhere between two runs of a line still ends that line.
 
 ## Licence
 

@@ -269,25 +269,35 @@ fn dto_run(run: &LivreRun, fonts: &Fonts) -> Run {
     }
 }
 
-/// `runs` grouped by `livre-layout`, its paragraphs' lines listed flat and named by index.
+/// `runs` grouped by `livre-layout`: every line, blank ones included, and the paragraphs
+/// naming their lines by index.
 fn layout(runs: &[LivreRun], fonts: &Fonts, thresholds: &livre_layout::Thresholds) -> Layout {
     let lines = livre_layout::lines(runs, fonts, thresholds);
-    let paragraphs = livre_layout::paragraphs(lines, thresholds);
+    // `paragraphs` gives lines back, not their indices: a line is found again by its runs,
+    // each of which lies in one line only.
+    let mut line_of = vec![0; runs.len()];
+    for (index, line) in lines.iter().enumerate() {
+        for &run in &line.runs {
+            line_of[run] = index;
+        }
+    }
+    let paragraphs = livre_layout::paragraphs(lines.clone(), thresholds);
 
     let mut out = Layout {
-        lines: Vec::new(),
+        lines: lines
+            .into_iter()
+            .map(|line| dto_line(line, thresholds))
+            .collect(),
         paragraphs: Vec::with_capacity(paragraphs.len()),
     };
     for paragraph in paragraphs {
-        let first = out.lines.len();
-        out.lines.extend(
-            paragraph
-                .lines
-                .into_iter()
-                .map(|line| dto_line(line, thresholds)),
-        );
         out.paragraphs.push(Paragraph {
-            lines: (first..out.lines.len()).collect(),
+            lines: paragraph
+                .lines
+                .iter()
+                .flat_map(|line| line.runs.first())
+                .map(|&run| line_of[run])
+                .collect(),
             before: boundary(paragraph.before, |step| line_step(step, thresholds)),
             joints: paragraph
                 .joints
@@ -301,6 +311,7 @@ fn layout(runs: &[LivreRun], fonts: &Fonts, thresholds: &livre_layout::Threshold
 
 fn dto_line(line: livre_layout::Line, thresholds: &livre_layout::Thresholds) -> Line {
     Line {
+        blank: line.is_blank(),
         start: point(line.start),
         end: point(line.end),
         up: vector(line.up),
@@ -359,6 +370,7 @@ fn line_step(step: &livre_layout::LineStep, thresholds: &livre_layout::Threshold
         along: step.along,
         below: step.below,
         size: step.size,
+        blank: step.blank,
         failed: step
             .failed(thresholds)
             .into_iter()

@@ -142,6 +142,13 @@ pub struct Joint {
 }
 
 impl Line {
+    /// Whether the line's [`text`](Self::text) is empty or whitespace only.
+    ///
+    /// [`paragraphs`](crate::paragraphs) skips such lines: they are in no paragraph.
+    pub fn is_blank(&self) -> bool {
+        self.text.trim().is_empty()
+    }
+
     /// The smallest upright rectangle of default user space containing the parallelogram
     /// with corners `start`, `end`, `end + up` and `start + up`.
     ///
@@ -192,6 +199,10 @@ impl Line {
 /// When `r` starts more than [`space_gap`](Thresholds::space_gap) after `p`'s end, its text
 /// is preceded by a space in [`Line::text`]; see there for the exceptions. A run with empty
 /// text joins all the same, and the next gap is measured from its end.
+///
+/// A run of whitespace only is a run like any other. Away from the line, it starts a line of
+/// its own, [blank](Line::is_blank) unless a run with text joins it, and the next run is
+/// measured against it: a space drawn elsewhere between two runs of a line ends that line.
 ///
 /// Distances are fractions of `p`'s drawn size. A run with no drawn size or no advance
 /// direction cannot be measured against: it is alone in its line.
@@ -600,6 +611,24 @@ mod tests {
         };
         assert_eq!(gap.failed(&with(1.3)), [LineCondition::Ahead]);
         assert!(gap.failed(&with(1.5)).is_empty());
+    }
+
+    #[test]
+    fn line_of_empty_or_whitespace_runs_is_blank() {
+        let (_, lines) =
+            lines_of(b"BT /F1 12 Tf 72 700 Td () Tj 0 -14 Td ( ) Tj (  ) Tj 0 -14 Td ( a) Tj ET");
+        let blank: Vec<bool> = lines.iter().map(Line::is_blank).collect();
+        assert_eq!(blank, [true, true, false]);
+    }
+
+    /// A known miss: the run after the space is measured against the space.
+    #[test]
+    fn space_drawn_elsewhere_ends_the_line_it_interrupts() {
+        let (_, lines) = lines_of(
+            b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET BT /F1 12 Tf 300 650 Td ( ) Tj ET \
+              BT /F1 12 Tf 110 700 Td (World) Tj ET",
+        );
+        assert_eq!(texts(&lines), ["Hello", " ", "World"]);
     }
 
     #[test]

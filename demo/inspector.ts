@@ -52,7 +52,9 @@ import {
   isLevel,
   LEVELS,
   levelText,
+  lineParagraphs,
   lineSegments,
+  previousInParagraphs,
   TALLY_NAMES,
   type BoundaryView,
   type Level,
@@ -334,35 +336,44 @@ function showText(): void {
     return;
   }
   const { lines, paragraphs } = layout;
+  const blank = lines.filter((line) => line.blank).length;
   ui.textCount.textContent =
     level === "runs"
       ? plural(page.runs.length, "run")
-      : `${plural(paragraphs.length, "paragraph")}, ${plural(lines.length, "line")}`;
+      : `${plural(paragraphs.length, "paragraph")}, ${plural(lines.length - blank, "line")}` +
+        (blank > 0 ? ` (${blank} blank)` : "");
 
   const runs = page.runs;
   const nodes: HTMLElement[] = [];
-  paragraphs.forEach((paragraph, paragraphIndex) => {
-    if (level === "paragraphs") {
+  if (level === "paragraphs") {
+    // Blank lines are in no paragraph: this level leaves them out.
+    paragraphs.forEach((paragraph, paragraphIndex) => {
       if (paragraphIndex > 0) nodes.push(rule(level, paragraphIndex));
       const block = document.createElement("div");
       block.dataset.paragraph = String(paragraphIndex);
       block.append(...paragraph.lines.map((lineIndex) => lineRow(lineIndex, paragraphIndex, runs)));
       nodes.push(block);
-      return;
-    }
-    for (const lineIndex of paragraph.lines) {
+    });
+  } else {
+    // Every line in drawing order. A blank line, in no paragraph and skipped by the
+    // paragraph rule, is left out of the lines level, outlined on the PDF only: a page can
+    // draw dozens. Its runs stay at the runs level, marked.
+    const lineParagraph = lineParagraphs(layout);
+    lines.forEach((line, lineIndex) => {
+      const paragraphIndex = lineParagraph[lineIndex] ?? null;
       if (level === "lines") {
-        if (lineIndex > 0) nodes.push(rule(level, lineIndex));
+        if (line.blank) return;
+        if (previousInParagraphs(layout!, lineIndex) !== null) nodes.push(rule(level, lineIndex));
         nodes.push(lineRow(lineIndex, paragraphIndex, runs));
-        continue;
+        return;
       }
-      for (const run of lines[lineIndex]?.runs ?? []) {
+      for (const run of line.runs) {
         const row = groupRow(lineIndex, paragraphIndex);
         row.append(runSpan(run, runs[run]?.text ?? ""));
         nodes.push(row);
       }
-    }
-  });
+    });
+  }
   // The groups are the text's top-level <div>s, between the rules.
   for (const node of nodes) if (node instanceof HTMLDivElement) node.tabIndex = 0;
   ui.text.replaceChildren(...nodes);
@@ -435,16 +446,20 @@ function markTally(): void {
   }
 }
 
-/** An empty row of the text, tagged with the line and paragraph it shows part of. */
-function groupRow(line: number, paragraph: number): HTMLDivElement {
+/**
+ * An empty row of the text, tagged with the line and paragraph it shows part of; a line in
+ * no paragraph, being blank, is marked `blank` instead.
+ */
+function groupRow(line: number, paragraph: number | null): HTMLDivElement {
   const row = document.createElement("div");
   row.dataset.line = String(line);
-  row.dataset.paragraph = String(paragraph);
+  if (paragraph === null) row.classList.add("blank");
+  else row.dataset.paragraph = String(paragraph);
   return row;
 }
 
 /** The row of line `index` of the layout: a span per run and per guessed space. */
-function lineRow(index: number, paragraph: number, runs: readonly Run[]): HTMLDivElement {
+function lineRow(index: number, paragraph: number | null, runs: readonly Run[]): HTMLDivElement {
   const row = groupRow(index, paragraph);
   const line = layout?.lines[index];
   if (!line) return row;
@@ -543,10 +558,16 @@ function boundaryNote({ boundary, space }: BoundaryView): string {
   if (boundary.kind === "unmeasurable") {
     return "One side has no drawn size or no direction: the break is forced, nothing was measured.";
   }
+  if (boundary.kind === "measured" && "below" in boundary) {
+    // A step is measured from the last line with text: say so when it skipped blank lines.
+    const step =
+      "Measured from the line above's start to the next one's, in sizes of the line above.";
+    return boundary.blank > 0
+      ? `${step} Skipped in between: ${plural(boundary.blank, "blank line")}.`
+      : step;
+  }
   const measure =
-    boundary.kind === "measured" && "below" in boundary
-      ? "Measured from the line above's start to the next one's, in sizes of the line above."
-      : "Measured from the line's end so far to the next run's start, in sizes of its last run.";
+    "Measured from the line's end so far to the next run's start, in sizes of its last run.";
   return space === null
     ? measure
     : `${measure} ${space ? "A space was guessed here." : "No space was added."}`;

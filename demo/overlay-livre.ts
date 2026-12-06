@@ -79,7 +79,7 @@ export function drawLivreLayer(
     const place = places.get(runIndex);
     if (place) {
       marker.dataset.line = String(place.line);
-      marker.dataset.paragraph = String(place.paragraph);
+      if (place.paragraph !== null) marker.dataset.paragraph = String(place.paragraph);
     }
     layer.append(marker);
   });
@@ -103,7 +103,8 @@ export function drawLivreLayer(
     ),
     ...outlines.lines.map((corners, index) =>
       element("polygon", {
-        class: "line",
+        // A blank line is in no paragraph: drawn apart, at the paragraphs level too.
+        class: layout?.lines[index]?.blank ? "line blank" : "line",
         points: corners.map(([x, y]) => `${x},${y}`).join(" "),
         "data-line": index,
       }),

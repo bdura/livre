@@ -185,7 +185,8 @@ pub struct Layout {
     /// exactly one.
     pub lines: Vec<Line>,
     /// Every paragraph of the page, in content stream order: each line of
-    /// [`lines`](Self::lines) lies in exactly one.
+    /// [`lines`](Self::lines) that is not [`blank`](Line::blank) lies in exactly one, and a
+    /// blank line in none.
     pub paragraphs: Vec<Paragraph>,
 }
 
@@ -197,6 +198,9 @@ pub struct Line {
     /// The runs' texts, with a space added at each joint whose [`space`](Joint::space) is
     /// set.
     pub text: String,
+    /// Whether `text` is empty or whitespace only. A blank line is in no paragraph, and the
+    /// line after it is measured against the last line with text.
+    pub blank: bool,
     /// The start of the line's first run.
     pub start: Point,
     /// The end of the line's last run.
@@ -214,7 +218,8 @@ pub struct Line {
 /// Consecutive lines stacked and aligned on their start.
 #[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
 pub struct Paragraph {
-    /// Indices into [`Layout::lines`], increasing and consecutive.
+    /// Indices into [`Layout::lines`], increasing; consecutive but for the blank lines
+    /// between them.
     pub lines: Vec<usize>,
     /// What precedes the paragraph: `first` for the page's first paragraph, `unmeasurable`
     /// when the previous line or this paragraph's first line has no drawn size, and otherwise
@@ -274,6 +279,8 @@ pub struct LineStep {
     pub below: f32,
     /// Relative difference of the two lines' drawn sizes, never negative.
     pub size: f32,
+    /// How many [`blank`](Line::blank) lines were skipped between the two lines.
+    pub blank: usize,
     /// The paragraph rule's conditions this step fails under the thresholds of the call;
     /// empty when the line joins the paragraph.
     pub failed: Vec<ParagraphCondition>,

@@ -49,17 +49,21 @@ pub struct LineStep {
     /// How much the two lines' drawn sizes differ, as a fraction of the earlier line's; never
     /// negative. Compared to [`size_tolerance`](Thresholds::size_tolerance).
     pub size: f32,
+    /// How many [blank](Line::is_blank) lines [`paragraphs`] skipped between the two lines.
+    /// Compared to nothing: the step is measured across them, and this says that it was.
+    pub blank: usize,
 }
 
 impl LineStep {
-    /// The step from `a`, of frame `p`, to `b`, of frame `q`.
-    fn new(a: &Line, p: &Frame, b: &Line, q: &Frame) -> Self {
+    /// The step from `a`, of frame `p`, to `b`, of frame `q`, across `blank` skipped lines.
+    fn new(a: &Line, p: &Frame, b: &Line, q: &Frame, blank: usize) -> Self {
         let offset = difference(a.start, b.start);
         Self {
             parallel: p.parallel(q),
             along: dot(offset, p.advance) / p.size,
             below: -dot(offset, p.normal) / p.size,
             size: (q.size - p.size).abs() / p.size,
+            blank,
         }
     }
 
@@ -154,29 +158,46 @@ impl Paragraph {
 /// its `up`, clockwise; a line with no drawn size cannot be measured against and is a
 /// paragraph of its own.
 ///
+/// A [blank](Line::is_blank) line, empty or whitespace only, is skipped: it is in no
+/// paragraph, and the next line is measured against the last line with text, in a step whose
+/// [`blank`](LineStep::blank) counts the lines skipped. Such a line is most often an empty
+/// paragraph, which a word processor draws as a lone space under the line before: the step
+/// across it is twice the leading, and breaks on that. A space drawn elsewhere on the page
+/// splits nothing.
+///
 /// The grouping decides with the measures it returns: a line joins when its
 /// [`LineStep::failed`] is empty, and the step is kept on the paragraph, in
 /// [`Paragraph::joints`] for a join and [`Paragraph::before`] for a break.
 ///
-/// Every line comes out in exactly one paragraph, in the order given. No paragraph is
-/// empty.
+/// Every line that is not blank comes out in exactly one paragraph, in the order given. No
+/// paragraph is empty, and no paragraph's [text](Paragraph::text) is blank.
 ///
 /// What this rule knowingly gets wrong, since it only sees left alignment:
 ///
 /// - a first-line indent splits a paragraph after its first line;
-/// - centred and right-aligned text give one paragraph per line.
+/// - centred and right-aligned text give one paragraph per line;
+/// - an empty paragraph breaks its neighbours apart through the leading only: lines set
+///   solid, twice their size apart across it, stay one paragraph.
 pub fn paragraphs(lines: Vec<Line>, thresholds: &Thresholds) -> Vec<Paragraph> {
     let mut paragraphs: Vec<Paragraph> = Vec::new();
     // The frame of the current paragraph's last line, `None` when there is no paragraph yet
     // or that line cannot be measured against.
     let mut last: Option<Frame> = None;
+    // The blank lines skipped since the current paragraph's last line.
+    let mut blank = 0;
 
     for line in lines {
+        if line.is_blank() {
+            blank += 1;
+            continue;
+        }
         let frame = frame(&line);
         let previous = paragraphs.last().and_then(|p| p.lines.last());
         let before = match (previous, last, frame) {
             (None, _, _) => Boundary::First,
-            (Some(a), Some(p), Some(q)) => Boundary::Measured(LineStep::new(a, &p, &line, &q)),
+            (Some(a), Some(p), Some(q)) => {
+                Boundary::Measured(LineStep::new(a, &p, &line, &q, blank))
+            }
             _ => Boundary::Unmeasurable,
         };
         match (paragraphs.last_mut(), before) {
@@ -191,12 +212,13 @@ pub fn paragraphs(lines: Vec<Line>, thresholds: &Thresholds) -> Vec<Paragraph> {
             }),
         }
         last = frame;
+        blank = 0;
     }
     paragraphs
 }
 
 /// The frame of `line`, along the direction at a right angle to its `up` when its start and
-/// end coincide, as for a line of one empty run.
+/// end coincide, as for a line drawn with no width.
 fn frame(line: &Line) -> Option<Frame> {
     // Clockwise from `up`: the advance direction of upright text is to the right of its `up`.
     let fallback = Displacement::new(line.up.dy, -line.up.dx);
@@ -216,15 +238,16 @@ mod tests {
         lines(&runs(content), &fonts(), &Thresholds::default())
     }
 
-    /// The paragraphs of `content`, with the default thresholds, checked to hold every line
-    /// exactly once, in order, and to be non-empty.
+    /// The paragraphs of `content`, with the default thresholds, checked as
+    /// [`checked_paragraphs`] checks them.
     fn paragraphs_of(content: &[u8]) -> Vec<Paragraph> {
         checked_paragraphs(lines_of(content))
     }
 
     /// The paragraphs of `lines`, with the default thresholds, checked to hold every line
-    /// exactly once, in order, and to be non-empty, with a step that failed nothing between
-    /// consecutive lines and a measured break that failed something before each paragraph.
+    /// that is not blank exactly once, in order, and to be non-empty, with a step that failed
+    /// nothing between consecutive lines and a measured break that failed something before
+    /// each paragraph.
     fn checked_paragraphs(lines: Vec<Line>) -> Vec<Paragraph> {
         let thresholds = Thresholds::default();
         let paragraphs = paragraphs(lines.clone(), &thresholds);
@@ -243,7 +266,8 @@ mod tests {
             }
         }
         let out: Vec<Line> = paragraphs.iter().flat_map(|p| p.lines.clone()).collect();
-        assert_eq!(out, lines);
+        let expected: Vec<Line> = lines.into_iter().filter(|l| !l.is_blank()).collect();
+        assert_eq!(out, expected);
         paragraphs
     }
 
@@ -309,6 +333,7 @@ mod tests {
         assert!(close(step.below, 14.0 / 12.0));
         assert!(close(step.along, 0.0));
         assert!(close(step.size, 0.0));
+        assert_eq!(step.blank, 0);
         assert!(failed(step).is_empty());
     }
 
@@ -422,11 +447,73 @@ mod tests {
     }
 
     #[test]
-    fn line_of_one_empty_run_advances_at_a_right_angle_to_up() {
-        let lines = lines_of(b"BT /F1 12 Tf 72 700 Td () Tj 0 -14 Td (Two) Tj ET");
+    fn line_with_no_width_advances_at_a_right_angle_to_up() {
+        let lines = lines_of(b"BT /F1 12 Tf 72 700 Td 0 Tz (One) Tj 100 Tz 0 -14 Td (Two) Tj ET");
         assert_eq!(lines[0].start, lines[0].end);
         let paragraphs = checked_paragraphs(lines);
-        assert_eq!(texts(&paragraphs), ["\nTwo"]);
+        assert_eq!(texts(&paragraphs), ["One\nTwo"]);
+    }
+
+    #[test]
+    fn blank_lines_are_in_no_paragraph() {
+        let lines = lines_of(
+            b"BT /F1 12 Tf 72 700 Td (One) Tj ET BT /F1 12 Tf 300 650 Td ( ) Tj ET \
+              BT /F1 12 Tf 300 620 Td () Tj ET BT /F1 12 Tf 72 600 Td (Two) Tj ET",
+        );
+        assert_eq!(lines.len(), 4);
+        let paragraphs = checked_paragraphs(lines);
+        assert_eq!(texts(&paragraphs), ["One", "Two"]);
+        assert_eq!(measured(&paragraphs[1]).blank, 2);
+    }
+
+    #[test]
+    fn blank_line_inside_a_paragraph_does_not_split_it() {
+        let paragraphs = paragraphs_of(
+            b"BT /F1 12 Tf 72 700 Td (One) Tj ET BT /F1 12 Tf 300 693 Td ( ) Tj ET \
+              BT /F1 12 Tf 72 686 Td (Two) Tj ET",
+        );
+        assert_eq!(texts(&paragraphs), ["One\nTwo"]);
+        let [step] = paragraphs[0].joints.as_slice() else {
+            panic!("{:?}", paragraphs[0].joints);
+        };
+        assert!(close(step.below, 14.0 / 12.0));
+        assert_eq!(step.blank, 1);
+    }
+
+    #[test]
+    fn empty_paragraph_between_two_lines_breaks_on_twice_the_leading() {
+        let paragraphs =
+            paragraphs_of(b"BT /F1 12 Tf 72 700 Td (One) Tj 0 -14 Td ( ) Tj 0 -14 Td (Two) Tj ET");
+        assert_eq!(texts(&paragraphs), ["One", "Two"]);
+        let step = measured(&paragraphs[1]);
+        assert!(close(step.below, 28.0 / 12.0));
+        assert_eq!(step.blank, 1);
+        assert_eq!(failed(&step), [ParagraphCondition::Leading]);
+    }
+
+    /// A known miss: the blank line is no condition, and twice the size is within the leading.
+    #[test]
+    fn empty_paragraph_between_lines_set_solid_does_not_break() {
+        let paragraphs =
+            paragraphs_of(b"BT /F1 12 Tf 72 700 Td (One) Tj 0 -12 Td ( ) Tj 0 -12 Td (Two) Tj ET");
+        assert_eq!(texts(&paragraphs), ["One\nTwo"]);
+        let [step] = paragraphs[0].joints.as_slice() else {
+            panic!("{:?}", paragraphs[0].joints);
+        };
+        assert!(close(step.below, 2.0));
+        assert_eq!(step.blank, 1);
+    }
+
+    #[test]
+    fn first_paragraph_after_blank_lines_has_nothing_before() {
+        let paragraphs = paragraphs_of(b"BT /F1 12 Tf 72 720 Td (  ) Tj 0 -20 Td (One) Tj ET");
+        assert_eq!(texts(&paragraphs), ["One"]);
+        assert_eq!(paragraphs[0].before, Boundary::First);
+    }
+
+    #[test]
+    fn only_blank_lines_give_no_paragraph() {
+        assert!(paragraphs_of(b"BT /F1 12 Tf 72 700 Td ( ) Tj 0 -14 Td () Tj ET").is_empty());
     }
 
     #[test]

@@ -335,7 +335,7 @@ test("a guessed space comes between the two runs of its joint", () => {
 
 const { runPlace, groupOf, groupRuns } = await import(join(site, "levels.js"));
 
-test("every run of a sample lies in exactly one line and one paragraph, which hold it", () => {
+test("every run of a sample lies in exactly one line, and in one paragraph unless blank", () => {
   const doc = open("layout.pdf");
   for (let index = 0; index < doc.page_count; index++) {
     const pageRuns = doc.page(index).runs;
@@ -351,8 +351,9 @@ test("every run of a sample lies in exactly one line and one paragraph, which ho
       const paragraphs = layout.paragraphs.filter((paragraph) =>
         paragraph.lines.includes(place.line),
       );
-      assert.equal(paragraphs.length, 1, where);
-      assert.ok(groupRuns(layout, "paragraphs", place.paragraph).includes(run), where);
+      const blank = layout.lines[place.line].blank;
+      assert.equal(paragraphs.length, blank ? 0 : 1, where);
+      if (!blank) assert.ok(groupRuns(layout, "paragraphs", place.paragraph).includes(run), where);
       assert.ok(groupRuns(layout, "lines", place.line).includes(run), where);
       assert.deepEqual(groupRuns(layout, "runs", run), [run], where);
       assert.equal(groupOf(layout, "paragraphs", run), place.paragraph, where);
@@ -496,6 +497,41 @@ test("a group copies as the same block of the whole page's text", () => {
     assert.equal(levelText(layout, pageRuns, "lines", index), text, `line ${index}`);
   });
   assert.equal(levelText(layout, pageRuns, "runs", 0), pageRuns[0].text);
+});
+
+// `boundaryBefore` is imported again further down, with the measure tables.
+const {
+  boundaryBefore: stepBefore,
+  lineParagraphs,
+  previousInParagraphs,
+} = await import(join(site, "levels.js"));
+
+test("a blank line lies in no paragraph and is skipped between the lines around it", () => {
+  const step = { kind: "measured", parallel: true, along: 0, below: 1.2, size: 0, failed: [] };
+  const line = (runs, blank = false) => ({
+    runs,
+    joints: [],
+    blank,
+    before: { kind: "first" },
+  });
+  // Lines 0 and 2 form one paragraph; line 1, a lone space, lies between them.
+  const layout = {
+    lines: [line([0]), line([1], true), line([2])],
+    paragraphs: [{ lines: [0, 2], before: { kind: "first" }, joints: [step] }],
+  };
+  const pageRuns = [{ text: "One" }, { text: " " }, { text: "Two" }];
+  assert.deepEqual(runPlace(layout, 1), { line: 1, paragraph: null });
+  assert.deepEqual(runPlace(layout, 2), { line: 2, paragraph: 0 });
+  assert.equal(groupOf(layout, "paragraphs", 1), null);
+  assert.equal(groupOf(layout, "lines", 1), 1);
+  assert.equal(previousInParagraphs(layout, 2), 0);
+  assert.equal(previousInParagraphs(layout, 0), null);
+  assert.deepEqual(lineParagraphs(layout), [0, null, 0]);
+  assert.equal(stepBefore(layout, "lines", 1), null);
+  assert.deepEqual(stepBefore(layout, "lines", 2)?.groups, [0, 2]);
+  assert.equal(levelText(layout, pageRuns, "lines"), "One\nTwo");
+  assert.equal(levelText(layout, pageRuns, "paragraphs"), "One Two");
+  assert.equal(levelText(layout, pageRuns, "runs"), "One\n \nTwo");
 });
 
 test("a line ending in a space joins the next without a double space", () => {
