@@ -273,15 +273,15 @@ fn dto_run(run: &LivreRun, fonts: &Fonts) -> Run {
 /// naming their lines by index.
 fn layout(runs: &[LivreRun], fonts: &Fonts, thresholds: &livre_layout::Thresholds) -> Layout {
     let lines = livre_layout::lines(runs, fonts, thresholds);
+    // `paragraphs` gives lines back, not their indices: a line is found again by its runs,
+    // each of which lies in one line only.
+    let mut line_of = vec![0; runs.len()];
+    for (index, line) in lines.iter().enumerate() {
+        for &run in &line.runs {
+            line_of[run] = index;
+        }
+    }
     let paragraphs = livre_layout::paragraphs(lines.clone(), thresholds);
-    // `paragraphs` keeps the lines that are not blank, in order: their indices, in order.
-    let mut kept = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| !line.is_blank())
-        .map(|(index, _)| index)
-        .collect::<Vec<_>>()
-        .into_iter();
 
     let mut out = Layout {
         lines: lines
@@ -292,7 +292,12 @@ fn layout(runs: &[LivreRun], fonts: &Fonts, thresholds: &livre_layout::Threshold
     };
     for paragraph in paragraphs {
         out.paragraphs.push(Paragraph {
-            lines: kept.by_ref().take(paragraph.lines.len()).collect(),
+            lines: paragraph
+                .lines
+                .iter()
+                .flat_map(|line| line.runs.first())
+                .map(|&run| line_of[run])
+                .collect(),
             before: boundary(paragraph.before, |step| line_step(step, thresholds)),
             joints: paragraph
                 .joints
