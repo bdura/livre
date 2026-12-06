@@ -142,7 +142,6 @@ pub struct Joint {
 }
 
 impl Line {
-    /// The smallest upright rectangle of default user space containing the parallelogram
     /// Whether the line's [`text`](Self::text) is empty or whitespace only.
     ///
     /// [`paragraphs`](crate::paragraphs) skips such lines: they are in no paragraph.

@@ -201,7 +201,7 @@ pub fn paragraphs(lines: Vec<Line>, thresholds: &Thresholds) -> Vec<Paragraph> {
 }
 
 /// The frame of `line`, along the direction at a right angle to its `up` when its start and
-/// end coincide, as for a line of one empty run.
+/// end coincide, as for a line drawn with no width.
 fn frame(line: &Line) -> Option<Frame> {
     // Clockwise from `up`: the advance direction of upright text is to the right of its `up`.
     let fallback = Displacement::new(line.up.dy, -line.up.dx);
@@ -221,15 +221,16 @@ mod tests {
         lines(&runs(content), &fonts(), &Thresholds::default())
     }
 
-    /// The paragraphs of `content`, with the default thresholds, checked to hold every line
-    /// exactly once, in order, and to be non-empty.
+    /// The paragraphs of `content`, with the default thresholds, checked as
+    /// [`checked_paragraphs`] checks them.
     fn paragraphs_of(content: &[u8]) -> Vec<Paragraph> {
         checked_paragraphs(lines_of(content))
     }
 
     /// The paragraphs of `lines`, with the default thresholds, checked to hold every line
-    /// that is not blank exactly once, in order, and to be non-empty, with a step that failed nothing between
-    /// consecutive lines and a measured break that failed something before each paragraph.
+    /// that is not blank exactly once, in order, and to be non-empty, with a step that failed
+    /// nothing between consecutive lines and a measured break that failed something before
+    /// each paragraph.
     fn checked_paragraphs(lines: Vec<Line>) -> Vec<Paragraph> {
         let thresholds = Thresholds::default();
         let paragraphs = paragraphs(lines.clone(), &thresholds);
