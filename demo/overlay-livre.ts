@@ -13,13 +13,17 @@
 //
 // Behind the runs, the layer outlines `livre-layout`'s lines and paragraphs, shaped by
 // `levels.ts`. All are drawn whatever the level: a `level-*` class on the <svg> picks
-// which show, so switching level draws nothing.
+// which show, so switching level draws nothing. Between the outlines and the runs lie the
+// gaps between consecutive groups of every level, transparent targets for the boundaries
+// between them, shaped by `levels.ts` too and picked by the same class.
 
 import type { Layout, Page } from "./pkg/livre_wasm.js";
 import type { PageViewport } from "./pdfjs.js";
 import type { BreakGeometry, Leg } from "./break-geometry.js";
 import {
   formatMeasure,
+  gapTargets,
+  LEVELS,
   layoutShapes,
   runPlaces,
   type RunPlace,
@@ -42,6 +46,8 @@ import { element } from "./svg.js";
  * `<polygon class="line">` carries `data-line`, its index in `layout.lines`, each
  * paragraph's `<rect class="paragraph">` carries `data-paragraph`, its index in
  * `layout.paragraphs`, and each run's group carries both for its line and paragraph.
+ * Each gap target, a transparent `<polygon class="gap">`, carries `data-boundary`,
+ * `<level>:<run>`, naming the boundary before group-start `run` at that level.
  * The page reads them to show a run in its inspector and to highlight a hull.
  */
 export function drawLivreLayer(
@@ -77,8 +83,20 @@ export function drawLivreLayer(
     }
     layer.append(marker);
   });
-  // Behind the markers, so they never take their pointer events; paragraphs behind lines.
+  // Behind the markers, so they never take their pointer events; paragraphs behind lines,
+  // and the gaps above both, so that a gap wins over the outlines it touches.
   const outlines = layout ? layoutShapes(layout, toViewport) : { lines: [], paragraphs: [] };
+  const gaps = layout
+    ? LEVELS.flatMap((level) =>
+        gapTargets(layout, page.runs, level, toViewport).map(({ run, shape }) =>
+          element("polygon", {
+            class: "gap",
+            points: shape.map(([x, y]) => `${x},${y}`).join(" "),
+            "data-boundary": `${level}:${run}`,
+          }),
+        ),
+      )
+    : [];
   layer.prepend(
     ...outlines.paragraphs.map(({ x, y, width, height }, index) =>
       element("rect", { class: "paragraph", x, y, width, height, "data-paragraph": index }),
@@ -100,6 +118,7 @@ export function drawLivreLayer(
         "data-object": object,
       }),
     ),
+    ...gaps,
   );
 
   // In place of the previous layer, so a regrouped page keeps its order with pdf.js's.

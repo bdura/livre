@@ -169,6 +169,27 @@
   fill: color-mix(in srgb, var(--color-livre) 22%, transparent);
 }
 
+/*
+ * The gaps between groups: invisible at rest, only the selected level's take the pointer,
+ * above the outlines and below the runs' markers. The active boundary's gap fills faintly.
+ */
+.overlay g.livre .gap {
+  fill: transparent;
+  stroke: none;
+  pointer-events: none;
+}
+
+.overlay.level-runs g.livre .gap[data-boundary^="runs:"],
+.overlay.level-lines g.livre .gap[data-boundary^="lines:"],
+.overlay.level-paragraphs g.livre .gap[data-boundary^="paragraphs:"] {
+  pointer-events: fill;
+  cursor: pointer;
+}
+
+.overlay g.livre .gap.active {
+  fill: color-mix(in srgb, var(--color-livre) 18%, transparent);
+}
+
 /* While a group is active, the rest of livre's layer fades; a highlighted hull wins. */
 .overlay.focus-group:not(.focus-object) g.livre > :not(.active, .in-group, .measure) {
   opacity: 0.3;

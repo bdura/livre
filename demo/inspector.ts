@@ -22,11 +22,12 @@
 // A rule is silent at rest. At the paragraphs level it is a paragraph's `before`; at the
 // lines level, a joint of the paragraph between its two lines (a join), or the `before`
 // of the paragraph below (a break, drawn heavier). The runs level has none: the run's
-// detail shows the gap before it. A rule, or a guessed space, is a boundary target too:
-// hovered, focused or pinned, it lights the groups on either side, shows its label on
-// the rule, its measure table in the detail, and on the PDF the offset it measured
-// (`drawMeasure`). The tally above the text counts the
-// breaks by failed condition; an entry hovered or focused marks, `marked`, what it counts.
+// detail shows the gap before it. A rule, a guessed space, or the gap on the page between
+// two groups at the selected level is a boundary target too: hovered, focused or
+// pinned, it lights the groups on either side, shows its label on the rule, its measure
+// table in the detail, and on the PDF the offset it measured (`drawMeasure`). The tally
+// above the text counts the breaks by failed condition; an entry hovered or focused
+// marks, `marked`, what it counts.
 // A button over the text's corner copies the page's text in the selected level's format
 // (`levelText`).
 //
@@ -244,6 +245,27 @@ function ruleOf(ref: BoundaryRef | null): HTMLHRElement | null {
   if (!ref || !layout || ref.level === "runs") return null;
   const index = groupOf(layout, ref.level, ref.run);
   return ui.text.querySelector<HTMLHRElement>(`hr[data-break="${ref.level}:${index}"]`);
+}
+
+/** The gap target on livre's layer standing for `ref`, if the page shows one. */
+function gapOf(ref: BoundaryRef | null): SVGElement | null {
+  if (!ref) return null;
+  return ui.overlay.querySelector<SVGElement>(
+    `g.livre > .gap[data-boundary="${ref.level}:${ref.run}"]`,
+  );
+}
+
+/**
+ * The boundary the gap target `element` lies in stands for, if it is one at the selected
+ * level: only those take the pointer.
+ */
+function gapRef(element: EventTarget | null): BoundaryRef | null {
+  if (!(element instanceof Element)) return null;
+  const gap = element.closest<SVGElement>("g.livre > .gap[data-boundary]");
+  const [level = "", run] = (gap?.dataset.boundary ?? "").split(":");
+  if (!isLevel(level) || level !== selectedLevel()) return null;
+  const ref = { level, run: Number(run) };
+  return Number.isInteger(ref.run) && resolve(ref) ? ref : null;
 }
 
 /** The rule `element` lies in, if any. */
@@ -658,6 +680,7 @@ function markActive(): void {
   ])
     element.classList.remove("active", "active-run", "in-group");
   ruleOf(activeBoundary())?.classList.add("active");
+  gapOf(activeBoundary())?.classList.add("active");
   drawMeasure(ui.overlay, activeGeometry());
   const shown = lit();
   ui.overlay.classList.toggle("focus-group", shown !== null);
@@ -726,7 +749,7 @@ function hover(target: Target | null, side: Side, boundary: BoundaryRef | null =
   hovered = target;
   hoveredBoundary = boundary;
   showDetail();
-  if (side === "pdf") scrollToRun(target?.runs[0] ?? null);
+  if (side === "pdf") scrollToRun(target?.runs[0] ?? boundary?.run ?? null);
 }
 
 function sameTarget(a: Target | null, b: Target | null): boolean {
@@ -835,13 +858,21 @@ function sizeLabel(run: Run): string {
 
 // The markers live in the <svg>, rebuilt on each render: listen on the <svg> itself.
 // Moving from one shape to the next fires `pointerout` then `pointerover`, both naming the
-// next target, so the tint does not flicker.
-ui.overlay.addEventListener("pointerover", (event) => hover(overlayTarget(event.target), "pdf"));
-ui.overlay.addEventListener("pointerout", (event) =>
-  hover(overlayTarget(event.relatedTarget), "pdf"),
-);
+// next target, so the tint does not flicker. A gap between two groups stands for their
+// boundary, as a rule of the text does.
+const hoverOverlay = (element: EventTarget | null) => {
+  const gap = gapRef(element);
+  if (gap) hover(null, "pdf", gap);
+  else hover(overlayTarget(element), "pdf");
+};
+ui.overlay.addEventListener("pointerover", (event) => hoverOverlay(event.target));
+ui.overlay.addEventListener("pointerout", (event) => hoverOverlay(event.relatedTarget));
 // The <svg> ignores the pointer: a click off every marker lands on the sheet under it.
-ui.overlay.parentElement?.addEventListener("click", (event) => pin(markerRun(event.target), "pdf"));
+ui.overlay.parentElement?.addEventListener("click", (event) => {
+  const gap = gapRef(event.target);
+  if (gap) pinBoundary(gap);
+  else pin(markerRun(event.target), "pdf");
+});
 
 ui.text.addEventListener("pointerover", (event) => {
   const rule = ruleAt(event.target);

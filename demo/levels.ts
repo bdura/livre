@@ -23,7 +23,7 @@ import type {
   RunGap,
   Thresholds,
 } from "./pkg/livre_wasm.js";
-import type { Corners, Point } from "./run-geometry.js";
+import { type Corners, type Point, runCorners } from "./run-geometry.js";
 
 /** What the overlay outlines and how the panel cuts the text. */
 export type Level = "runs" | "lines" | "paragraphs";
@@ -485,4 +485,160 @@ export function boundaryBefore(layout: Layout, level: Level, run: number): Bound
   const groups: [number, number] | null =
     place.paragraph === 0 ? null : [place.paragraph - 1, place.paragraph];
   return { ...before, groups };
+}
+
+/**
+ * How thin a gap target may be, in viewport units (CSS pixels once rendered): a tighter
+ * gap is widened to this, half on either side, so that it can still be hovered.
+ */
+export const GAP_MIN = 4;
+
+/** The gap on the page between two consecutive groups, a target for their boundary. */
+export interface GapTarget {
+  /** The later group's first run: the boundary is `boundaryBefore(layout, level, run)`. */
+  run: number;
+  /** A rectangle, turned with the text, in viewport coordinates. */
+  shape: Corners;
+}
+
+/** Two orthonormal directions on screen: along a line, and across it in reading order. */
+interface Frame {
+  along: Point;
+  across: Point;
+}
+
+function dot([x1, y1]: Point, [x2, y2]: Point): number {
+  return x1 * x2 + y1 * y2;
+}
+
+/**
+ * The frame of `line` on screen: along its baseline, and across it away from its `up`,
+ * where the next line lies. Null for a line that does not advance.
+ */
+function lineFrame({ start, end, up }: LineGeometry, toViewport: ToViewport): Frame | null {
+  const [sx, sy] = toViewport(start.x, start.y);
+  const [ex, ey] = toViewport(end.x, end.y);
+  const [ux, uy] = toViewport(start.x + up.x, start.y + up.y);
+  const length = Math.hypot(ex - sx, ey - sy);
+  if (!(length > 0)) return null;
+  const along: Point = [(ex - sx) / length, (ey - sy) / length];
+  const sign = dot([-along[1], along[0]], [ux - sx, uy - sy]) > 0 ? -1 : 1;
+  return { along, across: [-along[1] * sign, along[0] * sign] };
+}
+
+/** The least and greatest projection of `points` on `direction`. */
+function extent(points: readonly Point[], direction: Point): [number, number] {
+  const projections = points.map((point) => dot(point, direction));
+  return [Math.min(...projections), Math.max(...projections)];
+}
+
+/**
+ * The rectangle between `earlier` and `later`, two outlines in the viewport: across
+ * `gap`, from the end of the earlier to the start of the later, at least `GAP_MIN`
+ * thick; along `side`, where both outlines face each other. Null when they do not face
+ * each other over at least `GAP_MIN`, or when the later does not lie after the earlier
+ * along `gap` (they overlap by more than half of `GAP_MIN`, the touching allowance).
+ */
+function gapBetween(
+  earlier: readonly Point[],
+  later: readonly Point[],
+  gap: Point,
+  side: Point,
+): Corners | null {
+  let [, from] = extent(earlier, gap);
+  let [to] = extent(later, gap);
+  if (to < from - GAP_MIN / 2) return null;
+  const [earlierStart, earlierEnd] = extent(earlier, side);
+  const [laterStart, laterEnd] = extent(later, side);
+  const start = Math.max(earlierStart, laterStart);
+  const end = Math.min(earlierEnd, laterEnd);
+  if (end - start < GAP_MIN) return null;
+  if (to - from < GAP_MIN) {
+    const middle = (from + to) / 2;
+    [from, to] = [middle - GAP_MIN / 2, middle + GAP_MIN / 2];
+  }
+  const at = (across: number, along: number): Point => [
+    gap[0] * across + side[0] * along,
+    gap[1] * across + side[1] * along,
+  ];
+  return [at(from, start), at(from, end), at(to, end), at(to, start)];
+}
+
+/**
+ * The gaps on the page between consecutive groups of `layout` at `level`, each a target
+ * for the boundary before the later group, mapped by `toViewport`. `runs` are the page's
+ * runs, as the layout indexes them; only the runs level reads them.
+ *
+ * At the lines level, between a line's baseline and the next line's top edge; at the
+ * paragraphs level, between two paragraphs' rectangles; across the earlier line or the
+ * earlier paragraph's last line, as wide as both groups face each other. At the runs
+ * level, between two runs of a line, as tall as both face each other.
+ *
+ * Skipped: a boundary whose groups are not adjacent on the page, the later one not after
+ * the earlier in reading direction (a column jump, a paragraph above the previous one) or
+ * the two not facing each other; at the runs level, the `before` of a line, from the last
+ * run of the line above; and any boundary next to a line that does not advance.
+ */
+export function gapTargets(
+  layout: Layout,
+  runs: readonly Pick<Run, "start" | "end" | "up" | "across">[],
+  level: Level,
+  toViewport: ToViewport,
+): GapTarget[] {
+  const mapped = (corners: Corners) => corners.map(([x, y]) => toViewport(x, y));
+  const targets: GapTarget[] = [];
+  const add = (run: number | undefined, shape: Corners | null) => {
+    if (run !== undefined && shape) targets.push({ run, shape });
+  };
+
+  if (level === "runs") {
+    for (const line of layout.lines) {
+      const frame = lineFrame(line, toViewport);
+      if (!frame) continue;
+      const boxes = line.runs.map((run) => {
+        const geometry = runs[run];
+        return geometry ? mapped(runCorners(geometry)) : null;
+      });
+      line.runs.forEach((run, position) => {
+        const [earlier, later] = [boxes[position - 1], boxes[position]];
+        if (earlier && later) add(run, gapBetween(earlier, later, frame.along, frame.across));
+      });
+    }
+    return targets;
+  }
+
+  if (level === "lines") {
+    layout.lines.forEach((line, index) => {
+      const previous = layout.lines[index - 1];
+      const frame = previous && lineFrame(previous, toViewport);
+      if (!previous || !frame) return;
+      const shape = gapBetween(
+        mapped(lineCorners(previous)),
+        mapped(lineCorners(line)),
+        frame.across,
+        frame.along,
+      );
+      add(line.runs[0], shape);
+    });
+    return targets;
+  }
+
+  const { paragraphs } = layoutShapes(layout, toViewport);
+  const corners = ({ x, y, width, height }: Rect): Point[] => [
+    [x, y],
+    [x + width, y],
+    [x + width, y + height],
+    [x, y + height],
+  ];
+  layout.paragraphs.forEach((paragraph, index) => {
+    const [previous, rect] = [paragraphs[index - 1], paragraphs[index]];
+    const last = layout.paragraphs[index - 1]?.lines.at(-1);
+    const lastLine = last === undefined ? undefined : layout.lines[last];
+    const frame = lastLine && lineFrame(lastLine, toViewport);
+    const first = paragraph.lines[0];
+    const run = first === undefined ? undefined : layout.lines[first]?.runs[0];
+    if (!previous || !rect || !frame) return;
+    add(run, gapBetween(corners(previous), corners(rect), frame.across, frame.along));
+  });
+  return targets;
 }

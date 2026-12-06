@@ -1116,3 +1116,67 @@ test("the panel is never wider than 65% of the window", () => {
 test("in a window too narrow for both bounds, the minimum wins", () => {
   assert.equal(clampPanel(300, 300), 260);
 });
+
+const { gapTargets, GAP_MIN } = await import(join(site, "levels.js"));
+
+/** The layout sample's first page as drawn: user space flipped and scaled, as pdf.js maps it. */
+const gapPage = () => {
+  const doc = open("layout.pdf");
+  return {
+    pageRuns: doc.page(0).runs,
+    layout: doc.layout(0, default_thresholds()),
+    toViewport: (x, y) => [1.5 * x, 1.5 * (842 - y)],
+  };
+};
+
+/** The lengths of a gap target's two sides: across the gap, then along it, or the reverse. */
+const sides = ([a, b, , d]) => [
+  Math.hypot(b[0] - a[0], b[1] - a[1]),
+  Math.hypot(d[0] - a[0], d[1] - a[1]),
+];
+
+/** How deep two upright rectangles, given as corner lists, overlap: zero when they do not. */
+const overlapDepth = (corners, { x, y, width, height }) => {
+  const xs = corners.map(([px]) => px);
+  const ys = corners.map(([, py]) => py);
+  const across = Math.min(Math.max(...xs), x + width) - Math.max(Math.min(...xs), x);
+  const down = Math.min(Math.max(...ys), y + height) - Math.max(Math.min(...ys), y);
+  return across > 0 && down > 0 ? Math.min(across, down) : 0;
+};
+
+test("at the paragraphs level, a gap target stands for a paragraph's boundary and lies between", () => {
+  const { pageRuns, layout, toViewport } = gapPage();
+  const targets = gapTargets(layout, pageRuns, "paragraphs", toViewport);
+  assert.ok(targets.length > 0);
+  const starts = layout.paragraphs.map(({ lines }) => layout.lines[lines[0]]?.runs[0]);
+  const { paragraphs } = layoutShapes(layout, toViewport);
+  for (const { run, shape } of targets) {
+    assert.ok(starts.includes(run), `run ${run}`);
+    assert.ok(boundaryBefore(layout, "paragraphs", run)?.groups, `run ${run}`);
+    for (const [index, rect] of paragraphs.entries()) {
+      assert.ok(overlapDepth(shape, rect) <= GAP_MIN + 1e-9, `run ${run}, paragraph ${index}`);
+    }
+  }
+});
+
+test("at the lines level, consecutive lines of a paragraph have a gap target between them", () => {
+  const { pageRuns, layout, toViewport } = gapPage();
+  const runs = new Set(gapTargets(layout, pageRuns, "lines", toViewport).map(({ run }) => run));
+  const inner = layout.paragraphs.flatMap(({ lines }) =>
+    lines.slice(1).map((line) => layout.lines[line].runs[0]),
+  );
+  assert.ok(inner.length > 0);
+  for (const run of inner) assert.ok(runs.has(run), `run ${run}`);
+});
+
+test("every gap target is at least the minimum thick, at every level", () => {
+  const { pageRuns, layout, toViewport } = gapPage();
+  for (const level of LEVELS) {
+    const targets = gapTargets(layout, pageRuns, level, toViewport);
+    assert.ok(targets.length > 0, level);
+    for (const { run, shape } of targets) {
+      assert.equal(shape.length, 4);
+      for (const side of sides(shape)) assert.ok(side >= GAP_MIN - 1e-9, `${level} ${run}`);
+    }
+  }
+});
