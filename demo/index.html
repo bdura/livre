@@ -21,61 +21,233 @@
       <h1><img src="banner.svg" alt="livre" width="86" height="32" class="h-8 w-auto" /></h1>
       <span class="h-5 w-px bg-zinc-200 dark:bg-white/10" aria-hidden="true"></span>
 
-      <div class="relative">
-        <label for="fixture" class="sr-only">Document</label>
-        <select
-          id="fixture"
-          class="chip max-w-72 appearance-none truncate py-1.5 pr-8 pl-3 text-zinc-800 dark:text-zinc-200"
-        >
-          <optgroup label="Samples">
-            <option value="layout.pdf" selected>layout.pdf: paragraphs, indents, columns</option>
-            <option value="text.pdf">text.pdf</option>
-            <option value="text-xref-stream.pdf">text-xref-stream.pdf</option>
-            <option value="font-before-bt.pdf">font-before-bt.pdf</option>
-            <option value="kerned.pdf">kerned.pdf</option>
-            <option value="encodings.pdf">encodings.pdf</option>
-            <option value="composite.pdf">composite.pdf</option>
-            <option value="text-aes-128.pdf">text-aes-128.pdf</option>
-          </optgroup>
-          <!-- The files and links the visitor opened, filled by the script. -->
-          <optgroup id="opened" label="Opened" hidden></optgroup>
-        </select>
-        <span
-          class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-zinc-400 dark:text-zinc-500"
-          aria-hidden="true"
-          >▾</span
-        >
-      </div>
-      <button
-        id="open"
-        type="button"
-        class="rounded-lg bg-zinc-900 px-3 py-1.5 whitespace-nowrap font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 dark:focus-visible:outline-white"
+      <!-- The document control. Its menu lists every way to open a document; "Open…" is the shortcut to a file. -->
+      <div
+        id="document"
+        class="relative flex h-9 min-w-0 flex-[0_1_430px] items-stretch rounded-lg bg-white shadow-xs ring-1 ring-zinc-300 has-aria-expanded:ring-2 has-aria-expanded:ring-zinc-400 dark:bg-white/5 dark:ring-white/15 dark:has-aria-expanded:ring-white/30"
       >
-        Open PDF…
-      </button>
-      <input id="file" type="file" accept="application/pdf,.pdf" class="sr-only" tabindex="-1" />
-
-      <!-- The browser fetches the link itself: it works only if the host allows cross-origin requests. -->
-      <form
-        id="url-form"
-        class="chip flex items-center has-focus-visible:ring-zinc-400 dark:has-focus-visible:ring-white/30"
-      >
-        <label for="url" class="sr-only">PDF link</label>
-        <input
-          id="url"
-          type="url"
-          required
-          placeholder="or paste a link to a PDF"
-          class="w-52 bg-transparent py-1.5 pl-3 text-zinc-800 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-200 dark:placeholder:text-zinc-500"
-        />
         <button
-          id="url-load"
-          type="submit"
-          class="px-3 py-1.5 font-medium text-zinc-500 hover:text-zinc-950 disabled:opacity-60 dark:hover:text-white"
+          id="document-button"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="document-menu"
+          class="flex min-w-0 flex-1 items-center gap-2 rounded-l-lg px-2.5 text-left hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 aria-expanded:bg-zinc-100 dark:hover:bg-white/5 dark:aria-expanded:bg-white/5"
         >
-          Load
+          <svg
+            viewBox="0 0 16 16"
+            width="15"
+            height="15"
+            class="shrink-0 text-zinc-600 dark:text-zinc-400"
+            aria-hidden="true"
+          >
+            <path
+              d="M4 1.5h5L12.5 5v9.5h-8.5z M9 1.5V5h3.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="sr-only">Document:</span>
+          <span
+            id="document-name"
+            class="min-w-0 truncate font-semibold text-zinc-900 dark:text-zinc-100"
+            >layout.pdf</span
+          >
+          <span
+            id="document-description"
+            class="min-w-0 flex-1 truncate text-zinc-600 dark:text-zinc-400"
+            >paragraphs, indents, columns</span
+          >
+          <svg
+            viewBox="0 0 12 12"
+            width="11"
+            height="11"
+            class="shrink-0 text-zinc-600 dark:text-zinc-400"
+            aria-hidden="true"
+          >
+            <path
+              d="M2.5 4.5 6 8l3.5-3.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
         </button>
-      </form>
+        <button
+          id="open"
+          type="button"
+          title="Open a PDF from this device"
+          class="shrink-0 rounded-r-lg border-l border-zinc-200 px-3 font-medium whitespace-nowrap text-zinc-800 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/5"
+        >
+          Open…
+        </button>
+        <input id="file" type="file" accept="application/pdf,.pdf" class="sr-only" tabindex="-1" />
+
+        <!-- Positioned over the page: opening it moves nothing. -->
+        <div
+          id="document-menu"
+          hidden
+          class="absolute top-full left-0 z-20 mt-1.5 w-full min-w-80 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-white/10"
+        >
+          <div role="menu" aria-label="Documents" class="max-h-[60vh] overflow-y-auto">
+            <div role="group" aria-labelledby="menu-samples">
+              <div id="menu-samples" class="menu-heading">Samples</div>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="true"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="layout.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">layout.pdf</span>
+                <span class="menu-description" data-description>paragraphs, indents, columns</span>
+              </button>
+            </div>
+            <div role="group" aria-labelledby="menu-fixtures">
+              <div
+                id="menu-fixtures"
+                class="px-2 pt-2 pb-0.5 text-xs text-zinc-600 dark:text-zinc-400"
+              >
+                Parser fixtures
+              </div>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="text.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">text.pdf</span>
+                <span class="menu-description" data-description>a short page of plain text</span>
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="text-xref-stream.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">text-xref-stream.pdf</span>
+                <span class="menu-description" data-description
+                  >the same page, rewritten with object streams</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="font-before-bt.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">font-before-bt.pdf</span>
+                <span class="menu-description" data-description
+                  >a font set once, reused across text objects</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="kerned.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">kerned.pdf</span>
+                <span class="menu-description" data-description
+                  >kerning, character and word spacing, scaling</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="encodings.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">encodings.pdf</span>
+                <span class="menu-description" data-description
+                  >four ways to decode a font's bytes</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="composite.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">composite.pdf</span>
+                <span class="menu-description" data-description
+                  >two-byte fonts, horizontal and vertical</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="text-aes-128.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">text-aes-128.pdf</span>
+                <span class="menu-description" data-description
+                  >an encrypted copy of text.pdf (AES-128)</span
+                >
+              </button>
+            </div>
+            <!-- The files and links the visitor opened, filled by the script. -->
+            <div id="opened" role="group" aria-labelledby="menu-opened" hidden>
+              <div id="menu-opened" class="menu-heading">Opened</div>
+              <div id="opened-entries"></div>
+            </div>
+            <div role="separator" class="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10"></div>
+            <button id="choose-file" type="button" role="menuitem" tabindex="-1" class="menu-item">
+              <span class="menu-tick" aria-hidden="true"></span>
+              Choose a file…
+            </button>
+          </div>
+
+          <!-- The browser fetches the link itself: it works only if the host allows cross-origin requests. -->
+          <form id="url-form" class="flex items-center gap-1.5 px-1 pt-1">
+            <label for="url" class="sr-only">PDF link</label>
+            <input
+              id="url"
+              type="url"
+              required
+              placeholder="Paste a link to a PDF"
+              class="min-w-0 flex-1 rounded-md bg-zinc-100 px-2.5 py-1.5 text-zinc-800 ring-1 ring-zinc-200 placeholder:text-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:bg-white/5 dark:text-zinc-200 dark:ring-white/10 dark:placeholder:text-zinc-400 dark:focus-visible:ring-white/30"
+            />
+            <button
+              id="url-load"
+              type="submit"
+              class="rounded-md px-3 py-1.5 font-medium whitespace-nowrap text-zinc-800 ring-1 ring-zinc-200 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 disabled:opacity-60 dark:text-zinc-200 dark:ring-white/10 dark:hover:bg-white/5"
+            >
+              Load
+            </button>
+          </form>
+          <p class="px-2 pt-2 pb-1 text-xs text-zinc-600 dark:text-zinc-400">
+            Drop a PDF anywhere · it never leaves your browser
+          </p>
+        </div>
+      </div>
 
       <nav class="chip flex items-center xl:mx-auto" aria-label="Pages">
         <button id="prev" type="button" class="pager-button" aria-label="Previous page" disabled>

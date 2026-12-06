@@ -41,6 +41,24 @@
   @apply rounded-md px-2 py-0.5 whitespace-nowrap ring-1 ring-amber-400/60 hover:bg-amber-500/10 dark:ring-amber-500/30;
 }
 
+/* The document menu: an entry, its tick (shown on the current document), its description. */
+
+@utility menu-item {
+  @apply flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-zinc-800 outline-none hover:bg-zinc-100 focus:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-zinc-400 dark:text-zinc-200 dark:hover:bg-white/5 dark:focus:bg-white/10 dark:focus-visible:ring-white/30;
+}
+
+@utility menu-tick {
+  @apply invisible w-3.5 shrink-0 font-bold text-pink-700 in-aria-checked:visible dark:text-pink-300;
+}
+
+@utility menu-description {
+  @apply min-w-0 flex-1 truncate text-xs text-zinc-600 dark:text-zinc-400;
+}
+
+@utility menu-heading {
+  @apply px-2 pt-1.5 pb-0.5 text-[11px] font-semibold tracking-wide text-zinc-600 uppercase dark:text-zinc-400;
+}
+
 /* The overlays: plain CSS, since their SVG is built by script, not written in markup. */
 
 .overlay {

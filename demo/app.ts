@@ -21,6 +21,7 @@ import type {
 import { drawLivreLayer } from "./overlay-livre.js";
 import { drawGroundTruthLayer } from "./overlay-pdfjs.js";
 import { $ } from "./dom.js";
+import { mountDocumentMenu } from "./document-menu.js";
 import {
   onLevelSwitched,
   overlayRedrawn,
@@ -55,8 +56,14 @@ const MAX_CANVAS_PIXELS = 16_000_000;
 const ISSUES = `${REPOSITORY}/issues/new`;
 
 const ui = {
-  fixture: $("fixture", HTMLSelectElement),
-  opened: $("opened", HTMLOptGroupElement),
+  document: $("document", HTMLDivElement),
+  documentButton: $("document-button", HTMLButtonElement),
+  documentName: $("document-name", HTMLSpanElement),
+  documentDescription: $("document-description", HTMLSpanElement),
+  documentMenu: $("document-menu", HTMLDivElement),
+  opened: $("opened", HTMLDivElement),
+  openedEntries: $("opened-entries", HTMLDivElement),
+  chooseFile: $("choose-file", HTMLButtonElement),
   open: $("open", HTMLButtonElement),
   file: $("file", HTMLInputElement),
   urlForm: $("url-form", HTMLFormElement),
@@ -89,7 +96,7 @@ const ui = {
 /** Everything the page knows about the loaded document. */
 interface State {
   name: string | null;
-  /** The document's value in the menu. */
+  /** The document's key: a sample's file name, `file:<name>` or `link:<url>`. */
   key: string | null;
   /** The link the document was fetched from, null for a sample or a local file. */
   link: string | null;
@@ -234,7 +241,7 @@ let loadToken = 0;
  * again and a link fetched again, so that only the shown document stays in memory.
  */
 type Opened = { name: string; file: File } | { name: string; link: string };
-// By menu value, in the order they were first opened.
+// By key (`file:<name>` or `link:<url>`), in the order they were first opened.
 const opened = new Map<string, Opened>();
 // The pdf.js loading task of the current document: destroying it frees its worker side.
 let loadingTask: PDFDocumentLoadingTask | null = null;
@@ -303,7 +310,6 @@ async function load(
 async function loadFixture(name: string, page = 1): Promise<void> {
   const response = await fetch(`./fixtures/${encodeURIComponent(name)}`);
   if (!response.ok) {
-    selectShown();
     showBanners(null, `could not fetch fixtures/${name}: HTTP ${response.status}`);
     return;
   }
@@ -320,7 +326,6 @@ async function loadFile(file: File): Promise<void> {
     // The browser reads a file again on each call, and refuses once it moved or changed.
     if (opened.delete(key)) renderOpened();
     if (token !== loadToken) return;
-    selectShown();
     showBanners(
       null,
       `could not read ${file.name}: it moved or changed since it was opened. Open it again.`,
@@ -332,7 +337,7 @@ async function loadFile(file: File): Promise<void> {
   await load(file.name, bytes);
 }
 
-/** Open the menu entry `key`: a file read again or a link fetched again, or else a sample. */
+/** Open the document `key`: a file read again or a link fetched again, or else a sample. */
 async function loadEntry(key: string): Promise<void> {
   const entry = opened.get(key);
   if (!entry) await loadFixture(key);
@@ -349,26 +354,41 @@ function remember(key: string, entry: Opened): void {
   renderOpened();
 }
 
+/** Fill the menu's Opened group, an entry per file or link, ticked if shown. */
 function renderOpened(): void {
-  ui.opened.replaceChildren(
-    ...[...opened].map(([value, entry]) => {
-      const option = document.createElement("option");
-      option.value = value;
-      if ("file" in entry) {
-        option.textContent = entry.name;
-      } else {
-        option.textContent = `${entry.name} · ${new URL(entry.link, window.location.href).hostname}`;
-        option.title = entry.link;
-      }
-      return option;
+  ui.openedEntries.replaceChildren(
+    ...[...opened].map(([key, entry]) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.role = "menuitemradio";
+      item.tabIndex = -1;
+      item.className = "menu-item";
+      item.dataset.key = key;
+      item.setAttribute("aria-checked", String(key === state.key));
+      const tick = document.createElement("span");
+      tick.className = "menu-tick";
+      tick.ariaHidden = "true";
+      tick.textContent = "✓";
+      const name = document.createElement("span");
+      name.className = "min-w-0 truncate font-medium";
+      name.textContent = entry.name;
+      const tag = document.createElement("span");
+      tag.className =
+        "ml-auto shrink-0 rounded px-1.5 text-[11px] text-zinc-600 ring-1 ring-zinc-200 dark:text-zinc-400 dark:ring-white/10";
+      tag.textContent = "file" in entry ? "file" : "link";
+      if ("link" in entry) item.title = entry.link;
+      item.append(tick, name, tag);
+      return item;
     }),
   );
   ui.opened.hidden = opened.size === 0;
 }
 
-/** Select the shown document in the menu again, after picking another one failed. */
-function selectShown(): void {
-  if (state.key !== null) ui.fixture.value = state.key;
+/** The menu's sample entry for `name`, if the page offers that sample. */
+function sampleEntry(name: string): HTMLElement | undefined {
+  return [...ui.documentMenu.querySelectorAll<HTMLElement>("[data-sample]")].find(
+    (entry) => entry.dataset.sample === name,
+  );
 }
 
 /**
@@ -388,7 +408,6 @@ async function loadUrl(url: string, page = 1): Promise<void> {
       response = await fetch(downloadUrl(url));
     } catch {
       if (!superseded()) {
-        selectShown();
         showBanners(
           null,
           `could not fetch ${url}: the host is unreachable or does not allow cross-origin downloads. Download the PDF and open it instead.`,
@@ -398,7 +417,6 @@ async function loadUrl(url: string, page = 1): Promise<void> {
     }
     if (!response.ok) {
       if (!superseded()) {
-        selectShown();
         showBanners(null, `could not fetch ${url}: HTTP ${response.status}`);
       }
       return;
@@ -407,6 +425,8 @@ async function loadUrl(url: string, page = 1): Promise<void> {
     if (superseded()) return;
     const name = linkName(url);
     remember(`link:${url}`, { name, link: url });
+    // Submitted from the menu, which stayed open to show the download.
+    documentMenu.close();
     await load(name, bytes, { link: url, page });
   } finally {
     ui.urlForm.removeAttribute("aria-busy");
@@ -480,13 +500,24 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
 }
 
 /**
- * Select the shown document in the menu. The link field and `?url=` hold the link of the
- * shown document, and are emptied for any other.
+ * Name the shown document on the control, with what it shows (a sample's description, or
+ * "file" or "link"), and tick it in the menu. The link field and `?url=` hold the link of
+ * the shown document, and are emptied for any other.
  */
 function showSource(): void {
-  const { key, link } = state;
-  if (key !== null) ui.fixture.value = key;
-  ui.fixture.title = link ?? "";
+  const { name, key, link } = state;
+  ui.documentName.textContent = name ?? "";
+  const sample = key === null ? undefined : sampleEntry(key);
+  ui.documentDescription.textContent =
+    sample !== undefined
+      ? (sample.querySelector("[data-description]")?.textContent ?? "")
+      : link !== null
+        ? "link"
+        : "file";
+  ui.documentButton.title = link ?? "";
+  for (const entry of ui.documentMenu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')) {
+    entry.setAttribute("aria-checked", String((entry.dataset.sample ?? entry.dataset.key) === key));
+  }
   ui.url.value = link ?? "";
   syncAddress();
   syncLinkButton();
@@ -798,7 +829,13 @@ async function showVersion(): Promise<void> {
   }
 }
 
-ui.fixture.addEventListener("change", () => loadEntry(ui.fixture.value));
+const documentMenu = mountDocumentMenu(ui.document, ui.documentButton, ui.documentMenu, (entry) => {
+  if (entry === ui.chooseFile) ui.file.click();
+  else {
+    const key = entry.dataset.sample ?? entry.dataset.key;
+    if (key !== undefined) void loadEntry(key);
+  }
+});
 ui.open.addEventListener("click", () => ui.file.click());
 ui.urlForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -869,7 +906,7 @@ ui.viewer.addEventListener(
 void showVersion();
 // `?url=` opens a linked PDF and `?page=` a page of it, so that a shared address shows
 // the same document at the same page. `show` clamps a page past the last one.
-// Without a link, the sample the menu selects in its markup: the layout sample.
+// Without a link, the sample the menu ticks in its markup: the layout sample.
 const params = new URLSearchParams(window.location.search);
 const linked = params.get("url");
 const linkedPage = Math.trunc(Number(params.get("page"))) || 1;
@@ -877,4 +914,8 @@ if (linked) {
   // Shown while it downloads, and left there to correct if it fails.
   ui.url.value = linked;
   await loadUrl(linked, linkedPage);
-} else await loadFixture(ui.fixture.value, linkedPage);
+} else {
+  const start = ui.documentMenu.querySelector<HTMLElement>('[data-sample][aria-checked="true"]');
+  if (start?.dataset.sample === undefined) throw new Error("the document menu ticks no sample");
+  await loadFixture(start.dataset.sample, linkedPage);
+}

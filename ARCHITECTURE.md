@@ -471,7 +471,7 @@ union tagged by `kind`, the condition enums kebab-case strings.
 ### `demo/`
 
 ```text
-├── index.html            # The page: header controls, error strips, canvas and overlay svg, the panel and its threshold strip
+├── index.html            # The page: the document control and its menu, header controls, error strips, canvas and overlay svg, the panel and its threshold strip
 ├── app.ts                # The entry: loads the wasm and pdf.js, opens samples, files and links, renders, navigates, regroups, keeps the address
 ├── inspector.ts          # The panel beside the page: level switch, text cut by level, tally, detail, grouped hover and pin
 ├── levels.ts             # DOM-free: outlines and text cuts per level, measure tables, break labels and tally, tested under Node
@@ -479,6 +479,7 @@ union tagged by `kind`, the condition enums kebab-case strings.
 ├── histogram.ts          # DOM-free: a threshold's measure over a page's boundaries, binned, and the boundaries a change flips
 ├── break-geometry.ts     # DOM-free: a boundary's measured offset as two legs over the PDF, in the earlier side's frame
 ├── dom.ts                # The page's element lookup by id
+├── document-menu.ts      # The document control's menu: opening, closing, keyboard moves between entries
 ├── overlay-livre.ts      # livre's layer: run boxes and ticks, line and paragraph outlines, text object hulls, a boundary's legs
 ├── run-geometry.ts       # DOM-free run box and tick shapes from `up`/`across`, tested under Node
 ├── overlay-pdfjs.ts      # Ground truth: pdf.js text items as boxes
@@ -641,7 +642,8 @@ is only read through the loop over `text_objects()`.
   parameter, slider range), the values it is compared with in `measureValues` of
   `demo/histogram.ts`, and its row in `measureRows` of `demo/levels.ts`.
 - **Add a sample to the demo**: Copy it into the site's `fixtures/` in
-  `nix/demo.nix` and add its `<option>` under "Samples" in `demo/index.html`.
+  `nix/demo.nix` and add its entry to the document menu in `demo/index.html`:
+  a `menuitemradio` carrying `data-sample="<name>.pdf"` and a one-line description.
   The demo test reads that list, so the shipped wasm must then read every page of
   the new sample without a stage error. A document whose licence the project cannot
   carry is built or fetched by Nix rather than committed (see **Test documents**),

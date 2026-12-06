@@ -18,19 +18,38 @@ before(() => {
 });
 
 const html = readFileSync(join(site, "index.html"), "utf8");
-const samples = [...html.matchAll(/<option value="([^"]+\.pdf)"/g)].map((match) => match[1]);
+// The document menu's sample entries, in order, each up to its closing tag.
+const sampleEntries = [
+  ...html.matchAll(/<[^>]*\bdata-sample="([^"]+\.pdf)"[^>]*>([\s\S]*?)<\/button>/g),
+];
+const samples = sampleEntries.map((match) => match[1]);
 
 const open = (name) => new PdfDocument(readFileSync(join(site, "fixtures", name)));
 const runs = (page) => page.runs;
 const firstPage = (name) => open(name).page(0);
 
-test("the page offers samples, the layout sample first and selected", () => {
+test("the page offers samples, the layout sample first and the current one in the markup", () => {
   assert.ok(samples.length > 0);
   assert.equal(samples[0], "layout.pdf");
-  const selected = [...html.matchAll(/<option value="([^"]+)"[^>]*\bselected\b/g)].map(
-    (match) => match[1],
-  );
-  assert.deepEqual(selected, ["layout.pdf"]);
+  const current = sampleEntries
+    .filter(([entry]) => /\baria-checked="true"/.test(entry))
+    .map((match) => match[1]);
+  assert.deepEqual(current, ["layout.pdf"]);
+});
+
+test("every sample the page offers has a description", () => {
+  for (const [, name, content] of sampleEntries) {
+    const description = content.match(/\bdata-description\b[^>]*>([^<]*)</)?.[1].trim();
+    assert.ok(description, name);
+  }
+});
+
+test("the layout sample comes before the parser fixtures", () => {
+  const label = html.indexOf("Parser fixtures");
+  assert.ok(label > 0);
+  assert.ok(html.indexOf('data-sample="layout.pdf"') < label);
+  for (const name of samples.slice(1))
+    assert.ok(html.indexOf(`data-sample="${name}"`) > label, name);
 });
 
 test("no sample the page offers is the letter", () => {
@@ -71,6 +90,7 @@ test("the page's scripts include its modules", () => {
   const scripts = scriptsFrom(["app.js"]);
   for (const module of [
     "break-geometry.js",
+    "document-menu.js",
     "histogram.js",
     "inspector.js",
     "levels.js",
