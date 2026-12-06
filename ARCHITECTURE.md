@@ -59,7 +59,9 @@ A browser demo, `crates/livre-wasm` and `demo/`, runs the crates compiled to
 WebAssembly. It is a harness built on their public APIs, not part of the library;
 see `demo/README.md`.
 
-## Facts and guesses
+## Design
+
+### Facts and guesses
 
 `livre` reports what a PDF states, one run per shown string, and adds no space
 or line break. Everything inferred from runs (lines, paragraphs, plain text)
@@ -67,7 +69,7 @@ lives in `crates/livre-layout`, which reads `livre` through its public API only:
 when a rule needs a fact `livre` does not expose, the accessor is added to `livre`,
 not computed from private state.
 
-## Extract and Build
+### Extract and Build
 
 Every PDF primitive has its own Rust type, and references are typed
 (`Reference<T>`), so following one yields the expected type. `Extract` parses a
@@ -80,7 +82,7 @@ shapes and `#[livre(...)]` attributes. Generated code uses absolute `::livre::`
 paths, which resolve inside `livre` through `extern crate self as livre`. Misuse is
 a spanned compile error, checked by the trybuild cases in `crates/livre/tests/ui`.
 
-## Encryption
+### Encryption
 
 Every string and stream of an indirect object read at a file offset is
 decrypted with that object's key, through a builder scoped to the object
@@ -90,7 +92,7 @@ cross-reference streams and content-stream strings are read with `Extract`,
 and objects of an object stream are parsed after the stream was decrypted whole.
 The one explicit guard is the encryption dictionary's own object.
 
-## Stream decoding
+### Stream decoding
 
 `/Filter` and `/DecodeParms` are paired and validated when the stream dictionary
 is read, so bad parameters fail before the content is touched. Decryption runs
@@ -98,21 +100,11 @@ before any filter, which is why the `Crypt` filter passes bytes through.
 Extracting a stream is building it with the unit builder `()`, so both paths
 share one routine.
 
-## Memory model
+### Memory model
 
 `InMemoryDocument` holds the whole file. The builder resolves objects lazily
 and caches decoded object streams; the cache is derived from the input, so it is
 not part of the builder's value, and keeps the builder `Send + Sync`.
-
-## Test documents
-
-A crate commits only the PDFs it may ship without carrying another licence.
-The others are built or fetched by Nix and reach the tests through an environment
-variable (`LIVRE_BENCH_CORPUS`, `LIVRE_PY_PDF_FEATURES`, `LIVRE_LAYOUT_SAMPLE`)
-that the dev shell and the `test` check set; unset, the code panics naming it.
-Such a crate excludes `tests/` from its package. Generated fixtures that are
-committed come from `nix/fixtures.nix`, and the `fixtures` check fails when they
-drift.
 
 ## Entry Point
 
@@ -218,24 +210,41 @@ Paths are relative to `crates/livre/src/` unless stated.
 
 ## Cross-cutting concerns
 
-**Error handling**: parsers return `winnow`'s `ModalResult`; content errors
-use `thiserror`. `livre::Error` gathers both into one `std::error::Error`,
-and is what every entry point returns. An undecryptable document fails with
-`Error::Encrypted(EncryptionError)`, naming why.
+### Test documents
 
-**Benchmark**: `crates/livre/benches/` times and counts allocations per extraction
-step. The flake's test check runs it once to check each document's outcome;
-it asserts no timing, so it informs optimisation and guards nothing.
+A crate commits only the PDFs it may ship without carrying another licence.
+The others are built or fetched by Nix and reach the tests through an environment
+variable (`LIVRE_BENCH_CORPUS`, `LIVRE_PY_PDF_FEATURES`, `LIVRE_LAYOUT_SAMPLE`)
+that the dev shell and the `test` check set; unset, the code panics naming it.
+Such a crate excludes `tests/` from its package. Generated fixtures that are
+committed come from `nix/fixtures.nix`, and the `fixtures` check fails when they
+drift.
 
-**Nix**: `nix flake check` is the single quality gate, run by CI and by a prek
-`pre-push` hook. `nix fmt` formats every source file type (`nix/formatter.nix`).
+### Error handling
 
-**Releases**: release-plz publishes every crate but `livre-wasm` (`release-plz.toml`).
-Merging its `chore: release` pull request is the only manual step. A breaking
-commit marks its subject with `!` and gets hand-written migration notes under
-`[Unreleased]`.
+Parsers return `winnow`'s `ModalResult`; content errors use `thiserror`. `livre::Error`
+gathers both into one `std::error::Error`, and is what every entry point returns.
+An undecryptable document fails with `Error::Encrypted(EncryptionError)`,
+naming why.
 
-**Invariants**:
+### Benchmark
+
+`crates/livre/benches/` times and counts allocations per extraction step.
+The flake's test check runs it once to check each document's outcome; it asserts
+no timing, so it informs optimisation and guards nothing.
+
+### Nix
+
+`nix flake check` is the single quality gate, run by CI and by a prek `pre-push`
+hook. `nix fmt` formats every source file type (`nix/formatter.nix`).
+
+### Releases
+
+release-plz publishes every crate but `livre-wasm` (`release-plz.toml`). Merging
+its `chore: release` pull request is the only manual step. A breaking commit marks
+its subject with `!` and gets hand-written migration notes under `[Unreleased]`.
+
+### Invariants
 
 - References must resolve to valid objects (enforced by `Builder` implementations
   returning errors).
@@ -243,7 +252,7 @@ commit marks its subject with `!` and gets hand-written migration notes under
   in `document.rs`).
 - Page trees must be valid (enforced when the page tree is parsed).
 
-**Conventions**:
+### Conventions
 
 - Module docs carry the explanation of a module's purpose and design.
 - Type names follow the PDF specification's terminology.
