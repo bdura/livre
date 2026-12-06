@@ -93,6 +93,10 @@ const ui = {
   countRuns: $("count-runs", HTMLSpanElement),
   countObjects: $("count-objects", HTMLSpanElement),
   levels: [...document.querySelectorAll<HTMLInputElement>('input[name="level"]')],
+  // The tab row's short form of the switch, below 1024px, kept in step with the strip's.
+  levelsCompact: [...document.querySelectorAll<HTMLInputElement>('input[name="level-compact"]')],
+  moreCopy: $("more-copy", HTMLButtonElement),
+  moreCopyLabel: $("more-copy-label", HTMLSpanElement),
 };
 
 // livre's analysis of the shown page, null when livre never reached it.
@@ -166,6 +170,7 @@ export function onLevelSwitched(listener: (level: Level) => void): void {
  */
 function syncLevel(): Level {
   const level = selectedLevel();
+  for (const input of ui.levelsCompact) input.checked = input.value === level;
   for (const other of LEVELS) {
     ui.overlay.classList.toggle(`level-${other}`, other === level);
   }
@@ -971,13 +976,11 @@ function copier(label: HTMLElement, rest: string, text: () => string | null): ()
   };
 }
 
-// The text's corner: the page's text in the selected level's format.
-ui.textCopy.addEventListener(
-  "click",
-  copier(ui.textCopyLabel, "Copy", () =>
-    page && layout ? levelText(layout, page.runs, selectedLevel()) : null,
-  ),
-);
+// The text's corner, and the "⋯" menu below 1024px: the page's text in the selected
+// level's format.
+const pageText = () => (page && layout ? levelText(layout, page.runs, selectedLevel()) : null);
+ui.textCopy.addEventListener("click", copier(ui.textCopyLabel, "Copy", pageText));
+ui.moreCopy.addEventListener("click", copier(ui.moreCopyLabel, "Copy page text", pageText));
 // The dock's header: the pinned group alone.
 ui.dockCopy.addEventListener("click", copier(ui.dockCopyLabel, "", pinnedText));
 
@@ -986,6 +989,15 @@ for (const input of ui.levels) {
     const level = syncLevel();
     regrouped();
     for (const listener of levelListeners) listener(level);
+  });
+}
+// The short form moves the strip's radio, which does the rest.
+for (const input of ui.levelsCompact) {
+  input.addEventListener("change", () => {
+    const twin = ui.levels.find((level) => level.value === input.value);
+    if (twin === undefined || twin.checked) return;
+    twin.checked = true;
+    twin.dispatchEvent(new Event("change"));
   });
 }
 syncLevel();

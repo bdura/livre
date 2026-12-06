@@ -1,5 +1,6 @@
-// The document control's menu: opening, closing and moving through its entries, by
-// pointer and by keyboard. What an entry opens is the caller's.
+// A menu under a button: opening, closing and moving through its entries, by pointer and
+// by keyboard. The document control's menu, and the phone bar's "⋯" menu. What an entry
+// does is the caller's.
 
 /** The menu as the page drives it once mounted. */
 export interface DocumentMenu {
@@ -9,11 +10,12 @@ export interface DocumentMenu {
 
 /**
  * Mount the menu `popup` under the control `button`, both inside `root`. The control opens
- * it on click, Enter, Space or ArrowDown, focusing the current entry (the checked one, or
+ * it on click, Enter, Space or ArrowDown, focusing the current entry (the checked radio, or
  * the first). In the menu, the arrow keys, Home and End move between the entries of its
  * `role="menu"` element, skipping hidden ones; Escape, or a click outside `root`, closes it
  * and focuses the control; focus leaving `root`, as Tab past the link field, closes it.
- * Picking an entry closes the menu, focuses the control, then calls `onPick` with it.
+ * Picking an entry closes the menu, focuses the control, then calls `onPick` with it; an
+ * entry marked `data-keep-open`, a toggle say, leaves the menu open and keeps the focus.
  */
 export function mountDocumentMenu(
   root: HTMLElement,
@@ -34,7 +36,8 @@ export function mountDocumentMenu(
     popup.hidden = false;
     button.setAttribute("aria-expanded", "true");
     const all = entries();
-    const current = all.find((entry) => entry.getAttribute("aria-checked") === "true") ?? all[0];
+    const current =
+      all.find((entry) => entry.matches('[role="menuitemradio"][aria-checked="true"]')) ?? all[0];
     current?.focus();
   }
 
@@ -62,6 +65,7 @@ export function mountDocumentMenu(
     const entry =
       event.target instanceof Element ? event.target.closest('[role^="menuitem"]') : null;
     if (!(entry instanceof HTMLElement)) return;
+    if (entry.hasAttribute("data-keep-open")) return onPick(entry);
     hide();
     button.focus();
     onPick(entry);

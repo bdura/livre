@@ -41,7 +41,34 @@
   @apply rounded-md px-2 py-0.5 whitespace-nowrap ring-1 ring-amber-400/60 hover:bg-amber-500/10 dark:ring-amber-500/30;
 }
 
-/* The document menu: an entry, its tick (shown on the current document), its description. */
+/* Below 1024px: a view tab, then which view the body's `data-tab` shows. */
+
+@utility view-tab {
+  @apply rounded-md px-2.5 py-1 font-medium text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 aria-selected:bg-zinc-100 aria-selected:text-zinc-950 dark:text-zinc-400 dark:hover:text-white dark:aria-selected:bg-white/10 dark:aria-selected:text-white;
+}
+
+/* The dock is outside every view, so it stays under each. Desktop shows every view. */
+@variant max-lg {
+  body[data-tab="page"] [data-tab-panel]:not([data-tab-panel="page"]),
+  body[data-tab="text"] [data-tab-panel]:not([data-tab-panel="text"]),
+  body[data-tab="thresholds"] [data-tab-panel]:not([data-tab-panel="thresholds"]) {
+    display: none;
+  }
+
+  /* Under the text or the thresholds, the panel takes the room the page leaves. */
+  body:not([data-tab="page"]) #panel {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  [data-tab-panel="thresholds"] {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+/* The menus: an entry, its tick (shown on the current document or a layer shown), its description. */
 
 @utility menu-item {
   @apply flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-zinc-800 outline-none hover:bg-zinc-100 focus:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-zinc-400 dark:text-zinc-200 dark:hover:bg-white/5 dark:focus:bg-white/10 dark:focus-visible:ring-white/30;

@@ -87,6 +87,11 @@ const ui = {
   version: $("version", HTMLSpanElement),
   layerLivre: $("layer-livre", HTMLInputElement),
   layerPdfjs: $("layer-pdfjs", HTMLInputElement),
+  more: $("more", HTMLDivElement),
+  moreButton: $("more-button", HTMLButtonElement),
+  moreMenu: $("more-menu", HTMLDivElement),
+  moreVersion: $("more-version", HTMLParagraphElement),
+  tabs: [...document.querySelectorAll<HTMLButtonElement>('[role="tab"][data-shows]')],
   countItems: $("count-items", HTMLSpanElement),
   thresholds: $("thresholds", HTMLDivElement),
   thresholdsToggle: $("thresholds-toggle", HTMLButtonElement),
@@ -570,6 +575,12 @@ async function render(): Promise<void> {
     clearSheet();
     return;
   }
+  // Below 1024px, under another tab, the viewer has no width: the Page tab renders on
+  // showing. Until then no viewport is current, so nothing draws over the old one.
+  if (viewerHidden()) {
+    state.viewport = null;
+    return;
+  }
 
   // A later render, navigation or load took over; a load also destroys the old document.
   const superseded = () => generation !== renderGeneration || pdf !== state.pdf;
@@ -656,7 +667,7 @@ function zoomTo(target: number, anchor?: { x: number; y: number }): void {
  */
 function fitSheet(anchor?: { x: number; y: number }): void {
   const viewport = state.viewport;
-  if (!viewport) return;
+  if (!viewport || viewerHidden()) return;
   renderGeneration++;
   renderTask?.cancel();
 
@@ -680,6 +691,11 @@ function fitSheet(anchor?: { x: number; y: number }): void {
     after.left + (x - before.left) * ratio - x,
     after.top + (y - before.top) * ratio - y,
   );
+}
+
+/** Whether the viewer is out of the layout, under the Text or the Thresholds tab. */
+function viewerHidden(): boolean {
+  return ui.viewer.offsetParent === null;
 }
 
 function updateZoom(): void {
@@ -811,7 +827,14 @@ interface Version {
   commit: string;
 }
 
+/** Show the version and commit in the footer, and in the "⋯" menu below 1024px. */
 async function showVersion(): Promise<void> {
+  const show = (...parts: (string | Node)[]) => {
+    ui.version.replaceChildren(...parts);
+    ui.moreVersion.replaceChildren(
+      ...parts.map((part) => (typeof part === "string" ? part : part.cloneNode(true))),
+    );
+  };
   try {
     const response = await fetch("./version.json");
     if (!response.ok) return;
@@ -819,16 +842,16 @@ async function showVersion(): Promise<void> {
     // A dirty tree is built from the commit it started at: link to that one.
     const [hash = "", dirty] = commit.split("-");
     if (!/^[0-9a-f]{40}$/.test(hash)) {
-      ui.version.textContent = `livre ${version} · ${commit}`;
+      show(`livre ${version} · ${commit}`);
       return;
     }
     const link = document.createElement("a");
     link.href = `${REPOSITORY}/commit/${hash}`;
     link.className = "hover:text-zinc-700 dark:hover:text-zinc-300";
     link.textContent = `${hash.slice(0, 7)}${dirty ? `-${dirty}` : ""}`;
-    ui.version.replaceChildren(`livre ${version} · `, link);
+    show(`livre ${version} · `, link);
   } catch {
-    // No version.json in local development: leave the footer bare.
+    // No version.json in local development: leave the footer and the menu bare.
   }
 }
 
@@ -851,14 +874,66 @@ ui.file.addEventListener("change", () => {
   // Opening the same file again must fire `change` again.
   ui.file.value = "";
 });
+// The "⋯" menu's layer entries, named by the id of the strip's checkbox they stand for.
+const layerEntries = [...ui.moreMenu.querySelectorAll<HTMLElement>("[data-layer]")];
 // A class on the <svg>, not on the group, so the choice survives the redraw of each render.
+// The checkboxes hold the choice; the menu's entries mirror them.
 const syncLayers = () => {
   ui.overlay.classList.toggle("hide-livre", !ui.layerLivre.checked);
   ui.overlay.classList.toggle("hide-pdfjs", !ui.layerPdfjs.checked);
+  for (const entry of layerEntries) {
+    const box = entry.dataset.layer === ui.layerLivre.id ? ui.layerLivre : ui.layerPdfjs;
+    entry.setAttribute("aria-checked", String(box.checked));
+  }
 };
 ui.layerLivre.addEventListener("change", syncLayers);
 ui.layerPdfjs.addEventListener("change", syncLayers);
 syncLayers();
+mountDocumentMenu(ui.more, ui.moreButton, ui.moreMenu, (entry) => {
+  // The copy entry has its own listener, and the GitHub link its own `href`.
+  if (entry.dataset.layer === undefined) return;
+  const box = entry.dataset.layer === ui.layerLivre.id ? ui.layerLivre : ui.layerPdfjs;
+  box.checked = !box.checked;
+  syncLayers();
+});
+
+/**
+ * Below 1024px, show the view `tab` names (the page, the text or the thresholds) under
+ * the bar. A view of the moment: stored nowhere, not in the address.
+ */
+function selectTab(tab: HTMLButtonElement): void {
+  for (const other of ui.tabs) {
+    const selected = other === tab;
+    other.setAttribute("aria-selected", String(selected));
+    other.tabIndex = selected ? 0 : -1;
+  }
+  const view = tab.dataset.shows ?? "page";
+  document.body.dataset.tab = view;
+  if (view === "thresholds") thresholdStrip.open();
+  if (view === "page") {
+    // The viewer had no width while hidden: fit the page to it, then draw it at that size.
+    fitSheet();
+    clearTimeout(renderTimer);
+    void render();
+  }
+}
+for (const tab of ui.tabs) tab.addEventListener("click", () => selectTab(tab));
+ui.tabs[0]?.parentElement?.addEventListener("keydown", (event) => {
+  const at = ui.tabs.indexOf(document.activeElement as HTMLButtonElement);
+  if (at === -1) return;
+  const last = ui.tabs.length - 1;
+  let next: number;
+  if (event.key === "ArrowRight") next = at === last ? 0 : at + 1;
+  else if (event.key === "ArrowLeft") next = at === 0 ? last : at - 1;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = last;
+  else return;
+  event.preventDefault();
+  const tab = ui.tabs[next];
+  if (tab === undefined) return;
+  tab.focus();
+  selectTab(tab);
+});
 ui.prev.addEventListener("click", () => show(state.pageNumber - 1));
 ui.next.addEventListener("click", () => show(state.pageNumber + 1));
 ui.page.addEventListener("change", () => show(Number(ui.page.value) || 1));

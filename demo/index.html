@@ -13,10 +13,11 @@
     <script type="module" src="app.js"></script>
   </head>
   <body
-    class="flex min-h-dvh flex-col bg-zinc-100 font-sans text-sm text-zinc-700 antialiased lg:h-dvh dark:bg-zinc-950 dark:text-zinc-300"
+    data-tab="page"
+    class="flex h-dvh flex-col bg-zinc-100 font-sans text-sm text-zinc-700 antialiased dark:bg-zinc-950 dark:text-zinc-300"
   >
     <header
-      class="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-4 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur dark:border-white/5 dark:bg-zinc-900/80"
+      class="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-3 border-b border-zinc-200 bg-white/80 px-3 backdrop-blur lg:h-14 lg:gap-4 lg:px-4 dark:border-white/5 dark:bg-zinc-900/80"
     >
       <h1 class="shrink-0">
         <img src="banner.svg" alt="livre" width="86" height="32" class="h-8 w-auto" />
@@ -26,7 +27,7 @@
       <!-- The document control. Its menu lists every way to open a document; "Open…" is the shortcut to a file. -->
       <div
         id="document"
-        class="relative flex h-9 min-w-0 flex-[0_1_430px] items-stretch rounded-lg bg-white shadow-xs ring-1 ring-zinc-300 has-aria-expanded:ring-2 has-aria-expanded:ring-zinc-400 dark:bg-white/5 dark:ring-white/15 dark:has-aria-expanded:ring-white/30"
+        class="flex h-9 min-w-0 flex-1 items-stretch rounded-lg lg:relative lg:flex-[0_1_430px] lg:bg-white lg:shadow-xs lg:ring-1 lg:ring-zinc-300 lg:has-aria-expanded:ring-2 lg:has-aria-expanded:ring-zinc-400 dark:lg:bg-white/5 dark:lg:ring-white/15 dark:lg:has-aria-expanded:ring-white/30"
       >
         <button
           id="document-button"
@@ -34,13 +35,13 @@
           aria-haspopup="menu"
           aria-expanded="false"
           aria-controls="document-menu"
-          class="flex min-w-0 flex-1 items-center gap-2 rounded-l-lg px-2.5 text-left hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 aria-expanded:bg-zinc-100 dark:hover:bg-white/5 dark:aria-expanded:bg-white/5"
+          class="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 lg:rounded-r-none text-left hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 aria-expanded:bg-zinc-100 dark:hover:bg-white/5 dark:aria-expanded:bg-white/5"
         >
           <svg
             viewBox="0 0 16 16"
             width="15"
             height="15"
-            class="shrink-0 text-zinc-600 dark:text-zinc-400"
+            class="shrink-0 text-zinc-600 max-lg:hidden dark:text-zinc-400"
             aria-hidden="true"
           >
             <path
@@ -54,12 +55,12 @@
           <span class="sr-only">Document:</span>
           <span
             id="document-name"
-            class="min-w-0 truncate font-semibold text-zinc-900 dark:text-zinc-100"
+            class="min-w-0 truncate font-semibold text-zinc-900 max-lg:font-normal max-lg:text-zinc-700 dark:text-zinc-100 dark:max-lg:text-zinc-300"
             >layout.pdf</span
           >
           <span
             id="document-description"
-            class="min-w-0 flex-1 truncate text-zinc-600 dark:text-zinc-400"
+            class="min-w-0 flex-1 truncate text-zinc-600 max-lg:hidden dark:text-zinc-400"
             >paragraphs, indents, columns</span
           >
           <svg
@@ -83,7 +84,7 @@
           id="open"
           type="button"
           title="Open a PDF from this device"
-          class="shrink-0 rounded-r-lg border-l border-zinc-200 px-3 font-medium whitespace-nowrap text-zinc-800 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/5"
+          class="shrink-0 rounded-r-lg border-l max-lg:hidden border-zinc-200 px-3 font-medium whitespace-nowrap text-zinc-800 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/5"
         >
           Open…
         </button>
@@ -93,7 +94,7 @@
         <div
           id="document-menu"
           hidden
-          class="absolute top-full left-0 z-20 mt-1.5 w-full min-w-80 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-white/10"
+          class="absolute top-full left-0 z-20 mt-1.5 w-full min-w-80 rounded-xl max-lg:mt-px max-lg:min-w-0 max-lg:rounded-t-none bg-white p-1.5 shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-white/10"
         >
           <div role="menu" aria-label="Documents" class="max-h-[60vh] overflow-y-auto">
             <div role="group" aria-labelledby="menu-samples">
@@ -253,25 +254,191 @@
 
       <a
         href="https://github.com/bdura/livre"
-        class="ml-auto shrink-0 rounded-md whitespace-nowrap text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-zinc-400 dark:hover:text-white"
+        class="ml-auto shrink-0 rounded-md whitespace-nowrap text-zinc-600 max-lg:hidden hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-zinc-400 dark:hover:text-white"
         >GitHub ↗</a
       >
+
+      <!-- Below 1024px, what the bar has no room for: the layers, the copy, GitHub, the version. -->
+      <div id="more" class="relative shrink-0 lg:hidden">
+        <button
+          id="more-button"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="more-menu"
+          aria-label="More"
+          class="flex size-9 items-center justify-center rounded-lg text-lg leading-none text-zinc-700 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 aria-expanded:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-white/5 dark:aria-expanded:bg-white/5"
+        >
+          ⋯
+        </button>
+        <div
+          id="more-menu"
+          hidden
+          class="absolute top-full right-0 z-20 mt-1.5 w-64 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-white/10"
+        >
+          <div role="menu" aria-label="More">
+            <div role="group" aria-labelledby="more-layers">
+              <div id="more-layers" class="menu-heading">Layers</div>
+              <!-- The strip's layer checkboxes, which the script keeps in step with these. -->
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked="true"
+                tabindex="-1"
+                class="menu-item"
+                data-keep-open
+                data-layer="layer-livre"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="size-2 shrink-0 rounded-full bg-livre" aria-hidden="true"></span>
+                <span class="shrink-0 font-medium">livre</span>
+                <span class="menu-description">where each string starts and ends</span>
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-keep-open
+                data-layer="layer-pdfjs"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="size-2 shrink-0 rounded-full bg-pdfjs" aria-hidden="true"></span>
+                <span class="shrink-0 font-medium">pdf.js</span>
+                <span class="menu-description">where the text really is</span>
+              </button>
+            </div>
+            <div role="separator" class="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10"></div>
+            <button
+              id="more-copy"
+              type="button"
+              role="menuitem"
+              tabindex="-1"
+              class="menu-item"
+              data-keep-open
+            >
+              <span class="menu-tick" aria-hidden="true"></span>
+              <span id="more-copy-label">Copy page text</span>
+            </button>
+            <a
+              href="https://github.com/bdura/livre"
+              role="menuitem"
+              tabindex="-1"
+              class="menu-item"
+            >
+              <span class="menu-tick" aria-hidden="true"></span>
+              GitHub ↗
+            </a>
+          </div>
+          <p
+            id="more-version"
+            class="truncate px-2 pt-2 pb-1 font-mono text-[11px] text-zinc-600 dark:text-zinc-400"
+          >
+            livre
+          </p>
+        </div>
+      </div>
     </header>
+
+    <!-- Below 1024px, one view at a time under the bar, the level beside them; the script
+         sets the body's `data-tab`, which the stylesheet reads. -->
+    <div
+      class="flex h-11 shrink-0 items-center gap-2 border-b border-zinc-200 bg-white px-3 lg:hidden dark:border-white/5 dark:bg-zinc-900"
+    >
+      <div id="tabs" role="tablist" aria-label="View" class="flex items-center gap-1">
+        <button
+          id="tab-page"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="dropzone"
+          data-shows="page"
+          class="view-tab"
+        >
+          Page
+        </button>
+        <button
+          id="tab-text"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="text-pane"
+          tabindex="-1"
+          data-shows="text"
+          class="view-tab"
+        >
+          Text
+        </button>
+        <button
+          id="tab-thresholds"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="thresholds-pane"
+          tabindex="-1"
+          data-shows="thresholds"
+          class="view-tab"
+        >
+          Thresholds
+        </button>
+      </div>
+      <!-- The strip's level radios, in short: the script keeps the two sets in step. -->
+      <fieldset class="chip ml-auto flex shrink-0 items-center gap-0.5 p-0.5">
+        <legend class="sr-only">Level</legend>
+        <label
+          class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+        >
+          <input type="radio" name="level-compact" value="runs" aria-label="runs" class="sr-only" />
+          run
+        </label>
+        <label
+          class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+        >
+          <input
+            type="radio"
+            name="level-compact"
+            value="lines"
+            aria-label="lines"
+            class="sr-only"
+          />
+          line
+        </label>
+        <label
+          class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+        >
+          <input
+            type="radio"
+            name="level-compact"
+            value="paragraphs"
+            aria-label="paragraphs"
+            class="sr-only"
+            checked
+          />
+          para
+        </label>
+      </fieldset>
+    </div>
 
     <section id="banners" aria-live="polite"></section>
 
-    <div class="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
+    <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
       <main
         id="dropzone"
-        class="relative flex min-w-0 flex-1 flex-col outline-2 -outline-offset-8 outline-transparent transition-colors data-dragging:bg-livre/5 data-dragging:outline-dashed data-dragging:outline-livre lg:min-h-0"
+        data-tab-panel="page"
+        class="relative flex min-h-0 min-w-0 flex-1 flex-col outline-2 -outline-offset-8 outline-transparent transition-colors data-dragging:bg-livre/5 data-dragging:outline-dashed data-dragging:outline-livre"
       >
         <!-- The page's controls, outside the viewer's scroll. Three zones: zoom, the pager
              centred over the page while the right zone leaves it room, level and layers. -->
         <div
           id="page-strip"
-          class="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-1.5 whitespace-nowrap lg:grid lg:grid-cols-[1fr_auto_1fr] lg:flex-nowrap dark:border-white/5 dark:bg-zinc-900/60"
+          class="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-1.5 whitespace-nowrap max-lg:justify-center lg:grid lg:grid-cols-[1fr_auto_1fr] lg:flex-nowrap dark:border-white/5 dark:bg-zinc-900/60"
         >
-          <div class="chip flex items-center justify-self-start" role="group" aria-label="Zoom">
+          <div
+            class="chip flex items-center justify-self-start max-lg:hidden"
+            role="group"
+            aria-label="Zoom"
+          >
             <button id="zoom-out" type="button" class="pager-button" aria-label="Zoom out">
               −
             </button>
@@ -317,7 +484,7 @@
             </button>
           </nav>
 
-          <div class="flex items-center gap-2 justify-self-end">
+          <div class="flex items-center gap-2 justify-self-end max-lg:hidden">
             <!-- What livre's layer outlines on the page. Real radios, styled through their label. -->
             <fieldset class="chip flex items-center gap-0.5 p-0.5">
               <legend class="sr-only">Level</legend>
@@ -373,18 +540,15 @@
           </div>
         </div>
 
-        <!-- Scrolls a zoomed page; bounded below 1024px so the inspector stays a scroll away. -->
-        <div
-          id="viewer"
-          class="max-h-[70vh] overflow-auto p-4 sm:p-8 lg:max-h-none lg:min-h-0 lg:flex-1"
-        >
+        <!-- Scrolls a zoomed page. -->
+        <div id="viewer" class="min-h-0 flex-1 overflow-auto p-4 sm:p-8">
           <div
             class="sheet relative mx-auto w-fit bg-white shadow-2xl shadow-black/20 ring-1 ring-black/5 dark:shadow-black/50"
           >
             <canvas id="canvas" class="block"></canvas>
             <svg id="overlay" class="overlay" xmlns="http://www.w3.org/2000/svg"></svg>
           </div>
-          <p class="mt-4 text-center text-xs text-zinc-600 dark:text-zinc-400">
+          <p class="mt-4 text-center text-xs text-zinc-600 max-lg:hidden dark:text-zinc-400">
             Drop a PDF anywhere here · it never leaves your browser
           </p>
         </div>
@@ -415,6 +579,8 @@
              Shown at every level: the line thresholds decide the guessed spaces too. Closed,
              one line naming the changed values; the header's button opens the rows. -->
         <fieldset
+          id="thresholds-pane"
+          data-tab-panel="thresholds"
           class="border-b border-zinc-200 px-4 py-2 dark:border-white/5"
           aria-label="Thresholds"
         >
@@ -478,7 +644,7 @@
           <div id="thresholds" class="clear-both space-y-2.5 pt-2 pb-1 text-xs" hidden></div>
         </fieldset>
 
-        <div class="relative flex min-h-0 flex-1 flex-col">
+        <div id="text-pane" data-tab-panel="text" class="relative flex min-h-0 flex-1 flex-col">
           <!-- Copies the page's text in the selected level's format. Over the text's corner,
                outside its scroll so it stays put; the rows beside it leave it room. The
                three labels share one grid cell, so the widest sets the button's width. -->
@@ -531,7 +697,7 @@
              fixed height whatever it shows, so a hover never resizes the text above it. Sized
              for a boundary's table at the paragraphs level: anything longer scrolls inside it. -->
         <section
-          class="flex h-56 shrink-0 flex-col border-t border-zinc-200 dark:border-white/5"
+          class="flex h-44 shrink-0 flex-col border-t lg:h-56 border-zinc-200 dark:border-white/5"
           aria-label="Detail"
           aria-live="polite"
         >
@@ -631,7 +797,7 @@
 
         <!-- One line at any width: the version gives way first. -->
         <footer
-          class="flex items-center gap-3 border-t border-zinc-200 px-4 py-3 font-mono text-[11px] whitespace-nowrap text-zinc-600 dark:border-white/5 dark:text-zinc-400"
+          class="hidden items-center lg:flex gap-3 border-t border-zinc-200 px-4 py-3 font-mono text-[11px] whitespace-nowrap text-zinc-600 dark:border-white/5 dark:text-zinc-400"
         >
           <span class="shrink-0 tabular-nums">
             <span title="Runs: strings shown at once"><span id="count-runs">–</span> runs</span> ·

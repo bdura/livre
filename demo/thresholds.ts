@@ -245,6 +245,8 @@ interface Half {
 export interface ThresholdStrip {
   /** Redraw the tracks from the current layout: call it after every regroup. */
   refresh(): void;
+  /** Open the rows, as the header's button does; nothing if they are open. */
+  open(): void;
 }
 
 /** The section's elements outside its rows, written in the page's markup. */
@@ -650,6 +652,9 @@ export function mountThresholds(
   return {
     refresh() {
       if (open) for (const row of rows) draw(row);
+    },
+    open() {
+      if (!open) setOpen(true);
     },
   };
 }
