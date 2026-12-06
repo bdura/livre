@@ -79,6 +79,8 @@ const ui = {
   layerPdfjs: $("layer-pdfjs", HTMLInputElement),
   countItems: $("count-items", HTMLSpanElement),
   thresholds: $("thresholds", HTMLDivElement),
+  thresholdsToggle: $("thresholds-toggle", HTMLButtonElement),
+  thresholdsSummary: $("thresholds-summary", HTMLSpanElement),
   thresholdsReset: $("thresholds-reset", HTMLButtonElement),
   thresholdsCopy: $("thresholds-copy", HTMLButtonElement),
   thresholdsSnippet: $("thresholds-snippet", HTMLTextAreaElement),
@@ -193,8 +195,13 @@ function layOut(): Layout | null {
 
 // Regrouping only: the page's runs stay with livre, a slider never reads the page again.
 const thresholdStrip = mountThresholds(
-  ui.thresholds,
-  ui.thresholdsReset,
+  {
+    toggle: ui.thresholdsToggle,
+    summary: ui.thresholdsSummary,
+    resetAll: ui.thresholdsReset,
+    copy: ui.thresholdsCopy,
+    rows: ui.thresholds,
+  },
   state.thresholds,
   defaults,
   () => state.layout,

@@ -419,8 +419,14 @@ test("a line ending in a space joins the next without a double space", () => {
   assert.equal(levelText(layout, pageRuns, "paragraphs"), "ends in a space exam- ple");
 });
 
-const { THRESHOLDS, changedThresholds, readThresholds, rustSnippet, writeThresholds } =
-  await import(join(site, "thresholds.js"));
+const {
+  THRESHOLDS,
+  changedThresholds,
+  readThresholds,
+  rustSnippet,
+  thresholdSummary,
+  writeThresholds,
+} = await import(join(site, "thresholds.js"));
 
 test("the page has a slider for every threshold of livre-layout, and no other", () => {
   const fields = THRESHOLDS.map(({ field }) => field).sort();
@@ -444,6 +450,25 @@ test("the thresholds that differ from the defaults, at the step's precision", ()
   assert.deepEqual(
     changedThresholds({ ...defaults, max_leading: 2.6, alignment_tolerance: 0.8 }, defaults),
     ["alignment_tolerance", "max_leading"],
+  );
+});
+
+test("the closed thresholds' summary names the changed fields, in order, at their step", () => {
+  const defaults = default_thresholds();
+  assert.equal(thresholdSummary(defaults, defaults), "defaults");
+  // Noise below the step is no change.
+  assert.equal(
+    thresholdSummary({ ...defaults, space_gap: defaults.space_gap + 1e-7 }, defaults),
+    "defaults",
+  );
+  // Given out of order, named in `THRESHOLDS`' order, each at its step's two decimals.
+  assert.equal(
+    thresholdSummary({ ...defaults, size_tolerance: 0.1, max_leading: 2.4 }, defaults),
+    "max leading 2.40 · size 0.10",
+  );
+  assert.equal(
+    thresholdSummary({ ...defaults, baseline_tolerance: 1.234 }, defaults),
+    "baseline 1.23",
   );
 });
 
