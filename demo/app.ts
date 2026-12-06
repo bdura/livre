@@ -3,11 +3,13 @@
 // sits on top of the canvas.
 
 import init, {
+  default_thresholds,
   PdfDocument,
   version,
+  type Layout,
   type Page,
-  type Run,
   type StageError,
+  type Thresholds,
 } from "./pkg/livre_wasm.js";
 import type {
   PageViewport,
@@ -18,7 +20,26 @@ import type {
 } from "./pdfjs.js";
 import { drawLivreLayer } from "./overlay-livre.js";
 import { drawGroundTruthLayer } from "./overlay-pdfjs.js";
-import { drawnSize } from "./run-geometry.js";
+import { $ } from "./dom.js";
+import { mountDocumentMenu } from "./document-menu.js";
+import { doubleTapZoom, pinchZoom } from "./gestures.js";
+import { mountPanelResizer } from "./panel-resizer.js";
+import {
+  onLevelSwitched,
+  overlayRedrawn,
+  selectedLevel,
+  setLevel,
+  showLayout,
+  showPage,
+} from "./inspector.js";
+import { DEFAULT_LEVEL, type Level, readLevel, writeLevel } from "./levels.js";
+import {
+  mountCopy,
+  mountThresholds,
+  readThresholds,
+  rustSnippet,
+  writeThresholds,
+} from "./thresholds.js";
 
 // Pinned: pdf.js changes its API across majors. The worker must be the same version, and
 // `pdfjs.d.ts` describes this one.
@@ -31,22 +52,28 @@ const REPOSITORY = "https://github.com/bdura/livre";
 const ZOOM_STEPS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 4;
+// How long the zoom shows over the page after it changes.
+const ZOOM_LABEL_MS = 2000;
+// Two taps this close in time (ms) and space (CSS pixels) are a double tap; a finger
+// that moves farther than `TAP_SLOP` before lifting is not tapping.
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_DISTANCE = 24;
+const TAP_SLOP = 10;
 // The widest a page is drawn at 100%.
 const FIT_MAX_WIDTH = 768;
 // Safari draws nothing on a larger canvas: past it, the page renders at a lower resolution.
 const MAX_CANVAS_PIXELS = 16_000_000;
 const ISSUES = `${REPOSITORY}/issues/new`;
 
-/** The element `id`, which the page must hold as a `kind`. */
-function $<T extends Element>(id: string, kind: abstract new () => T): T {
-  const node = document.getElementById(id);
-  if (!(node instanceof kind)) throw new Error(`#${id} is missing or not a ${kind.name}`);
-  return node;
-}
-
 const ui = {
-  fixture: $("fixture", HTMLSelectElement),
-  opened: $("opened", HTMLOptGroupElement),
+  document: $("document", HTMLDivElement),
+  documentButton: $("document-button", HTMLButtonElement),
+  documentName: $("document-name", HTMLSpanElement),
+  documentDescription: $("document-description", HTMLSpanElement),
+  documentMenu: $("document-menu", HTMLDivElement),
+  opened: $("opened", HTMLDivElement),
+  openedEntries: $("opened-entries", HTMLDivElement),
+  chooseFile: $("choose-file", HTMLButtonElement),
   open: $("open", HTMLButtonElement),
   file: $("file", HTMLInputElement),
   urlForm: $("url-form", HTMLFormElement),
@@ -59,43 +86,35 @@ const ui = {
   banners: $("banners", HTMLElement),
   dropzone: $("dropzone", HTMLElement),
   viewer: $("viewer", HTMLDivElement),
+  panelResizer: $("panel-resizer", HTMLDivElement),
+  panel: $("panel", HTMLElement),
   canvas: $("canvas", HTMLCanvasElement),
   overlay: $("overlay", SVGSVGElement),
   zoomOut: $("zoom-out", HTMLButtonElement),
   zoomReset: $("zoom-reset", HTMLButtonElement),
   zoomIn: $("zoom-in", HTMLButtonElement),
-  json: $("json", HTMLPreElement),
+  zoomLabel: $("zoom-label", HTMLOutputElement),
   version: $("version", HTMLSpanElement),
   layerLivre: $("layer-livre", HTMLInputElement),
   layerPdfjs: $("layer-pdfjs", HTMLInputElement),
-  tabs: [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')],
-  objects: $("objects", HTMLOListElement),
-  objectsCount: $("objects-count", HTMLSpanElement),
-  runEmpty: $("run-empty", HTMLParagraphElement),
-  runDetails: $("run-details", HTMLDivElement),
-  runText: $("run-text", HTMLDivElement),
-  runPinned: $("run-pinned", HTMLSpanElement),
-  runFont: $("run-font", HTMLElement),
-  runOrigin: $("run-origin", HTMLElement),
-  runEnd: $("run-end", HTMLElement),
-  runBytes: $("run-bytes", HTMLElement),
-  runObject: $("run-object", HTMLButtonElement),
-  runPlace: $("run-place", HTMLSpanElement),
-  countRuns: $("count-runs", HTMLDivElement),
-  countObjects: $("count-objects", HTMLDivElement),
-  countItems: $("count-items", HTMLDivElement),
+  more: $("more", HTMLDivElement),
+  moreButton: $("more-button", HTMLButtonElement),
+  moreMenu: $("more-menu", HTMLDivElement),
+  moreVersion: $("more-version", HTMLParagraphElement),
+  tabs: [...document.querySelectorAll<HTMLButtonElement>('[role="tab"][data-shows]')],
+  countItems: $("count-items", HTMLSpanElement),
+  thresholds: $("thresholds", HTMLDivElement),
+  thresholdsToggle: $("thresholds-toggle", HTMLButtonElement),
+  thresholdsSummary: $("thresholds-summary", HTMLSpanElement),
+  thresholdsReset: $("thresholds-reset", HTMLButtonElement),
+  thresholdsCopy: $("thresholds-copy", HTMLButtonElement),
+  thresholdsSnippet: $("thresholds-snippet", HTMLTextAreaElement),
 };
-
-/** A run by its indices in `page.text_objects` and in that object's `runs`. */
-interface RunIndices {
-  object: number;
-  run: number;
-}
 
 /** Everything the page knows about the loaded document. */
 interface State {
   name: string | null;
-  /** The document's value in the menu. */
+  /** The document's key: a sample's file name, `file:<name>` or `link:<url>`. */
   key: string | null;
   /** The link the document was fetched from, null for a sample or a local file. */
   link: string | null;
@@ -114,11 +133,32 @@ interface State {
    * `viewport.convertToViewportPoint(x, y)`.
    */
   viewport: PageViewport | null;
-  /** The run the inspector keeps showing. */
-  pinned: RunIndices | null;
   /** A factor of the fit-to-width scale. */
   zoom: number;
+  /** What livre's layer outlines, as the level switch says. */
+  level: Level;
+  /**
+   * What `livre-layout` groups the page under: its defaults, but for those the address or
+   * the strip changes. Not the document's: they stay as set across pages and documents.
+   */
+  thresholds: Thresholds;
+  /**
+   * `livre-layout`'s grouping of the current page under `thresholds`, null when livre
+   * never reached the page.
+   */
+  layout: Layout | null;
 }
+
+// Before the state: it reads the default thresholds from the wasm module.
+await init();
+
+/** `livre-layout`'s own thresholds, which the address and the Rust snippet are relative to. */
+const defaults = default_thresholds();
+
+// From the address, before the first page is shown, so its first layout, outlines and text
+// use it; and before `syncAddress` listens to the switch, which would drop `?url=` as no
+// document is shown yet. An unknown level leaves the switch at its default.
+setLevel(readLevel(new URLSearchParams(window.location.search), DEFAULT_LEVEL));
 
 export const state: State = {
   name: null,
@@ -131,9 +171,17 @@ export const state: State = {
   pageNumber: 1,
   numPages: 0,
   viewport: null,
-  pinned: null,
   zoom: 1,
+  level: selectedLevel(),
+  // From the address, before the first page is shown, so its first layout uses them.
+  thresholds: readThresholds(new URLSearchParams(window.location.search), defaults),
+  layout: null,
 };
+
+onLevelSwitched((level) => {
+  state.level = level;
+  syncAddress();
+});
 
 /** The rendered page an overlay draws over. */
 export interface Sheet {
@@ -149,14 +197,51 @@ export interface Sheet {
 export const overlays: ((svg: SVGSVGElement, sheet: Sheet) => void | Promise<void>)[] = [];
 
 // With no DTO for the page (livre failed earlier), draw nothing: the banner explains why.
-overlays.push((svg, { viewport }) => {
+overlays.push((svg, { viewport }) => drawLivre(svg, viewport));
+
+/** Draw livre's layer for the current page and its layout over `viewport`, if livre reached the page. */
+function drawLivre(svg: SVGSVGElement, viewport: PageViewport): void {
   const page = livrePage();
   if (!page) return;
-  drawLivreLayer(svg, page, viewport);
+  drawLivreLayer(svg, page, viewport, state.layout);
   // The markers are new elements, after a resize say: mark them again.
-  markActiveRun(hoveredRun ?? state.pinned);
-  highlightHull(highlightedObject);
-});
+  overlayRedrawn();
+}
+
+/**
+ * Group the current page again under `state.thresholds`, show its text and redraw
+ * livre's layer if the page is on screen. Called whenever the thresholds change.
+ */
+function regroup(): void {
+  state.layout = layOut();
+  showLayout(state.layout, state.thresholds);
+  thresholdStrip.refresh();
+  if (state.viewport) drawLivre(ui.overlay, state.viewport);
+}
+
+/** `livre-layout`'s grouping of the current page under `state.thresholds`, if livre reached it. */
+function layOut(): Layout | null {
+  return state.livre?.layout(state.pageNumber - 1, state.thresholds) ?? null;
+}
+
+// Regrouping only: the page's runs stay with livre, a slider never reads the page again.
+const thresholdStrip = mountThresholds(
+  {
+    toggle: ui.thresholdsToggle,
+    summary: ui.thresholdsSummary,
+    resetAll: ui.thresholdsReset,
+    copy: ui.thresholdsCopy,
+    rows: ui.thresholds,
+  },
+  state.thresholds,
+  defaults,
+  () => state.layout,
+  () => {
+    regroup();
+    syncAddress();
+  },
+);
+mountCopy(ui.thresholdsCopy, ui.thresholdsSnippet, () => rustSnippet(state.thresholds, defaults));
 
 // Drawn whatever livre made of the page: it is the reference livre is judged against.
 overlays.push(async (svg, { pdf, pageNumber, viewport }) => {
@@ -173,9 +258,6 @@ overlays.push(async (svg, { pdf, pageNumber, viewport }) => {
   }
 });
 
-// The run under the pointer and the text object hovered in the inspector's list.
-let hoveredRun: RunIndices | null = null;
-let highlightedObject: number | null = null;
 let loadToken = 0;
 
 /**
@@ -183,15 +265,13 @@ let loadToken = 0;
  * again and a link fetched again, so that only the shown document stays in memory.
  */
 type Opened = { name: string; file: File } | { name: string; link: string };
-// By menu value, in the order they were first opened.
+// By key (`file:<name>` or `link:<url>`), in the order they were first opened.
 const opened = new Map<string, Opened>();
 // The pdf.js loading task of the current document: destroying it frees its worker side.
 let loadingTask: PDFDocumentLoadingTask | null = null;
 let renderTask: RenderTask | null = null;
 // Bumped by every render call, so that only the latest one draws.
 let renderGeneration = 0;
-
-await init();
 
 /**
  * Analyse and open `bytes`, then show `page`. They are a `sample`, or a document fetched
@@ -220,6 +300,7 @@ async function load(
     bytes,
     livre: new PdfDocument(bytes),
     livrePages: new Map(),
+    layout: null,
     pdf: null,
     pageNumber: 1,
     numPages: 0,
@@ -253,7 +334,6 @@ async function load(
 async function loadFixture(name: string, page = 1): Promise<void> {
   const response = await fetch(`./fixtures/${encodeURIComponent(name)}`);
   if (!response.ok) {
-    selectShown();
     showBanners(null, `could not fetch fixtures/${name}: HTTP ${response.status}`);
     return;
   }
@@ -270,7 +350,6 @@ async function loadFile(file: File): Promise<void> {
     // The browser reads a file again on each call, and refuses once it moved or changed.
     if (opened.delete(key)) renderOpened();
     if (token !== loadToken) return;
-    selectShown();
     showBanners(
       null,
       `could not read ${file.name}: it moved or changed since it was opened. Open it again.`,
@@ -282,7 +361,7 @@ async function loadFile(file: File): Promise<void> {
   await load(file.name, bytes);
 }
 
-/** Open the menu entry `key`: a file read again or a link fetched again, or else a sample. */
+/** Open the document `key`: a file read again or a link fetched again, or else a sample. */
 async function loadEntry(key: string): Promise<void> {
   const entry = opened.get(key);
   if (!entry) await loadFixture(key);
@@ -299,26 +378,41 @@ function remember(key: string, entry: Opened): void {
   renderOpened();
 }
 
+/** Fill the menu's Opened group, an entry per file or link, ticked if shown. */
 function renderOpened(): void {
-  ui.opened.replaceChildren(
-    ...[...opened].map(([value, entry]) => {
-      const option = document.createElement("option");
-      option.value = value;
-      if ("file" in entry) {
-        option.textContent = entry.name;
-      } else {
-        option.textContent = `${entry.name} · ${new URL(entry.link, window.location.href).hostname}`;
-        option.title = entry.link;
-      }
-      return option;
+  ui.openedEntries.replaceChildren(
+    ...[...opened].map(([key, entry]) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.role = "menuitemradio";
+      item.tabIndex = -1;
+      item.className = "menu-item";
+      item.dataset.key = key;
+      item.setAttribute("aria-checked", String(key === state.key));
+      const tick = document.createElement("span");
+      tick.className = "menu-tick";
+      tick.ariaHidden = "true";
+      tick.textContent = "✓";
+      const name = document.createElement("span");
+      name.className = "min-w-0 truncate font-medium";
+      name.textContent = entry.name;
+      const tag = document.createElement("span");
+      tag.className =
+        "ml-auto shrink-0 rounded px-1.5 text-[11px] text-zinc-600 ring-1 ring-zinc-200 dark:text-zinc-400 dark:ring-white/10";
+      tag.textContent = "file" in entry ? "file" : "link";
+      if ("link" in entry) item.title = entry.link;
+      item.append(tick, name, tag);
+      return item;
     }),
   );
   ui.opened.hidden = opened.size === 0;
 }
 
-/** Select the shown document in the menu again, after picking another one failed. */
-function selectShown(): void {
-  if (state.key !== null) ui.fixture.value = state.key;
+/** The menu's sample entry for `name`, if the page offers that sample. */
+function sampleEntry(name: string): HTMLElement | undefined {
+  return [...ui.documentMenu.querySelectorAll<HTMLElement>("[data-sample]")].find(
+    (entry) => entry.dataset.sample === name,
+  );
 }
 
 /**
@@ -338,7 +432,6 @@ async function loadUrl(url: string, page = 1): Promise<void> {
       response = await fetch(downloadUrl(url));
     } catch {
       if (!superseded()) {
-        selectShown();
         showBanners(
           null,
           `could not fetch ${url}: the host is unreachable or does not allow cross-origin downloads. Download the PDF and open it instead.`,
@@ -348,7 +441,6 @@ async function loadUrl(url: string, page = 1): Promise<void> {
     }
     if (!response.ok) {
       if (!superseded()) {
-        selectShown();
         showBanners(null, `could not fetch ${url}: HTTP ${response.status}`);
       }
       return;
@@ -357,6 +449,8 @@ async function loadUrl(url: string, page = 1): Promise<void> {
     if (superseded()) return;
     const name = linkName(url);
     remember(`link:${url}`, { name, link: url });
+    // Submitted from the menu, which stayed open to show the download.
+    documentMenu.close();
     await load(name, bytes, { link: url, page });
   } finally {
     ui.urlForm.removeAttribute("aria-busy");
@@ -395,8 +489,10 @@ function linkName(url: string): string {
 }
 
 /**
- * Keep `?url=` and `?page=` in the address bar in step with the shown document and page,
- * so a linked PDF can be shared open at a page. Page 1 goes without `?page=`.
+ * Keep `?url=`, `?page=`, `?level=` and the thresholds in the address bar in step with the
+ * shown document, page, level and grouping, so a linked PDF can be shared open at a page,
+ * seen and grouped as on screen. Page 1 goes without `?page=`, the paragraphs level without
+ * `?level=`, a default threshold without its parameter.
  */
 function syncAddress(): void {
   const { link, pageNumber } = state;
@@ -405,15 +501,14 @@ function syncAddress(): void {
   else address.searchParams.set("url", link);
   if (pageNumber === 1) address.searchParams.delete("page");
   else address.searchParams.set("page", String(pageNumber));
+  writeLevel(address.searchParams, state.level, DEFAULT_LEVEL);
+  writeThresholds(address.searchParams, state.thresholds, defaults);
   window.history.replaceState(null, "", address);
 }
 
 /** Show page `n`, clamped to the pages pdf.js found. */
 async function show(n: number, pdfError: unknown = null): Promise<void> {
   state.pageNumber = Math.min(Math.max(1, n), Math.max(1, state.numPages));
-  state.pinned = null;
-  hoveredRun = null;
-  highlightedObject = null;
   updatePager();
   syncAddress();
   ui.viewer.scrollTo(0, 0);
@@ -421,19 +516,34 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
     livrePage(),
     pdfError === null ? null : `pdf.js could not open this file: ${message(pdfError)}`,
   );
-  showJson();
-  showInspector();
+  // Filled in by the pdf.js layer once it has the page's text content.
+  ui.countItems.textContent = "–";
+  // Not `regroup`: the viewport on screen is still the previous page's, until `render`.
+  state.layout = layOut();
+  showPage(livrePage(), state.layout, state.thresholds);
+  thresholdStrip.refresh();
   await render();
 }
 
 /**
- * Select the shown document in the menu. The link field and `?url=` hold the link of the
- * shown document, and are emptied for any other.
+ * Name the shown document on the control, with what it shows (a sample's description, or
+ * "file" or "link"), and tick it in the menu. The link field and `?url=` hold the link of
+ * the shown document, and are emptied for any other.
  */
 function showSource(): void {
-  const { key, link } = state;
-  if (key !== null) ui.fixture.value = key;
-  ui.fixture.title = link ?? "";
+  const { name, key, link } = state;
+  ui.documentName.textContent = name ?? "";
+  const sample = key === null ? undefined : sampleEntry(key);
+  ui.documentDescription.textContent =
+    sample !== undefined
+      ? (sample.querySelector("[data-description]")?.textContent ?? "")
+      : link !== null
+        ? "link"
+        : "file";
+  ui.documentButton.title = link ?? "";
+  for (const entry of ui.documentMenu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')) {
+    entry.setAttribute("aria-checked", String((entry.dataset.sample ?? entry.dataset.key) === key));
+  }
   ui.url.value = link ?? "";
   syncAddress();
   syncLinkButton();
@@ -481,6 +591,12 @@ async function render(): Promise<void> {
   const { pdf, pageNumber } = state;
   if (!pdf) {
     clearSheet();
+    return;
+  }
+  // Below 1024px, under another tab, the viewer has no width: the Page tab renders on
+  // showing. Until then no viewport is current, so nothing draws over the old one.
+  if (viewerHidden()) {
+    state.viewport = null;
     return;
   }
 
@@ -555,15 +671,25 @@ function zoomTo(target: number, anchor?: { x: number; y: number }): void {
   if (zoom === state.zoom) return;
   state.zoom = zoom;
   updateZoom();
+  showZoomLabel();
+  if (!state.viewport) return;
+  const box = ui.viewer.getBoundingClientRect();
+  fitSheet(anchor ?? { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+  scheduleRender();
+}
+
+/**
+ * Stretch the page on screen to the size `sheetScale` gives it now, without rendering it:
+ * the caller schedules the render. The point at `anchor` (client coordinates) stays put;
+ * without one the scroll is left as it is. Cancels the render under way, which is for the
+ * old size. Does nothing before the first render.
+ */
+function fitSheet(anchor?: { x: number; y: number }): void {
   const viewport = state.viewport;
-  if (!viewport) return;
-  // A render under way is for the old zoom.
+  if (!viewport || viewerHidden()) return;
   renderGeneration++;
   renderTask?.cancel();
 
-  const box = ui.viewer.getBoundingClientRect();
-  const x = anchor?.x ?? box.left + box.width / 2;
-  const y = anchor?.y ?? box.top + box.height / 2;
   const before = ui.canvas.getBoundingClientRect();
 
   // The page's size in PDF units, whatever the scale it was last rendered at.
@@ -576,19 +702,35 @@ function zoomTo(target: number, anchor?: { x: number; y: number }): void {
   ui.overlay.setAttribute("width", String(width));
   ui.overlay.setAttribute("height", String(height));
 
+  if (!anchor) return;
+  const { x, y } = anchor;
   const after = ui.canvas.getBoundingClientRect();
   const ratio = after.width / before.width;
   ui.viewer.scrollBy(
     after.left + (x - before.left) * ratio - x,
     after.top + (y - before.top) * ratio - y,
   );
-  scheduleRender();
+}
+
+/** Whether the viewer is out of the layout, under the Text or the Thresholds tab. */
+function viewerHidden(): boolean {
+  return ui.viewer.offsetParent === null;
 }
 
 function updateZoom(): void {
   ui.zoomReset.textContent = `${Math.round(state.zoom * 100)}%`;
   ui.zoomOut.disabled = state.zoom <= MIN_ZOOM;
   ui.zoomIn.disabled = state.zoom >= MAX_ZOOM;
+}
+
+let zoomLabelTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Show the zoom over the viewer's corner for `ZOOM_LABEL_MS`, from now. */
+function showZoomLabel(): void {
+  ui.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+  ui.zoomLabel.dataset.shown = "";
+  clearTimeout(zoomLabelTimer);
+  zoomLabelTimer = setTimeout(() => delete ui.zoomLabel.dataset.shown, ZOOM_LABEL_MS);
 }
 
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
@@ -704,211 +846,8 @@ function strip(body: HTMLElement[], actions: HTMLElement[]): HTMLElement {
   return banner;
 }
 
-function showJson(): void {
-  const page = livrePage();
-  const shown = page ?? state.livre?.error ?? { error: "livre found no such page" };
-  ui.json.textContent = JSON.stringify(shown, null, 2);
-}
-
-/** Refill the inspector for the current page: counts, text object list, run panel. */
-function showInspector(): void {
-  const page = livrePage();
-  const objects = page?.text_objects ?? [];
-  const runs = objects.reduce((total, object) => total + object.runs.length, 0);
-  // A dash, not 0, when livre never reached the page.
-  ui.countRuns.textContent = page ? String(runs) : "–";
-  ui.countObjects.textContent = page ? String(objects.length) : "–";
-  // Filled in by the pdf.js layer once it has the page's text content.
-  ui.countItems.textContent = "–";
-  ui.objectsCount.textContent = String(objects.length);
-
-  ui.objects.replaceChildren(
-    ...objects.map((object, index) => {
-      const item = document.createElement("li");
-      item.dataset.object = String(index);
-
-      // Runs are joined as shown: no gap threshold decides yet where a space falls between them.
-      const text = object.runs.length
-        ? JSON.stringify(object.runs.map((run) => run.text).join(""))
-        : "(no runs)";
-      const count = `${object.runs.length} run${object.runs.length === 1 ? "" : "s"}`;
-      const row = listRow(String(index + 1), text, count);
-      if (object.runs.length === 0) {
-        row.classList.add("pl-6");
-        item.append(row);
-        return item;
-      }
-
-      const details = document.createElement("details");
-      details.className = "group";
-      const summary = document.createElement("summary");
-      summary.className = "cursor-pointer list-none [&::-webkit-details-marker]:hidden";
-      const chevron = document.createElement("span");
-      chevron.className =
-        "w-3 shrink-0 text-zinc-400 transition-transform group-open:rotate-90 dark:text-zinc-600";
-      chevron.textContent = "›";
-      row.prepend(chevron);
-      summary.append(row);
-
-      const runs = document.createElement("ol");
-      runs.className = "pl-6";
-      runs.append(
-        ...object.runs.map((run, runIndex) => {
-          const line = document.createElement("li");
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "block w-full text-left";
-          button.dataset.object = String(index);
-          button.dataset.run = String(runIndex);
-          button.append(
-            listRow(String(runIndex + 1), JSON.stringify(run.text), String(round(drawnSize(run)))),
-          );
-          line.append(button);
-          return line;
-        }),
-      );
-
-      details.append(summary, runs);
-      item.append(details);
-      return item;
-    }),
-  );
-
-  showRun(null);
-}
-
-/** A line of the text object list: a number, some text truncated to fit, a note on the right. */
-function listRow(number: string, text: string, note: string): HTMLDivElement {
-  const row = document.createElement("div");
-  row.className =
-    "flex items-baseline gap-3 rounded-lg px-2.5 py-1.5 hover:bg-zinc-100 dark:hover:bg-white/5 [[data-active]_&]:bg-livre/10";
-
-  const index = document.createElement("span");
-  index.className =
-    "w-8 shrink-0 text-right font-mono text-xs text-zinc-400 tabular-nums dark:text-zinc-600";
-  index.textContent = number;
-
-  const content = document.createElement("span");
-  content.className = "min-w-0 flex-1 truncate font-mono text-xs text-zinc-800 dark:text-zinc-200";
-  content.textContent = text;
-
-  const aside = document.createElement("span");
-  aside.className = "shrink-0 text-xs text-zinc-400 tabular-nums dark:text-zinc-500";
-  aside.textContent = note;
-
-  row.append(index, content, aside);
-  return row;
-}
-
-/** Show the run at `indices` in the Run tab, or the empty state. */
-function showRun(indices: RunIndices | null): void {
-  const run = indices && livrePage()?.text_objects[indices.object]?.runs[indices.run];
-  ui.runEmpty.hidden = Boolean(run);
-  ui.runDetails.hidden = !run;
-  markActiveRun(run ? indices : null);
-  if (!run) return;
-
-  // JSON quoting shows control characters such as the NULs of 2-byte composite strings.
-  ui.runText.textContent = JSON.stringify(run.text);
-  ui.runPinned.hidden = !samePlace(indices, state.pinned);
-  ui.runFont.textContent = run.font_kind
-    ? `${run.font} · ${run.base_font ?? "(no /BaseFont)"} (${run.font_kind}) · ${sizeLabel(run)}`
-    : "(none)";
-  ui.runOrigin.textContent = `(${round(run.start.x)}, ${round(run.start.y)})`;
-  ui.runEnd.textContent = `(${round(run.end.x)}, ${round(run.end.y)})`;
-  ui.runBytes.textContent = run.bytes.match(/../g)?.join(" ") ?? "";
-  const runs = livrePage()?.text_objects[indices.object]?.runs.length ?? 0;
-  ui.runObject.textContent = `Object ${indices.object + 1}`;
-  ui.runObject.dataset.object = String(indices.object);
-  ui.runObject.dataset.run = String(indices.run);
-  ui.runPlace.textContent = ` · run ${indices.run + 1} of ${runs}`;
-}
-
-/** Mark the run at `indices` both on the page and in the text object list. */
-function markActiveRun(indices: RunIndices | null): void {
-  for (const marker of ui.overlay.querySelectorAll("g.livre .run.active"))
-    marker.classList.remove("active");
-  for (const line of ui.objects.querySelectorAll<HTMLElement>("[data-active]"))
-    delete line.dataset.active;
-  if (!indices) return;
-  const place = `[data-object="${indices.object}"][data-run="${indices.run}"]`;
-  ui.overlay.querySelector(`g.livre .run${place}`)?.classList.add("active");
-  const line = ui.objects.querySelector<HTMLElement>(`button${place}`);
-  if (line) line.dataset.active = "";
-}
-
-/** Highlight the hull and runs of `object` and dim the rest of livre's layer, or undo it. */
-function highlightHull(object: number | null): void {
-  highlightedObject = object;
-  for (const shape of ui.overlay.querySelectorAll("g.livre .highlight"))
-    shape.classList.remove("highlight");
-  ui.overlay.classList.toggle("focus-object", object !== null);
-  if (object === null) return;
-  for (const shape of ui.overlay.querySelectorAll(`g.livre [data-object="${object}"]`)) {
-    shape.classList.add("highlight");
-  }
-}
-
-/** Open the text object of `indices` in its tab, with the run's line in view. */
-function revealRun(indices: RunIndices): void {
-  selectTab($("tab-objects", HTMLButtonElement));
-  const item = ui.objects.querySelector(`li[data-object="${indices.object}"]`);
-  const details = item?.querySelector("details");
-  if (details) details.open = true;
-  const line = item?.querySelector<HTMLButtonElement>(`button[data-run="${indices.run}"]`);
-  line?.scrollIntoView({ block: "nearest" });
-  line?.focus({ preventScroll: true });
-}
-
-/** Pin the run at `indices`, or release it if it is already pinned, and show it. */
-function pinRun(indices: RunIndices): void {
-  state.pinned = samePlace(indices, state.pinned) ? null : indices;
-  showRun(indices);
-  selectTab($("tab-run", HTMLButtonElement));
-}
-
-/** The indices of the marker `target` belongs to, if any. */
-function runIndices(target: EventTarget | null): RunIndices | null {
-  if (!(target instanceof Element)) return null;
-  const marker = target.closest<SVGGElement>("g.livre .run");
-  if (!marker) return null;
-  return { object: Number(marker.dataset.object), run: Number(marker.dataset.run) };
-}
-
-/** The indices of the run line `target` belongs to in the list, or of the Run tab's link. */
-function listRunIndices(target: EventTarget | null): RunIndices | null {
-  if (!(target instanceof Element)) return null;
-  const line = target.closest<HTMLElement>("[data-object][data-run]");
-  if (!line) return null;
-  return { object: Number(line.dataset.object), run: Number(line.dataset.run) };
-}
-
-function samePlace(a: RunIndices | null, b: RunIndices | null): boolean {
-  return Boolean(a && b && a.object === b.object && a.run === b.run);
-}
-
-function round(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-/** The font size as drawn, then the `Tf` operand when the text matrix or the CTM scale it. */
-function sizeLabel(run: Run): string {
-  const drawn = round(drawnSize(run));
-  const operand = round(run.size);
-  return drawn === operand ? `${drawn}` : `${drawn} (Tf ${operand})`;
-}
-
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function selectTab(selected: HTMLButtonElement): void {
-  for (const tab of ui.tabs) {
-    const active = tab === selected;
-    tab.setAttribute("aria-selected", String(active));
-    tab.tabIndex = active ? 0 : -1;
-    $(tab.getAttribute("aria-controls") ?? "", HTMLElement).hidden = !active;
-  }
 }
 
 /** The `version.json` the site is built with. */
@@ -917,7 +856,14 @@ interface Version {
   commit: string;
 }
 
+/** Show the version and commit in the footer, and in the "⋯" menu below 1024px. */
 async function showVersion(): Promise<void> {
+  const show = (...parts: (string | Node)[]) => {
+    ui.version.replaceChildren(...parts);
+    ui.moreVersion.replaceChildren(
+      ...parts.map((part) => (typeof part === "string" ? part : part.cloneNode(true))),
+    );
+  };
   try {
     const response = await fetch("./version.json");
     if (!response.ok) return;
@@ -925,20 +871,26 @@ async function showVersion(): Promise<void> {
     // A dirty tree is built from the commit it started at: link to that one.
     const [hash = "", dirty] = commit.split("-");
     if (!/^[0-9a-f]{40}$/.test(hash)) {
-      ui.version.textContent = `livre ${version} · ${commit}`;
+      show(`livre ${version} · ${commit}`);
       return;
     }
     const link = document.createElement("a");
     link.href = `${REPOSITORY}/commit/${hash}`;
     link.className = "hover:text-zinc-700 dark:hover:text-zinc-300";
     link.textContent = `${hash.slice(0, 7)}${dirty ? `-${dirty}` : ""}`;
-    ui.version.replaceChildren(`livre ${version} · `, link);
+    show(`livre ${version} · `, link);
   } catch {
-    // No version.json in local development: leave the footer bare.
+    // No version.json in local development: leave the footer and the menu bare.
   }
 }
 
-ui.fixture.addEventListener("change", () => loadEntry(ui.fixture.value));
+const documentMenu = mountDocumentMenu(ui.document, ui.documentButton, ui.documentMenu, (entry) => {
+  if (entry === ui.chooseFile) ui.file.click();
+  else {
+    const key = entry.dataset.sample ?? entry.dataset.key;
+    if (key !== undefined) void loadEntry(key);
+  }
+});
 ui.open.addEventListener("click", () => ui.file.click());
 ui.urlForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -951,68 +903,69 @@ ui.file.addEventListener("change", () => {
   // Opening the same file again must fire `change` again.
   ui.file.value = "";
 });
+// The "⋯" menu's layer entries, named by the id of the strip's checkbox they stand for.
+const layerEntries = [...ui.moreMenu.querySelectorAll<HTMLElement>("[data-layer]")];
 // A class on the <svg>, not on the group, so the choice survives the redraw of each render.
+// The checkboxes hold the choice; the menu's entries mirror them.
 const syncLayers = () => {
   ui.overlay.classList.toggle("hide-livre", !ui.layerLivre.checked);
   ui.overlay.classList.toggle("hide-pdfjs", !ui.layerPdfjs.checked);
+  for (const entry of layerEntries) {
+    const box = entry.dataset.layer === ui.layerLivre.id ? ui.layerLivre : ui.layerPdfjs;
+    entry.setAttribute("aria-checked", String(box.checked));
+  }
 };
 ui.layerLivre.addEventListener("change", syncLayers);
 ui.layerPdfjs.addEventListener("change", syncLayers);
 syncLayers();
+mountDocumentMenu(ui.more, ui.moreButton, ui.moreMenu, (entry) => {
+  // The copy entry has its own listener, and the GitHub link its own `href`.
+  if (entry.dataset.layer === undefined) return;
+  const box = entry.dataset.layer === ui.layerLivre.id ? ui.layerLivre : ui.layerPdfjs;
+  box.checked = !box.checked;
+  syncLayers();
+});
+
+/**
+ * Below 1024px, show the view `tab` names (the page, the text or the thresholds) under
+ * the bar. A view of the moment: stored nowhere, not in the address.
+ */
+function selectTab(tab: HTMLButtonElement): void {
+  for (const other of ui.tabs) {
+    const selected = other === tab;
+    other.setAttribute("aria-selected", String(selected));
+    other.tabIndex = selected ? 0 : -1;
+  }
+  const view = tab.dataset.shows ?? "page";
+  document.body.dataset.tab = view;
+  if (view === "thresholds") thresholdStrip.open();
+  if (view === "page") {
+    // The viewer had no width while hidden: fit the page to it, then draw it at that size.
+    fitSheet();
+    clearTimeout(renderTimer);
+    void render();
+  }
+}
+for (const tab of ui.tabs) tab.addEventListener("click", () => selectTab(tab));
+ui.tabs[0]?.parentElement?.addEventListener("keydown", (event) => {
+  const at = ui.tabs.indexOf(document.activeElement as HTMLButtonElement);
+  if (at === -1) return;
+  const last = ui.tabs.length - 1;
+  let next: number;
+  if (event.key === "ArrowRight") next = at === last ? 0 : at + 1;
+  else if (event.key === "ArrowLeft") next = at === 0 ? last : at - 1;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = last;
+  else return;
+  event.preventDefault();
+  const tab = ui.tabs[next];
+  if (tab === undefined) return;
+  tab.focus();
+  selectTab(tab);
+});
 ui.prev.addEventListener("click", () => show(state.pageNumber - 1));
 ui.next.addEventListener("click", () => show(state.pageNumber + 1));
 ui.page.addEventListener("change", () => show(Number(ui.page.value) || 1));
-
-// The markers live in the <svg>, rebuilt on each render: listen on the <svg> itself.
-ui.overlay.addEventListener("pointerover", (event) => {
-  const indices = runIndices(event.target);
-  if (!indices) return;
-  hoveredRun = indices;
-  showRun(indices);
-});
-ui.overlay.addEventListener("pointerout", (event) => {
-  // Moving between the parts of one marker is not leaving it.
-  if (!runIndices(event.target) || runIndices(event.relatedTarget ?? document.body)) return;
-  hoveredRun = null;
-  showRun(state.pinned);
-});
-ui.overlay.addEventListener("click", (event) => {
-  const indices = runIndices(event.target);
-  if (indices) pinRun(indices);
-});
-
-ui.objects.addEventListener("pointerover", (event) => {
-  if (!(event.target instanceof Element)) return;
-  const item = event.target.closest<HTMLLIElement>("li[data-object]");
-  if (item) highlightHull(Number(item.dataset.object));
-  hoveredRun = listRunIndices(event.target);
-  showRun(hoveredRun ?? state.pinned);
-});
-ui.objects.addEventListener("pointerleave", () => {
-  highlightHull(null);
-  hoveredRun = null;
-  showRun(state.pinned);
-});
-ui.objects.addEventListener("click", (event) => {
-  const indices = listRunIndices(event.target);
-  if (indices) pinRun(indices);
-});
-ui.runObject.addEventListener("click", () => {
-  const indices = listRunIndices(ui.runObject);
-  if (indices) revealRun(indices);
-});
-
-for (const tab of ui.tabs) tab.addEventListener("click", () => selectTab(tab));
-// Arrow keys move between tabs, as the WAI-ARIA tabs pattern expects.
-ui.tabs[0]?.parentElement?.addEventListener("keydown", (event) => {
-  const step = ({ ArrowRight: 1, ArrowLeft: -1 } as Record<string, number>)[event.key];
-  if (!step) return;
-  const current = ui.tabs.findIndex((tab) => tab === document.activeElement);
-  const next = ui.tabs[(current + step + ui.tabs.length) % ui.tabs.length];
-  if (!next) return;
-  selectTab(next);
-  next.focus();
-});
 
 ui.dropzone.addEventListener("dragover", (event) => {
   event.preventDefault();
@@ -1031,7 +984,19 @@ ui.dropzone.addEventListener("drop", (event) => {
   if (file) void loadFile(file);
 });
 
-window.addEventListener("resize", scheduleRender);
+// A drag stretches the page on every move and renders it once, on release: a render takes
+// tens of milliseconds and cancels the last, so rendering as it moves would jitter.
+const panelResizer = mountPanelResizer(ui.panelResizer, ui.panel, fitSheet, (now) => {
+  if (!now) return scheduleRender();
+  clearTimeout(renderTimer);
+  void render();
+});
+
+window.addEventListener("resize", () => {
+  panelResizer.fitWindow();
+  fitSheet();
+  scheduleRender();
+});
 
 ui.zoomIn.addEventListener("click", () =>
   zoomTo(ZOOM_STEPS.find((step) => step > state.zoom + 0.001) ?? MAX_ZOOM),
@@ -1054,9 +1019,87 @@ ui.viewer.addEventListener(
   { passive: false },
 );
 
+// Touch on the viewer: two fingers pinch the page, two quick taps toggle fit-to-width and
+// 2×. One finger scrolls, left to the browser (`touch-action` on `#viewer`).
+const fingers = new Map<number, { x: number; y: number }>();
+// The pinch under way: the zoom and the fingers' distance when the second finger landed.
+let pinch: { zoom: number; distance: number } | null = null;
+// Whether the touch under way (from the first finger down to the last up) is still a tap:
+// one finger, not moved.
+let tapping = false;
+let tapStart = { x: 0, y: 0 };
+let lastTap: { x: number; y: number; time: number } | null = null;
+let doubleTapTime = -Infinity;
+
+/** The first two fingers down: their distance and midpoint, in client coordinates. */
+function fingerSpan(): { distance: number; middle: { x: number; y: number } } | null {
+  const [a, b] = fingers.values();
+  if (a === undefined || b === undefined) return null;
+  return {
+    distance: Math.hypot(b.x - a.x, b.y - a.y),
+    middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+  };
+}
+
+ui.viewer.addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "touch") return;
+  fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (fingers.size === 1) {
+    tapping = true;
+    tapStart = { x: event.clientX, y: event.clientY };
+    return;
+  }
+  tapping = false;
+  const span = fingerSpan();
+  if (fingers.size === 2 && span) pinch = { zoom: state.zoom, distance: span.distance };
+});
+ui.viewer.addEventListener("pointermove", (event) => {
+  const finger = fingers.get(event.pointerId);
+  if (!finger) return;
+  finger.x = event.clientX;
+  finger.y = event.clientY;
+  if (Math.hypot(finger.x - tapStart.x, finger.y - tapStart.y) > TAP_SLOP) tapping = false;
+  const span = fingerSpan();
+  // `zoomTo` stretches the page at once and renders it once the fingers stop.
+  if (pinch && span) zoomTo(pinchZoom(pinch.zoom, pinch.distance, span.distance), span.middle);
+});
+/** A finger lifted, or taken by the browser to scroll (`cancelled`). */
+function fingerUp(event: PointerEvent, cancelled: boolean): void {
+  if (!fingers.delete(event.pointerId)) return;
+  if (fingers.size < 2) pinch = null;
+  if (fingers.size > 0) return;
+  if (!tapping || cancelled) return;
+  const tap = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+  if (
+    lastTap &&
+    tap.time - lastTap.time <= DOUBLE_TAP_MS &&
+    Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) <= DOUBLE_TAP_DISTANCE
+  ) {
+    lastTap = null;
+    doubleTapTime = tap.time;
+    zoomTo(doubleTapZoom(state.zoom), tap);
+  } else {
+    lastTap = tap;
+  }
+}
+ui.viewer.addEventListener("pointerup", (event) => fingerUp(event, false));
+ui.viewer.addEventListener("pointercancel", (event) => fingerUp(event, true));
+// The first tap of a double tap pins at once, like any tap; the second only zooms, so the
+// click it makes stops here, before it reaches the page's pin handler.
+ui.viewer.addEventListener(
+  "click",
+  (event) => {
+    if (event.timeStamp - doubleTapTime > DOUBLE_TAP_MS) return;
+    doubleTapTime = -Infinity;
+    event.stopPropagation();
+  },
+  { capture: true },
+);
+
 void showVersion();
 // `?url=` opens a linked PDF and `?page=` a page of it, so that a shared address shows
 // the same document at the same page. `show` clamps a page past the last one.
+// Without a link, the sample the menu ticks in its markup: the layout sample.
 const params = new URLSearchParams(window.location.search);
 const linked = params.get("url");
 const linkedPage = Math.trunc(Number(params.get("page"))) || 1;
@@ -1064,4 +1107,8 @@ if (linked) {
   // Shown while it downloads, and left there to correct if it fails.
   ui.url.value = linked;
   await loadUrl(linked, linkedPage);
-} else await loadFixture(ui.fixture.value, linkedPage);
+} else {
+  const start = ui.documentMenu.querySelector<HTMLElement>('[data-sample][aria-checked="true"]');
+  if (start?.dataset.sample === undefined) throw new Error("the document menu ticks no sample");
+  await loadFixture(start.dataset.sample, linkedPage);
+}

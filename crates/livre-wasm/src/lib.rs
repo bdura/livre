@@ -1,28 +1,30 @@
 //! The wasm glue behind livre's browser demo: a PDF is opened once, then each page the
 //! page shows is turned into the [`Page`] it draws.
 //!
-//! [`Document`] and [`analyze()`] are plain Rust and run natively; only `PdfDocument` and
-//! `version`, built for wasm32 alone, need a JS runtime.
+//! [`Document`], [`analyze()`] and [`default_thresholds()`] are plain Rust and run natively;
+//! only their JS bindings (`PdfDocument`, `default_thresholds` and `version`), built for
+//! wasm32 alone, need a JS runtime.
 
 mod analyze;
 pub mod dto;
 
-pub use analyze::{analyze, Document};
+pub use analyze::{analyze, default_thresholds, Document};
 pub use dto::{
-    Analysis, Character, FontKind, Page, Point, Rect, Run, Stage, StageError, TextObject,
+    Analysis, Boundary, Character, FontKind, Joint, Layout, Line, LineCondition, LineStep, Page,
+    Paragraph, ParagraphCondition, Point, Rect, Run, RunGap, Stage, StageError, Thresholds,
 };
 
 #[cfg(target_arch = "wasm32")]
 use {tsify::Ts, wasm_bindgen::prelude::*};
 
-/// A [`Document`] for the page, which never throws: a document livre cannot open has no
-/// pages and an [`error`](Self::error).
+/// A [`Document`] for the page, which never throws on a PDF: a document livre cannot open has
+/// no pages and an [`error`](Self::error).
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub struct PdfDocument(Result<Document, StageError>);
 
-// `Page` and `StageError` hold only strings, numbers, options and vectors: serialising them
-// cannot fail.
+// `Page`, `Layout` and `StageError` hold only strings, numbers, booleans, options and
+// vectors: serialising them cannot fail.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 impl PdfDocument {
@@ -50,6 +52,36 @@ impl PdfDocument {
         let page = self.0.as_ref().ok()?.page(index)?;
         Some(Ts::from_rust(&page).unwrap())
     }
+
+    /// [`Document::layout`]: the page at zero-based `index` grouped under `thresholds`,
+    /// `None` past the last page. Its runs are read once and kept until another page is
+    /// laid out.
+    ///
+    /// Throws only when `thresholds` is not a [`Thresholds`].
+    pub fn layout(
+        &self,
+        index: usize,
+        thresholds: Ts<Thresholds>,
+    ) -> Result<Option<Ts<Layout>>, JsError> {
+        let thresholds: livre_layout::Thresholds = thresholds.to_rust()?.into();
+        let Some(layout) = self
+            .0
+            .as_ref()
+            .ok()
+            .and_then(|doc| doc.layout(index, &thresholds))
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Ts::from_rust(&layout).unwrap()))
+    }
+}
+
+/// [`default_thresholds()`]: `livre-layout`'s defaults, the page's starting values.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(js_name = default_thresholds)]
+pub fn default_thresholds_js() -> Ts<Thresholds> {
+    // Five numbers: serialising them cannot fail.
+    Ts::from_rust(&default_thresholds()).unwrap()
 }
 
 /// The version of the livre crate the demo runs.

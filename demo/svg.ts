@@ -1,4 +1,4 @@
-// The overlays' one DOM helper.
+// The one SVG helper of the overlays and the threshold histograms.
 
 const SVG = "http://www.w3.org/2000/svg";
 

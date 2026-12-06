@@ -1,6 +1,9 @@
+mod testing;
+
+use testing::single_page;
+
 use livre_wasm::{
     analyze, Analysis, Character, Document, FontKind, Page, Point, Rect, Run, Stage, StageError,
-    TextObject,
 };
 
 const TEXT: &[u8] = include_bytes!(concat!(
@@ -60,12 +63,7 @@ fn assert_clean(analysis: &Analysis, page_count: usize) {
     }
 
     let first = &analysis.pages[0];
-    let run = first
-        .text_objects
-        .iter()
-        .flat_map(|object| &object.runs)
-        .next()
-        .expect("the first page shows some text");
+    let run = first.runs.first().expect("the first page shows some text");
 
     assert!(!run.bytes.is_empty());
     assert_eq!(run.bytes.len() % 2, 0);
@@ -76,11 +74,19 @@ fn assert_clean(analysis: &Analysis, page_count: usize) {
 }
 
 fn first_page_runs(analysis: &Analysis) -> Vec<&Run> {
-    analysis.pages[0]
-        .text_objects
-        .iter()
-        .flat_map(|object| &object.runs)
-        .collect()
+    analysis.pages[0].runs.iter().collect()
+}
+
+/// The runs of `page` grouped by text object, each group in stream order.
+fn text_objects(page: &Page) -> Vec<Vec<&Run>> {
+    let mut objects: Vec<Vec<&Run>> = Vec::new();
+    for run in &page.runs {
+        match objects.last_mut() {
+            Some(object) if object[0].text_object == run.text_object => object.push(run),
+            _ => objects.push(vec![run]),
+        }
+    }
+    objects
 }
 
 #[test]
@@ -89,8 +95,7 @@ fn text_pdf_parses_without_errors() {
     assert_clean(&analysis, 1);
 
     // The first word, one run per glyph in an `Identity-H` font with a `/ToUnicode`.
-    let word: String = analysis.pages[0].text_objects[0]
-        .runs
+    let word: String = text_objects(&analysis.pages[0])[0]
         .iter()
         .map(|run| run.text.as_str())
         .collect();
@@ -103,8 +108,7 @@ fn letter_pdf_parses_without_errors() {
     assert_clean(&analysis, 1);
 
     // Text object 42 is the first to show words, in a `WinAnsiEncoding` TrueType font.
-    let words: String = analysis.pages[0].text_objects[42]
-        .runs
+    let words: String = text_objects(&analysis.pages[0])[42]
         .iter()
         .map(|run| run.text.as_str())
         .collect();
@@ -120,12 +124,7 @@ fn xref_stream_pdf_parses_without_errors() {
 
 /// The runs of every page.
 fn all_runs(analysis: &Analysis) -> Vec<&Run> {
-    analysis
-        .pages
-        .iter()
-        .flat_map(|page| &page.text_objects)
-        .flat_map(|object| &object.runs)
-        .collect()
+    analysis.pages.iter().flat_map(|page| &page.runs).collect()
 }
 
 #[test]
@@ -142,9 +141,9 @@ fn font_before_bt_pdf_parses_without_errors() {
     let analysis = analyze(FONT_BEFORE_BT);
     assert_clean(&analysis, 1);
 
-    let text_objects = &analysis.pages[0].text_objects;
-    assert_eq!(text_objects.len(), 4);
-    assert!(text_objects.iter().all(|object| object.runs.len() == 1));
+    let objects = text_objects(&analysis.pages[0]);
+    assert_eq!(objects.len(), 4);
+    assert!(objects.iter().all(|object| object.len() == 1));
 
     let texts: Vec<&str> = first_page_runs(&analysis)
         .iter()
@@ -157,14 +156,40 @@ fn font_before_bt_pdf_parses_without_errors() {
 fn kerned_pdf_parses_without_errors() {
     let analysis = analyze(KERNED);
     assert_clean(&analysis, 1);
-    assert_eq!(analysis.pages[0].text_objects.len(), 4);
+    assert_eq!(text_objects(&analysis.pages[0]).len(), 4);
+}
+
+/// `kerned.pdf` shows several runs in several text objects: the page lists them flat, in
+/// the order `kerned.txt` gives, each naming its text object.
+#[test]
+fn kerned_pdf_runs_are_flat_in_stream_order() {
+    let expected: Vec<&str> = KERNED_RUNS
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            let open = line.find('(').unwrap();
+            &line[open + 1..line.len() - 1]
+        })
+        .collect();
+
+    let analysis = analyze(KERNED);
+    let runs = &analysis.pages[0].runs;
+    let texts: Vec<&str> = runs.iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(texts, expected);
+
+    let objects: Vec<usize> = runs.iter().map(|run| run.text_object).collect();
+    assert!(
+        objects.windows(2).all(|pair| pair[0] <= pair[1]),
+        "text objects decrease: {objects:?}"
+    );
+    assert_eq!(objects, [0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3, 3]);
 }
 
 #[test]
 fn encodings_pdf_parses_without_errors() {
     let analysis = analyze(ENCODINGS);
     assert_clean(&analysis, 1);
-    assert_eq!(analysis.pages[0].text_objects.len(), 4);
+    assert_eq!(text_objects(&analysis.pages[0]).len(), 4);
 
     let runs = first_page_runs(&analysis);
     let texts: Vec<&str> = runs.iter().map(|run| run.text.as_str()).collect();
@@ -180,28 +205,23 @@ fn encodings_pdf_parses_without_errors() {
 fn composite_pdf_parses_without_errors() {
     let analysis = analyze(COMPOSITE);
     assert_clean(&analysis, 2);
-    assert_eq!(analysis.pages[0].text_objects.len(), 3);
-    assert_eq!(analysis.pages[1].text_objects.len(), 2);
+    assert_eq!(text_objects(&analysis.pages[0]).len(), 3);
+    assert_eq!(text_objects(&analysis.pages[1]).len(), 2);
 
     let texts: Vec<&str> = analysis
         .pages
         .iter()
-        .flat_map(|page| &page.text_objects)
-        .flat_map(|object| &object.runs)
+        .flat_map(|page| &page.runs)
         .map(|run| run.text.as_str())
         .collect();
     assert_eq!(texts, ["ABCDE\u{FFFD}", "AあA", "A A", "XY", "YY"]);
 
     // Page two is vertical: its runs advance downwards, along the same x.
-    for run in analysis.pages[1]
-        .text_objects
-        .iter()
-        .flat_map(|object| &object.runs)
-    {
+    for run in &analysis.pages[1].runs {
         assert!(run.end.y < run.start.y, "{run:?}");
         assert_eq!(run.end.x, run.start.x, "{run:?}");
     }
-    let run = &analysis.pages[0].text_objects[0].runs[0];
+    let run = &analysis.pages[0].runs[0];
     assert_eq!(run.font_kind, Some(FontKind::Composite));
 }
 
@@ -225,7 +245,7 @@ fn kerned_pdf_first_line_spreads_across_its_width() {
     let width = line[line.len() - 1][2] - line[0][0];
 
     let analysis = analyze(KERNED);
-    let runs = &analysis.pages[0].text_objects[0].runs;
+    let runs = &text_objects(&analysis.pages[0])[0];
     assert_eq!(runs.len(), line.len());
 
     assert!(
@@ -243,7 +263,7 @@ fn kerned_pdf_first_line_spreads_across_its_width() {
 #[test]
 fn kerned_pdf_runs_name_their_font() {
     let analysis = analyze(KERNED);
-    let run = &analysis.pages[0].text_objects[0].runs[0];
+    let run = &analysis.pages[0].runs[0];
 
     assert_eq!(run.font, "F1");
     assert_eq!(run.font_kind, Some(FontKind::Simple));
@@ -291,25 +311,24 @@ fn run_fields_round_trip_through_json() {
             },
             media_box_defaulted: true,
             user_unit: 1.0,
-            text_objects: vec![TextObject {
-                runs: vec![Run {
+            runs: vec![Run {
+                start: Point { x: 1.0, y: 2.0 },
+                end: Point { x: 3.0, y: 2.0 },
+                font: "F1".into(),
+                font_kind: Some(FontKind::Simple),
+                base_font: Some("Helvetica".into()),
+                size: 12.0,
+                up: Point { x: 0.0, y: 12.0 },
+                across: Point { x: 12.0, y: 0.0 },
+                text: "A".into(),
+                bytes: "41".into(),
+                characters: vec![Character {
+                    code: 65,
                     start: Point { x: 1.0, y: 2.0 },
                     end: Point { x: 3.0, y: 2.0 },
-                    font: "F1".into(),
-                    font_kind: Some(FontKind::Simple),
-                    base_font: Some("Helvetica".into()),
-                    size: 12.0,
-                    up: Point { x: 0.0, y: 12.0 },
-                    across: Point { x: 12.0, y: 0.0 },
-                    text: "A".into(),
-                    bytes: "41".into(),
-                    characters: vec![Character {
-                        code: 65,
-                        start: Point { x: 1.0, y: 2.0 },
-                        end: Point { x: 3.0, y: 2.0 },
-                        text: Some("A".into()),
-                    }],
+                    text: Some("A".into()),
                 }],
+                text_object: 0,
             }],
             error: Some(StageError {
                 stage: Stage::TextObject,
@@ -327,8 +346,8 @@ fn run_fields_round_trip_through_json() {
         "media_box",
         "media_box_defaulted",
         "user_unit",
-        "text_objects",
         "runs",
+        "text_object",
         "bytes",
         "characters",
         "code",
@@ -342,38 +361,6 @@ fn run_fields_round_trip_through_json() {
     }
 }
 
-/// A one-page PDF showing `content` with `F1`, a Helvetica with no widths.
-fn single_page(content: &str) -> Vec<u8> {
-    let objects = [
-        "<</Type/Catalog/Pages 2 0 R>>".to_string(),
-        "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_string(),
-        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]\
-          /Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>"
-            .to_string(),
-        format!(
-            "<</Length {}>>\nstream\n{content}\nendstream",
-            content.len()
-        ),
-        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_string(),
-    ];
-    let mut pdf = String::from("%PDF-1.7\n");
-    let mut offsets = Vec::new();
-    for (i, object) in objects.iter().enumerate() {
-        offsets.push(pdf.len());
-        pdf += &format!("{} 0 obj\n{object}\nendobj\n", i + 1);
-    }
-    let xref = pdf.len();
-    pdf += &format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
-    for offset in offsets {
-        pdf += &format!("{offset:010} 00000 n \n");
-    }
-    pdf += &format!(
-        "trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n",
-        objects.len() + 1
-    );
-    pdf.into_bytes()
-}
-
 #[test]
 fn run_carries_the_font_size_as_drawn() {
     // `1 Tf` scaled by `Tm`, as many producers write it: the glyphs are 26 tall.
@@ -381,7 +368,7 @@ fn run_carries_the_font_size_as_drawn() {
         "BT /F1 1 Tf 50 Tz 26 0 0 26 70.8 741.7 Tm (Sommaire) Tj ET",
     ));
     assert_eq!(analysis.pages[0].error, None);
-    let run = &analysis.pages[0].text_objects[0].runs[0];
+    let run = &analysis.pages[0].runs[0];
 
     assert_eq!(run.size, 1.0);
     assert_eq!(run.up, Point { x: 0.0, y: 26.0 });

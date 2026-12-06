@@ -31,9 +31,52 @@
 //! # assert!(!page_texts(&bytes)?.concat().is_empty());
 //! # Ok::<(), livre::Error>(())
 //! ```
+//!
+//! # Measures
+//!
+//! Each line and paragraph keeps what the rule measured at its boundaries, the same values
+//! the grouping decided with. [`Line::before`] and [`Paragraph::before`] say what precedes
+//! it: [`Boundary::First`] on the page's first, [`Boundary::Unmeasurable`] when either side
+//! has no drawn size, otherwise the [`RunGap`] or [`LineStep`] measured there.
+//! [`Line::joints`] and [`Paragraph::joints`] hold the measures where the rule joined.
+//! [`RunGap::failed`] and [`LineStep::failed`] list the conditions a measure fails under
+//! given thresholds: never empty on a measured `before`, always empty on a joint.
+//!
+//! ```
+//! use livre::InMemoryDocument;
+//! use livre_layout::{group, Boundary, ParagraphCondition, Thresholds};
+//!
+//! /// Each paragraph of the PDF in `bytes` that a measured break starts: its first line,
+//! /// and the conditions of the paragraph rule that break failed.
+//! fn breaks(bytes: &[u8]) -> Result<Vec<(String, Vec<ParagraphCondition>)>, livre::Error> {
+//!     let doc = InMemoryDocument::from_bytes(bytes)?;
+//!     let thresholds = Thresholds::default();
+//!     let mut breaks = Vec::new();
+//!     for page in doc.pages()? {
+//!         let text = page.text(&doc)?;
+//!         let runs = text.runs().collect::<Result<Vec<_>, _>>()?;
+//!         for paragraph in group(&runs, text.fonts(), &thresholds) {
+//!             if let Boundary::Measured(step) = paragraph.before {
+//!                 let first = paragraph.lines[0].text.clone();
+//!                 breaks.push((first, step.failed(&thresholds)));
+//!             }
+//!         }
+//!     }
+//!     Ok(breaks)
+//! }
+//! # let bytes = std::fs::read("../livre/tests/resources/letter.pdf").unwrap();
+//! # let breaks = breaks(&bytes)?;
+//! # assert!(!breaks.is_empty());
+//! # assert!(breaks.iter().all(|(_, failed)| !failed.is_empty()));
+//! # Ok::<(), livre::Error>(())
+//! ```
+//!
+//! A [`LineStep`] also gives the values themselves, `along`, `below` and `size`, as
+//! fractions of the earlier line's drawn size, signed: how far a break missed, or how close
+//! a join came.
 
-// The crate's README and the repository's README copy the example above, the one compiled:
-// change it here first.
+// The crate's README copies the two examples above, and the repository's README the first:
+// they are the ones compiled, so change them here first.
 #![forbid(unsafe_code)]
 
 mod boundary;
@@ -56,6 +99,18 @@ pub use paragraphs::{paragraphs, LineStep, Paragraph, ParagraphCondition};
 /// fields are fractions of that size, so they hold whatever the page's units and orientation.
 ///
 /// The defaults are starting values, to be tuned on real documents, not settled ones.
+///
+/// The struct is `#[non_exhaustive]`, so other values start from the defaults and are
+/// assigned field by field:
+///
+/// ```
+/// use livre_layout::Thresholds;
+///
+/// let mut thresholds = Thresholds::default();
+/// thresholds.alignment_tolerance = 0.8;
+/// thresholds.max_leading = 2.6;
+/// # assert_ne!(thresholds, Thresholds::default());
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Thresholds {

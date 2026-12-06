@@ -13,221 +13,765 @@
     <script type="module" src="app.js"></script>
   </head>
   <body
-    class="flex min-h-dvh flex-col bg-zinc-100 font-sans text-sm text-zinc-700 antialiased lg:h-dvh dark:bg-zinc-950 dark:text-zinc-300"
+    data-tab="page"
+    class="flex h-dvh flex-col bg-zinc-100 font-sans text-sm text-zinc-700 antialiased dark:bg-zinc-950 dark:text-zinc-300"
   >
     <header
-      class="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-zinc-200 bg-white/80 px-4 py-2.5 backdrop-blur xl:h-14 xl:flex-nowrap xl:py-0 dark:border-white/5 dark:bg-zinc-900/80"
+      class="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-3 border-b border-zinc-200 bg-white/80 px-3 backdrop-blur lg:h-14 lg:gap-4 lg:px-4 dark:border-white/5 dark:bg-zinc-900/80"
     >
-      <h1><img src="banner.svg" alt="livre" width="86" height="32" class="h-8 w-auto" /></h1>
+      <h1 class="shrink-0">
+        <img src="banner.svg" alt="livre" width="86" height="32" class="h-8 w-auto" />
+      </h1>
       <span class="h-5 w-px bg-zinc-200 dark:bg-white/10" aria-hidden="true"></span>
 
-      <div class="relative">
-        <label for="fixture" class="sr-only">Document</label>
-        <select
-          id="fixture"
-          class="chip max-w-72 appearance-none truncate py-1.5 pr-8 pl-3 text-zinc-800 dark:text-zinc-200"
-        >
-          <optgroup label="Samples">
-            <option value="text.pdf">text.pdf</option>
-            <option value="text-xref-stream.pdf">text-xref-stream.pdf</option>
-            <option value="font-before-bt.pdf">font-before-bt.pdf</option>
-            <option value="kerned.pdf">kerned.pdf</option>
-            <option value="encodings.pdf">encodings.pdf</option>
-            <option value="composite.pdf">composite.pdf</option>
-            <option value="text-aes-128.pdf">text-aes-128.pdf</option>
-            <option value="layout.pdf">layout.pdf</option>
-          </optgroup>
-          <!-- The files and links the visitor opened, filled by the script. -->
-          <optgroup id="opened" label="Opened" hidden></optgroup>
-        </select>
-        <span
-          class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-zinc-400 dark:text-zinc-500"
-          aria-hidden="true"
-          >▾</span
-        >
-      </div>
-      <button
-        id="open"
-        type="button"
-        class="rounded-lg bg-zinc-900 px-3 py-1.5 whitespace-nowrap font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 dark:focus-visible:outline-white"
+      <!-- The document control. Its menu lists every way to open a document; "Open…" is the shortcut to a file. -->
+      <div
+        id="document"
+        class="flex h-9 min-w-0 flex-1 items-stretch rounded-lg lg:relative lg:flex-[0_1_430px] lg:bg-white lg:shadow-xs lg:ring-1 lg:ring-zinc-300 lg:has-aria-expanded:ring-2 lg:has-aria-expanded:ring-zinc-400 dark:lg:bg-white/5 dark:lg:ring-white/15 dark:lg:has-aria-expanded:ring-white/30"
       >
-        Open PDF…
-      </button>
-      <input id="file" type="file" accept="application/pdf,.pdf" class="sr-only" tabindex="-1" />
-
-      <!-- The browser fetches the link itself: it works only if the host allows cross-origin requests. -->
-      <form
-        id="url-form"
-        class="chip flex items-center has-focus-visible:ring-zinc-400 dark:has-focus-visible:ring-white/30"
-      >
-        <label for="url" class="sr-only">PDF link</label>
-        <input
-          id="url"
-          type="url"
-          required
-          placeholder="or paste a link to a PDF"
-          class="w-52 bg-transparent py-1.5 pl-3 text-zinc-800 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-200 dark:placeholder:text-zinc-500"
-        />
         <button
-          id="url-load"
-          type="submit"
-          class="px-3 py-1.5 font-medium text-zinc-500 hover:text-zinc-950 disabled:opacity-60 dark:hover:text-white"
-        >
-          Load
-        </button>
-      </form>
-
-      <nav class="chip flex items-center xl:mx-auto" aria-label="Pages">
-        <button id="prev" type="button" class="pager-button" aria-label="Previous page" disabled>
-          ‹
-        </button>
-        <label class="flex items-center gap-1.5 px-1 tabular-nums">
-          Page
-          <input
-            id="page"
-            type="number"
-            min="1"
-            value="1"
-            inputmode="numeric"
-            disabled
-            class="w-10 rounded-md bg-transparent px-1 py-0.5 text-center font-medium text-zinc-950 [appearance:textfield] focus:bg-zinc-100 focus:outline-none disabled:opacity-60 dark:text-white dark:focus:bg-white/10 [&::-webkit-inner-spin-button]:appearance-none"
-          />
-          of <output id="total">0</output>
-        </label>
-        <button id="next" type="button" class="pager-button" aria-label="Next page" disabled>
-          ›
-        </button>
-      </nav>
-
-      <div class="chip flex items-center" role="group" aria-label="Zoom">
-        <button id="zoom-out" type="button" class="pager-button" aria-label="Zoom out">−</button>
-        <button
-          id="zoom-reset"
+          id="document-button"
           type="button"
-          class="w-12 py-1.5 text-center font-medium text-zinc-950 tabular-nums hover:text-zinc-600 dark:text-white dark:hover:text-zinc-300"
-          title="Fit to width"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="document-menu"
+          class="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 lg:rounded-r-none text-left hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 aria-expanded:bg-zinc-100 dark:hover:bg-white/5 dark:aria-expanded:bg-white/5"
         >
-          100%
+          <svg
+            viewBox="0 0 16 16"
+            width="15"
+            height="15"
+            class="shrink-0 text-zinc-600 max-lg:hidden dark:text-zinc-400"
+            aria-hidden="true"
+          >
+            <path
+              d="M4 1.5h5L12.5 5v9.5h-8.5z M9 1.5V5h3.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="sr-only">Document:</span>
+          <span
+            id="document-name"
+            class="min-w-0 truncate font-semibold text-zinc-900 max-lg:font-normal max-lg:text-zinc-700 dark:text-zinc-100 dark:max-lg:text-zinc-300"
+            >layout.pdf</span
+          >
+          <span
+            id="document-description"
+            class="min-w-0 flex-1 truncate text-zinc-600 max-lg:hidden dark:text-zinc-400"
+            >paragraphs, indents, columns</span
+          >
+          <svg
+            viewBox="0 0 12 12"
+            width="11"
+            height="11"
+            class="shrink-0 text-zinc-600 dark:text-zinc-400"
+            aria-hidden="true"
+          >
+            <path
+              d="M2.5 4.5 6 8l3.5-3.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
         </button>
-        <button id="zoom-in" type="button" class="pager-button" aria-label="Zoom in">+</button>
-      </div>
+        <button
+          id="open"
+          type="button"
+          title="Open a PDF from this device"
+          class="shrink-0 rounded-r-lg border-l max-lg:hidden border-zinc-200 px-3 font-medium whitespace-nowrap text-zinc-800 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/5"
+        >
+          Open…
+        </button>
+        <input id="file" type="file" accept="application/pdf,.pdf" class="sr-only" tabindex="-1" />
 
-      <fieldset class="chip flex items-center gap-1 p-1">
-        <legend class="sr-only">Layers</legend>
-        <!-- Real checkboxes, styled through their label: the toggle logic reads `checked`. -->
-        <label
-          class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
-          title="livre: where each string starts and ends"
+        <!-- Positioned over the page: opening it moves nothing. -->
+        <div
+          id="document-menu"
+          hidden
+          class="absolute top-full left-0 z-20 mt-1.5 w-full min-w-80 rounded-xl max-lg:mt-px max-lg:min-w-0 max-lg:rounded-t-none bg-white p-1.5 shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-white/10"
         >
-          <input id="layer-livre" type="checkbox" class="peer sr-only" checked />
-          <span
-            class="size-2 rounded-full ring-1 ring-livre peer-checked:bg-livre"
-            aria-hidden="true"
-          ></span>
-          livre
-        </label>
-        <label
-          class="layer-chip has-checked:bg-pdfjs/10 has-checked:text-blue-700 has-checked:ring-pdfjs/40 dark:has-checked:bg-pdfjs/15 dark:has-checked:text-blue-300"
-          title="pdf.js: where the text really is"
-        >
-          <input id="layer-pdfjs" type="checkbox" class="peer sr-only" />
-          <span
-            class="size-2 rounded-full ring-1 ring-pdfjs peer-checked:bg-pdfjs"
-            aria-hidden="true"
-          ></span>
-          pdf.js
-        </label>
-      </fieldset>
+          <div role="menu" aria-label="Documents" class="max-h-[60vh] overflow-y-auto">
+            <div role="group" aria-labelledby="menu-samples">
+              <div id="menu-samples" class="menu-heading">Samples</div>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="true"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="layout.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">layout.pdf</span>
+                <span class="menu-description" data-description>paragraphs, indents, columns</span>
+              </button>
+            </div>
+            <div role="group" aria-labelledby="menu-fixtures">
+              <div
+                id="menu-fixtures"
+                class="px-2 pt-2 pb-0.5 text-xs text-zinc-600 dark:text-zinc-400"
+              >
+                Parser fixtures
+              </div>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="text.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">text.pdf</span>
+                <span class="menu-description" data-description>a short page of plain text</span>
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="text-xref-stream.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">text-xref-stream.pdf</span>
+                <span class="menu-description" data-description
+                  >the same page, rewritten with object streams</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="font-before-bt.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">font-before-bt.pdf</span>
+                <span class="menu-description" data-description
+                  >a font set once, reused across text objects</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="kerned.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">kerned.pdf</span>
+                <span class="menu-description" data-description
+                  >kerning, character and word spacing, scaling</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="encodings.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">encodings.pdf</span>
+                <span class="menu-description" data-description
+                  >four ways to decode a font's bytes</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="composite.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">composite.pdf</span>
+                <span class="menu-description" data-description
+                  >two-byte fonts, horizontal and vertical</span
+                >
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-sample="text-aes-128.pdf"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="shrink-0 font-medium">text-aes-128.pdf</span>
+                <span class="menu-description" data-description
+                  >an encrypted copy of text.pdf (AES-128)</span
+                >
+              </button>
+            </div>
+            <!-- The files and links the visitor opened, filled by the script. -->
+            <div id="opened" role="group" aria-labelledby="menu-opened" hidden>
+              <div id="menu-opened" class="menu-heading">Opened</div>
+              <div id="opened-entries"></div>
+            </div>
+            <div role="separator" class="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10"></div>
+            <button id="choose-file" type="button" role="menuitem" tabindex="-1" class="menu-item">
+              <span class="menu-tick" aria-hidden="true"></span>
+              Choose a file…
+            </button>
+          </div>
+
+          <!-- The browser fetches the link itself: it works only if the host allows cross-origin requests. -->
+          <form id="url-form" class="flex items-center gap-1.5 px-1 pt-1">
+            <label for="url" class="sr-only">PDF link</label>
+            <input
+              id="url"
+              type="url"
+              required
+              placeholder="Paste a link to a PDF"
+              class="min-w-0 flex-1 rounded-md bg-zinc-100 px-2.5 py-1.5 text-zinc-800 ring-1 ring-zinc-200 placeholder:text-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:bg-white/5 dark:text-zinc-200 dark:ring-white/10 dark:placeholder:text-zinc-400 dark:focus-visible:ring-white/30"
+            />
+            <button
+              id="url-load"
+              type="submit"
+              class="rounded-md px-3 py-1.5 font-medium whitespace-nowrap text-zinc-800 ring-1 ring-zinc-200 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 disabled:opacity-60 dark:text-zinc-200 dark:ring-white/10 dark:hover:bg-white/5"
+            >
+              Load
+            </button>
+          </form>
+          <p class="px-2 pt-2 pb-1 text-xs text-zinc-600 dark:text-zinc-400">
+            Drop a PDF anywhere · it never leaves your browser
+          </p>
+        </div>
+      </div>
 
       <a
         href="https://github.com/bdura/livre"
-        class="text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+        class="ml-auto shrink-0 rounded-md whitespace-nowrap text-zinc-600 max-lg:hidden hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-zinc-400 dark:hover:text-white"
         >GitHub ↗</a
       >
+
+      <!-- Below 1024px, what the bar has no room for: the layers, the copy, GitHub, the version. -->
+      <div id="more" class="relative shrink-0 lg:hidden">
+        <button
+          id="more-button"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="more-menu"
+          aria-label="More"
+          class="flex size-9 items-center justify-center rounded-lg text-lg leading-none text-zinc-700 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-400 aria-expanded:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-white/5 dark:aria-expanded:bg-white/5"
+        >
+          ⋯
+        </button>
+        <div
+          id="more-menu"
+          hidden
+          class="absolute top-full right-0 z-20 mt-1.5 w-64 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-white/10"
+        >
+          <div role="menu" aria-label="More">
+            <div role="group" aria-labelledby="more-layers">
+              <div id="more-layers" class="menu-heading">Layers</div>
+              <!-- The strip's layer checkboxes, which the script keeps in step with these. -->
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked="true"
+                tabindex="-1"
+                class="menu-item"
+                data-keep-open
+                data-layer="layer-livre"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="size-2 shrink-0 rounded-full bg-livre" aria-hidden="true"></span>
+                <span class="shrink-0 font-medium">livre</span>
+                <span class="menu-description">where each string starts and ends</span>
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked="false"
+                tabindex="-1"
+                class="menu-item"
+                data-keep-open
+                data-layer="layer-pdfjs"
+              >
+                <span class="menu-tick" aria-hidden="true">✓</span>
+                <span class="size-2 shrink-0 rounded-full bg-pdfjs" aria-hidden="true"></span>
+                <span class="shrink-0 font-medium">pdf.js</span>
+                <span class="menu-description">where the text really is</span>
+              </button>
+            </div>
+            <div role="separator" class="mx-2 my-1.5 h-px bg-zinc-200 dark:bg-white/10"></div>
+            <button
+              id="more-copy"
+              type="button"
+              role="menuitem"
+              tabindex="-1"
+              class="menu-item"
+              data-keep-open
+            >
+              <span class="menu-tick" aria-hidden="true"></span>
+              <span id="more-copy-label">Copy page text</span>
+            </button>
+            <a
+              href="https://github.com/bdura/livre"
+              role="menuitem"
+              tabindex="-1"
+              class="menu-item"
+            >
+              <span class="menu-tick" aria-hidden="true"></span>
+              GitHub ↗
+            </a>
+          </div>
+          <p
+            id="more-version"
+            class="truncate px-2 pt-2 pb-1 font-mono text-[11px] text-zinc-600 dark:text-zinc-400"
+          >
+            livre
+          </p>
+        </div>
+      </div>
     </header>
+
+    <!-- Below 1024px, one view at a time under the bar, the level beside them; the script
+         sets the body's `data-tab`, which the stylesheet reads. -->
+    <div
+      class="flex h-11 shrink-0 items-center gap-2 border-b border-zinc-200 bg-white px-3 lg:hidden dark:border-white/5 dark:bg-zinc-900"
+    >
+      <div id="tabs" role="tablist" aria-label="View" class="flex items-center gap-1">
+        <button
+          id="tab-page"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="dropzone"
+          data-shows="page"
+          class="view-tab"
+        >
+          Page
+        </button>
+        <button
+          id="tab-text"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="text-pane"
+          tabindex="-1"
+          data-shows="text"
+          class="view-tab"
+        >
+          Text
+        </button>
+        <button
+          id="tab-thresholds"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="thresholds-pane"
+          tabindex="-1"
+          data-shows="thresholds"
+          class="view-tab"
+        >
+          Thresholds
+        </button>
+      </div>
+      <!-- The strip's level radios, in short: the script keeps the two sets in step. -->
+      <fieldset class="chip ml-auto flex shrink-0 items-center gap-0.5 p-0.5">
+        <legend class="sr-only">Level</legend>
+        <label
+          class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+        >
+          <input type="radio" name="level-compact" value="runs" aria-label="runs" class="sr-only" />
+          run
+        </label>
+        <label
+          class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+        >
+          <input
+            type="radio"
+            name="level-compact"
+            value="lines"
+            aria-label="lines"
+            class="sr-only"
+          />
+          line
+        </label>
+        <label
+          class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+        >
+          <input
+            type="radio"
+            name="level-compact"
+            value="paragraphs"
+            aria-label="paragraphs"
+            class="sr-only"
+            checked
+          />
+          para
+        </label>
+      </fieldset>
+    </div>
 
     <section id="banners" aria-live="polite"></section>
 
-    <div class="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
+    <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
       <main
         id="dropzone"
-        class="relative flex min-w-0 flex-1 flex-col outline-2 -outline-offset-8 outline-transparent transition-colors data-dragging:bg-livre/5 data-dragging:outline-dashed data-dragging:outline-livre lg:min-h-0"
+        data-tab-panel="page"
+        class="@container relative flex min-h-0 min-w-0 flex-1 flex-col outline-2 -outline-offset-8 outline-transparent transition-colors data-dragging:bg-livre/5 data-dragging:outline-dashed data-dragging:outline-livre"
       >
-        <!-- Scrolls a zoomed page; bounded below 1024px so the inspector stays a scroll away. -->
+        <!-- The page's controls, outside the viewer's scroll. Three zones: zoom, the pager
+             centred over the page while the right zone leaves it room, level and layers. A page
+             area too narrow for one row (a wide panel, a phone) wraps them, centred. -->
         <div
-          id="viewer"
-          class="max-h-[70vh] overflow-auto p-4 sm:p-8 lg:max-h-none lg:min-h-0 lg:flex-1"
+          id="page-strip"
+          class="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-1.5 whitespace-nowrap @min-[40.5rem]:grid @min-[40.5rem]:grid-cols-[1fr_auto_1fr] dark:border-white/5 dark:bg-zinc-900/60"
         >
+          <div
+            class="chip flex items-center justify-self-start max-lg:hidden"
+            role="group"
+            aria-label="Zoom"
+          >
+            <button id="zoom-out" type="button" class="pager-button" aria-label="Zoom out">
+              −
+            </button>
+            <button
+              id="zoom-reset"
+              type="button"
+              class="w-12 rounded-md py-1 text-center font-medium text-zinc-950 tabular-nums hover:text-zinc-600 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-white dark:hover:text-zinc-300"
+              title="Fit to width"
+            >
+              100%
+            </button>
+            <button id="zoom-in" type="button" class="pager-button" aria-label="Zoom in">+</button>
+          </div>
+
+          <nav class="chip flex items-center" aria-label="Pages">
+            <button
+              id="prev"
+              type="button"
+              class="pager-button"
+              aria-label="Previous page"
+              disabled
+            >
+              ‹
+            </button>
+            <label
+              class="flex items-center gap-1.5 px-1 text-zinc-600 tabular-nums dark:text-zinc-400"
+            >
+              Page
+              <input
+                id="page"
+                type="number"
+                min="1"
+                value="1"
+                inputmode="numeric"
+                disabled
+                class="w-10 rounded-md bg-white px-1 py-0.5 text-center font-semibold text-zinc-950 shadow-[inset_0_1px_2px_rgb(0_0_0/0.08)] ring-1 ring-zinc-300 [appearance:textfield] ring-inset focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500 disabled:opacity-60 dark:bg-zinc-950 dark:text-white dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.5)] dark:ring-white/20 dark:focus-visible:ring-white/50 [&::-webkit-inner-spin-button]:appearance-none"
+              />
+              of
+              <output id="total" class="font-medium text-zinc-950 dark:text-white">0</output>
+            </label>
+            <button id="next" type="button" class="pager-button" aria-label="Next page" disabled>
+              ›
+            </button>
+          </nav>
+
+          <div class="flex items-center gap-2 justify-self-end max-lg:hidden">
+            <!-- What livre's layer outlines on the page. Real radios, styled through their label. -->
+            <fieldset class="chip flex items-center gap-0.5 p-0.5">
+              <legend class="sr-only">Level</legend>
+              <label
+                class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+                title="Outline each run: a string shown at once"
+              >
+                <input type="radio" name="level" value="runs" class="sr-only" />
+                runs
+              </label>
+              <label
+                class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+                title="Outline each line livre-layout groups the runs into"
+              >
+                <input type="radio" name="level" value="lines" class="sr-only" />
+                lines
+              </label>
+              <label
+                class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+                title="Outline each paragraph livre-layout groups the lines into"
+              >
+                <input type="radio" name="level" value="paragraphs" class="sr-only" checked />
+                paragraphs
+              </label>
+            </fieldset>
+
+            <fieldset class="chip flex items-center gap-0.5 p-0.5">
+              <legend class="sr-only">Layers</legend>
+              <!-- Real checkboxes, styled through their label: the toggle logic reads `checked`. -->
+              <label
+                class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+                title="livre: where each string starts and ends"
+              >
+                <input id="layer-livre" type="checkbox" class="peer sr-only" checked />
+                <span
+                  class="size-2 rounded-full ring-1 ring-livre peer-checked:bg-livre"
+                  aria-hidden="true"
+                ></span>
+                livre
+              </label>
+              <label
+                class="layer-chip has-checked:bg-pdfjs/10 has-checked:text-blue-700 has-checked:ring-pdfjs/40 dark:has-checked:bg-pdfjs/15 dark:has-checked:text-blue-300"
+                title="pdf.js: where the text really is"
+              >
+                <input id="layer-pdfjs" type="checkbox" class="peer sr-only" />
+                <span
+                  class="size-2 rounded-full ring-1 ring-pdfjs peer-checked:bg-pdfjs"
+                  aria-hidden="true"
+                ></span>
+                pdf.js
+              </label>
+            </fieldset>
+          </div>
+        </div>
+
+        <!-- Scrolls a zoomed page. -->
+        <div id="viewer" class="min-h-0 flex-1 overflow-auto p-4 sm:p-8">
           <div
             class="sheet relative mx-auto w-fit bg-white shadow-2xl shadow-black/20 ring-1 ring-black/5 dark:shadow-black/50"
           >
             <canvas id="canvas" class="block"></canvas>
             <svg id="overlay" class="overlay" xmlns="http://www.w3.org/2000/svg"></svg>
           </div>
-          <p class="mt-4 text-center text-xs text-zinc-400 dark:text-zinc-600">
+          <p class="mt-4 text-center text-xs text-zinc-600 max-lg:hidden dark:text-zinc-400">
             Drop a PDF anywhere here · it never leaves your browser
           </p>
         </div>
+
+        <!-- The zoom, shown for two seconds after it changes. Over the viewer's corner, out
+             of the flow, so it moves nothing; opaque, so it reads over any page. -->
+        <output
+          id="zoom-label"
+          aria-live="polite"
+          class="pointer-events-none absolute right-5 bottom-5 rounded-md bg-zinc-900 px-2 py-1 text-sm font-medium text-white tabular-nums opacity-0 shadow-lg ring-1 ring-black/10 transition-opacity duration-300 data-shown:opacity-100 dark:bg-zinc-100 dark:text-zinc-950"
+        ></output>
       </main>
 
+      <!-- Resizes the panel: a 9px hit area over the panel's border that takes no room, its
+           3px line drawn on hover, focus or drag. The script keeps the aria values. -->
+      <div
+        id="panel-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the panel"
+        aria-controls="panel"
+        aria-valuemin="260"
+        aria-valuemax="884"
+        aria-valuenow="360"
+        tabindex="0"
+        title="Drag to resize · double-click to reset"
+        class="relative z-10 -mr-[5px] -ml-[4px] hidden w-[9px] shrink-0 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-[3px] after:w-[3px] after:rounded-sm hover:after:bg-livre focus-visible:after:bg-livre data-dragging:after:bg-livre lg:block"
+      ></div>
+
       <aside
-        class="flex w-full shrink-0 flex-col border-t border-zinc-200 bg-white lg:w-[360px] lg:border-t-0 lg:border-l dark:border-white/5 dark:bg-zinc-900/50"
+        id="panel"
+        class="flex w-full shrink-0 flex-col border-t border-zinc-200 bg-white lg:w-[var(--panel-width,360px)] lg:border-t-0 lg:border-l dark:border-white/5 dark:bg-zinc-900/50"
         aria-label="Inspector"
       >
-        <div role="tablist" class="flex gap-4 border-b border-zinc-200 px-4 dark:border-white/5">
+        <!-- livre-layout's thresholds, one row each, built by the script from its table.
+             Shown at every level: the line thresholds decide the guessed spaces too. Closed,
+             one line naming the changed values; the header's button opens the rows. -->
+        <fieldset
+          id="thresholds-pane"
+          data-tab-panel="thresholds"
+          class="border-b border-zinc-200 px-4 py-2 dark:border-white/5"
+          aria-label="Thresholds"
+        >
+          <legend class="float-left flex h-6 w-full items-center gap-2">
+            <button
+              id="thresholds-toggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="thresholds"
+              class="group flex min-w-0 flex-1 items-center gap-1.5 rounded-md text-left text-xs focus-visible:outline-2 focus-visible:outline-zinc-400"
+            >
+              <svg
+                class="size-3 shrink-0 text-zinc-600 group-aria-expanded:rotate-90 dark:text-zinc-400"
+                viewBox="0 0 12 12"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M4 2.5 8.5 6 4 9.5z" />
+              </svg>
+              <span
+                class="font-medium text-zinc-700 group-hover:text-zinc-950 dark:text-zinc-300 dark:group-hover:text-white"
+                >Thresholds</span
+              >
+              <span
+                id="thresholds-summary"
+                class="min-w-0 truncate text-zinc-600 tabular-nums dark:text-zinc-400"
+                >defaults</span
+              >
+            </button>
+            <button
+              id="thresholds-reset"
+              type="button"
+              title="Put every threshold back to livre-layout's default"
+              class="shrink-0 rounded-md px-2 py-0.5 text-xs text-zinc-600 ring-1 ring-zinc-200 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-zinc-400 dark:ring-white/10 dark:hover:text-white"
+              hidden
+            >
+              Reset all
+            </button>
+            <!-- The labels share one grid cell, so the widest sets the button's width. -->
+            <button
+              id="thresholds-copy"
+              type="button"
+              title="Copy the changed values as Rust, for livre-layout"
+              class="shrink-0 rounded-md px-2 py-0.5 text-xs text-zinc-600 ring-1 ring-zinc-200 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-zinc-400 dark:ring-white/10 dark:hover:text-white"
+              hidden
+            >
+              <span class="grid">
+                <span data-copy-label class="col-start-1 row-start-1">Copy as Rust</span>
+                <span class="invisible col-start-1 row-start-1" aria-hidden="true">Copied</span>
+              </span>
+            </button>
+          </legend>
+          <!-- Shown, selected, when the browser refuses the clipboard to the copy button. -->
+          <textarea
+            id="thresholds-snippet"
+            readonly
+            aria-label="The thresholds as Rust"
+            class="clear-both mt-1.5 w-full resize-none rounded-md bg-zinc-100 p-2 font-mono text-xs text-zinc-950 focus:outline-none dark:bg-white/5 dark:text-white"
+            hidden
+          ></textarea>
+          <div id="thresholds" class="clear-both space-y-2.5 pt-2 pb-1 text-xs" hidden></div>
+        </fieldset>
+
+        <div id="text-pane" data-tab-panel="text" class="relative flex min-h-0 flex-1 flex-col">
+          <!-- Copies the page's text in the selected level's format. Over the text's corner,
+               outside its scroll so it stays put; the rows beside it leave it room. The
+               three labels share one grid cell, so the widest sets the button's width. -->
           <button
+            id="text-copy"
             type="button"
-            role="tab"
-            id="tab-run"
-            aria-controls="panel-run"
-            aria-selected="true"
-            class="tab"
+            aria-label="Copy the page's text"
+            title="Copy the page's text, cut at the selected level"
+            class="absolute top-3 right-4 z-10 flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-xs text-zinc-600 ring-1 ring-zinc-200 focus-visible:outline-2 focus-visible:outline-zinc-400 enabled:hover:text-zinc-950 disabled:opacity-40 dark:bg-zinc-900 dark:text-zinc-400 dark:ring-white/10 dark:enabled:hover:text-white"
+            disabled
           >
-            Run
+            <svg
+              class="size-3.5"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+              <path
+                d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5"
+              />
+            </svg>
+            <span class="grid">
+              <span id="text-copy-label" class="col-start-1 row-start-1">Copy</span>
+              <span class="invisible col-start-1 row-start-1" aria-hidden="true">Copied</span>
+              <span class="invisible col-start-1 row-start-1" aria-hidden="true">Failed</span>
+            </span>
           </button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-objects"
-            aria-controls="panel-objects"
-            aria-selected="false"
-            class="tab"
-          >
-            Text objects <span id="objects-count" class="text-zinc-400 dark:text-zinc-600"></span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-json"
-            aria-controls="panel-json"
-            aria-selected="false"
-            class="tab"
-          >
-            JSON
-          </button>
+          <div class="min-h-0 flex-1 overflow-auto p-4">
+            <section id="panel-text" aria-label="Text" class="space-y-3">
+              <div class="space-y-1 pr-20">
+                <p id="text-count" class="text-xs text-zinc-600 tabular-nums dark:text-zinc-400">
+                  –
+                </p>
+                <!-- The page's breaks by failed condition: an entry hovered or focused marks
+                   the rules it counts. Filled by the script. -->
+                <p
+                  id="break-tally"
+                  class="flex flex-wrap items-center gap-1 text-xs text-zinc-600 tabular-nums dark:text-zinc-400"
+                  title="A break failing several conditions counts under each"
+                ></p>
+              </div>
+              <!-- The page's text as livre-layout groups it, cut at the selected level. -->
+              <div id="text" class="layout-text"></div>
+            </section>
+          </div>
         </div>
 
-        <div class="min-h-0 flex-1 overflow-auto p-4">
-          <section id="panel-run" role="tabpanel" aria-labelledby="tab-run" class="space-y-3">
-            <p id="run-empty" class="py-6 text-center text-zinc-400 dark:text-zinc-500">
-              Hover a marker on the page
+        <!-- The run or the boundary under the pointer or focus, or the pinned one. A box of
+             fixed height whatever it shows, so a hover never resizes the text above it. Sized
+             for a boundary's table at the paragraphs level: anything longer scrolls inside it. -->
+        <section
+          class="flex h-44 shrink-0 flex-col border-t lg:h-56 border-zinc-200 dark:border-white/5"
+          aria-label="Detail"
+          aria-live="polite"
+        >
+          <div
+            class="flex h-10 shrink-0 items-center gap-2 border-b border-zinc-200 pr-2 pl-4 dark:border-white/5"
+          >
+            <p
+              id="dock-title"
+              class="min-w-0 truncate text-xs text-zinc-600 data-shown:text-sm data-shown:font-medium data-shown:text-zinc-950 dark:text-zinc-400 dark:data-shown:text-white"
+            >
+              Hover or focus a run, a rule or a gap · click to pin
             </p>
-            <div id="run-details" class="card space-y-3 p-4" hidden>
-              <div class="flex items-start justify-between gap-2">
-                <div
-                  id="run-text"
-                  class="font-mono text-base break-all text-zinc-950 dark:text-white"
-                ></div>
-                <span
-                  id="run-pinned"
-                  class="shrink-0 rounded-md bg-livre/10 px-1.5 py-0.5 text-[11px] font-medium text-pink-700 dark:text-pink-300"
-                  hidden
-                  >Pinned</span
-                >
-              </div>
+            <span
+              id="dock-pinned"
+              class="shrink-0 rounded-md bg-livre/10 px-1.5 py-0.5 text-[11px] font-medium text-pink-700 dark:text-pink-300"
+              hidden
+              >Pinned</span
+            >
+            <!-- Invisible rather than hidden while nothing is pinned, so the header keeps its
+                 layout. The labels share one grid cell: "Copied" never widens the button. -->
+            <button
+              id="dock-copy"
+              type="button"
+              aria-label="Copy the pinned group's text"
+              title="Copy the pinned group's text, in the selected level's format"
+              class="invisible ml-auto flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-zinc-400 dark:hover:bg-white/5 dark:hover:text-white"
+            >
+              <span class="grid justify-items-end">
+                <span id="dock-copy-label" class="col-start-1 row-start-1"></span>
+                <span class="invisible col-start-1 row-start-1" aria-hidden="true">Copied</span>
+                <span class="invisible col-start-1 row-start-1" aria-hidden="true">Failed</span>
+              </span>
+              <svg
+                class="size-3.5"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                <path
+                  d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5"
+                />
+              </svg>
+            </button>
+          </div>
+          <div class="min-h-0 flex-1 overflow-auto px-4 py-3">
+            <!-- A rule between two groups, or a guessed space: what was measured, against what. -->
+            <div id="boundary-details" class="space-y-2" hidden>
+              <p id="boundary-label" class="font-mono text-xs text-pink-700 dark:text-pink-300"></p>
+              <table id="boundary-table" class="measure-table"></table>
+              <p id="boundary-note" class="text-xs text-zinc-600 dark:text-zinc-400"></p>
+            </div>
+            <div id="run-details" class="space-y-3" hidden>
+              <div
+                id="run-text"
+                class="font-mono text-base break-all text-zinc-950 dark:text-white"
+              ></div>
               <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-                <dt class="text-zinc-500">In</dt>
+                <dt class="text-zinc-600 dark:text-zinc-400">In</dt>
                 <dd class="text-zinc-800 dark:text-zinc-200">
+                  <!-- Hovered or focused, shows the text object's hull on the page. -->
                   <button
                     type="button"
                     id="run-object"
@@ -235,72 +779,43 @@
                   ></button
                   ><span id="run-place"></span>
                 </dd>
-                <dt class="text-zinc-500">Font</dt>
+                <dt class="text-zinc-600 dark:text-zinc-400">Font</dt>
                 <dd id="run-font" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
-                <dt class="text-zinc-500">Origin</dt>
+                <dt class="text-zinc-600 dark:text-zinc-400">Origin</dt>
                 <dd id="run-origin" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
-                <dt class="text-zinc-500">End</dt>
+                <dt class="text-zinc-600 dark:text-zinc-400">End</dt>
                 <dd id="run-end" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
-                <dt class="text-zinc-500">Bytes</dt>
+                <dt class="text-zinc-600 dark:text-zinc-400">Bytes</dt>
                 <dd
                   id="run-bytes"
                   class="font-mono break-all text-zinc-800 dark:text-zinc-200"
                 ></dd>
               </dl>
+              <!-- At the runs level, which has no rules: the gap before the run. -->
+              <div id="run-before" class="space-y-1.5" hidden>
+                <p class="text-[13px]">
+                  <span id="run-before-title" class="text-zinc-600 dark:text-zinc-400"></span>
+                  <span
+                    id="run-before-label"
+                    class="font-mono text-xs text-pink-700 dark:text-pink-300"
+                  ></span>
+                </p>
+                <table id="run-before-table" class="measure-table"></table>
+              </div>
             </div>
-            <p class="text-xs text-zinc-400 dark:text-zinc-500">
-              Click a marker to pin it, again to release it.
-            </p>
-          </section>
-
-          <section id="panel-objects" role="tabpanel" aria-labelledby="tab-objects" hidden>
-            <ol id="objects" class="space-y-1"></ol>
-          </section>
-
-          <section id="panel-json" role="tabpanel" aria-labelledby="tab-json" hidden>
-            <pre
-              id="json"
-              class="card overflow-auto p-3 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200"
-            ></pre>
-          </section>
-        </div>
-
-        <div
-          class="grid grid-cols-3 gap-2 border-t border-zinc-200 p-4 text-center dark:border-white/5"
-        >
-          <div class="card py-2">
-            <div
-              id="count-runs"
-              class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white"
-            >
-              –
-            </div>
-            <div class="text-[11px] text-zinc-500">runs</div>
           </div>
-          <div class="card py-2">
-            <div
-              id="count-objects"
-              class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white"
-            >
-              –
-            </div>
-            <div class="text-[11px] text-zinc-500">text objects</div>
-          </div>
-          <div class="card py-2">
-            <div
-              id="count-items"
-              class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white"
-            >
-              –
-            </div>
-            <div class="text-[11px] text-zinc-500">pdf.js items</div>
-          </div>
-        </div>
+        </section>
 
+        <!-- One line at any width: the version gives way first. -->
         <footer
-          class="border-t border-zinc-200 px-4 py-3 font-mono text-[11px] text-zinc-400 dark:border-white/5 dark:text-zinc-600"
+          class="hidden items-center lg:flex gap-3 border-t border-zinc-200 px-4 py-3 font-mono text-[11px] whitespace-nowrap text-zinc-600 dark:border-white/5 dark:text-zinc-400"
         >
-          <span id="version">livre</span>
+          <span class="shrink-0 tabular-nums">
+            <span title="Runs: strings shown at once"><span id="count-runs">–</span> runs</span> ·
+            <span title="Text objects"><span id="count-objects">–</span> objects</span> ·
+            <span title="pdf.js text items"><span id="count-items">–</span> items</span>
+          </span>
+          <span id="version" class="ml-auto min-w-0 truncate">livre</span>
         </footer>
       </aside>
     </div>

@@ -30,27 +30,75 @@
 }
 
 @utility layer-chip {
-  @apply flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-zinc-500 ring-1 ring-transparent select-none has-focus-visible:outline-2 has-focus-visible:outline-zinc-400 dark:text-zinc-400;
+  @apply flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-0.5 text-zinc-600 ring-1 ring-transparent select-none has-focus-visible:outline-2 has-focus-visible:outline-zinc-400 dark:text-zinc-400;
 }
 
 @utility pager-button {
-  @apply px-2.5 py-1.5 text-zinc-500 hover:text-zinc-950 disabled:text-zinc-300 disabled:hover:text-zinc-300 dark:hover:text-white dark:disabled:text-zinc-700 dark:disabled:hover:text-zinc-700;
+  @apply rounded-md px-2.5 py-1 text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 disabled:text-zinc-400 disabled:hover:text-zinc-400 dark:text-zinc-400 dark:hover:text-white dark:disabled:text-zinc-600 dark:disabled:hover:text-zinc-600;
 }
 
 @utility strip-action {
   @apply rounded-md px-2 py-0.5 whitespace-nowrap ring-1 ring-amber-400/60 hover:bg-amber-500/10 dark:ring-amber-500/30;
 }
 
-@utility tab {
-  @apply -mb-px border-b-2 border-transparent py-3 text-zinc-500 hover:text-zinc-800 aria-selected:border-zinc-900 aria-selected:text-zinc-950 dark:hover:text-zinc-200 dark:aria-selected:border-white dark:aria-selected:text-white;
+@utility view-tab {
+  @apply rounded-md px-2.5 py-1 font-medium text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 aria-selected:bg-zinc-100 aria-selected:text-zinc-950 dark:text-zinc-400 dark:hover:text-white dark:aria-selected:bg-white/10 dark:aria-selected:text-white;
+}
+
+/* The dock is outside every view, so it stays under each. Desktop shows every view. */
+@variant max-lg {
+  body[data-tab="page"] [data-tab-panel]:not([data-tab-panel="page"]),
+  body[data-tab="text"] [data-tab-panel]:not([data-tab-panel="text"]),
+  body[data-tab="thresholds"] [data-tab-panel]:not([data-tab-panel="thresholds"]) {
+    display: none;
+  }
+
+  /* Under the text or the thresholds, the panel takes the room the page leaves. */
+  body:not([data-tab="page"]) #panel {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  [data-tab-panel="thresholds"] {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+/* Named rather than inline class lists: the static menus share them with `renderOpened` in
+   app.ts, which builds the opened documents' entries by script. */
+
+@utility menu-item {
+  @apply flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-zinc-800 outline-none hover:bg-zinc-100 focus:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-zinc-400 dark:text-zinc-200 dark:hover:bg-white/5 dark:focus:bg-white/10 dark:focus-visible:ring-white/30;
+}
+
+@utility menu-tick {
+  @apply invisible w-3.5 shrink-0 font-bold text-pink-700 in-aria-checked:visible dark:text-pink-300;
+}
+
+@utility menu-description {
+  @apply min-w-0 flex-1 truncate text-xs text-zinc-600 dark:text-zinc-400;
+}
+
+@utility menu-heading {
+  @apply px-2 pt-1.5 pb-0.5 text-[11px] font-semibold tracking-wide text-zinc-600 uppercase dark:text-zinc-400;
 }
 
 /* The overlays: plain CSS, since their SVG is built by script, not written in markup. */
+
+/* On a pinch the viewer zooms the page itself: the browser would scale the whole site and
+   leave a blurry bitmap. Elsewhere the browser keeps its zoom. */
+#viewer {
+  touch-action: pan-x pan-y;
+}
 
 .overlay {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  /* The measure's labels may sit in the margin around the page. */
+  overflow: visible;
 }
 
 /* A class on the <svg>, toggled by the layer chips, survives the redraw of each render. */
@@ -78,7 +126,7 @@
   pointer-events: visible;
 }
 
-.overlay g.livre .run.active .box {
+.overlay g.livre .run.active-run .box {
   stroke-width: 2;
   fill: color-mix(in srgb, var(--color-livre) 20%, transparent);
 }
@@ -101,7 +149,7 @@
 }
 
 /* The run shown in the inspector. */
-.overlay g.livre .run.active circle {
+.overlay g.livre .run.active-run circle {
   r: 4;
   fill: white;
   stroke: currentColor;
@@ -125,10 +173,283 @@
   stroke-width: 2;
 }
 
+/*
+ * The level switch's outlines: a class on the <svg> shows the lines' or the paragraphs'.
+ * Shown, an outline takes the pointer where no run's marker lies above it.
+ */
+.overlay g.livre :is(.line, .paragraph) {
+  visibility: hidden;
+  pointer-events: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  fill: color-mix(in srgb, var(--color-livre) 7%, transparent);
+}
+
+.overlay.level-lines g.livre .line,
+.overlay.level-paragraphs g.livre .paragraph {
+  visibility: visible;
+  pointer-events: visible;
+}
+
+.overlay g.livre .paragraph {
+  rx: 3px;
+}
+
+/* The active group: hovered, focused in the text, or holding the pinned run. */
+.overlay g.livre :is(.line, .paragraph).active {
+  stroke-width: 2.5;
+  fill: color-mix(in srgb, var(--color-livre) 22%, transparent);
+}
+
+/*
+ * The gaps between groups: invisible at rest, only the selected level's take the pointer,
+ * above the outlines and below the runs' markers. The active boundary's gap fills faintly.
+ */
+.overlay g.livre .gap {
+  fill: transparent;
+  stroke: none;
+  pointer-events: none;
+}
+
+.overlay.level-runs g.livre .gap[data-boundary^="runs:"],
+.overlay.level-lines g.livre .gap[data-boundary^="lines:"],
+.overlay.level-paragraphs g.livre .gap[data-boundary^="paragraphs:"] {
+  pointer-events: fill;
+  cursor: pointer;
+}
+
+.overlay g.livre .gap.active {
+  fill: color-mix(in srgb, var(--color-livre) 18%, transparent);
+}
+
+/* While a group is active, the rest of livre's layer fades; a highlighted hull wins. */
+.overlay.focus-group:not(.focus-object) g.livre > :not(.active, .in-group, .measure) {
+  opacity: 0.3;
+}
+
+/*
+ * What the active boundary measured: its two points, the across and along legs as arrows,
+ * a label per leg. Labels are sized in pixels: the layer is redrawn at each zoom with one
+ * unit to a CSS pixel, so they keep their size on screen. A halo of the page's white keeps
+ * them readable over the glyphs, in both schemes, since the page itself stays white.
+ */
+.overlay g.livre .measure {
+  pointer-events: none;
+}
+
+.overlay g.livre .measure .casing {
+  stroke: white;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.overlay g.livre .measure .leg {
+  stroke-width: 2;
+  marker-end: url(#measure-arrow);
+}
+
+.overlay g.livre .measure path {
+  fill: currentColor;
+  stroke: none;
+}
+
+.overlay g.livre .measure circle {
+  fill: currentColor;
+  stroke: white;
+  stroke-width: 1.5;
+}
+
+.overlay g.livre .measure .label {
+  @apply fill-pink-700 font-mono text-[11px];
+  stroke: white;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+/* At the lines and paragraphs levels a run fades to its dot and ticks, so the outline reads. */
+.overlay:is(.level-lines, .level-paragraphs) g.livre .run:not(.active-run) .box {
+  stroke: none;
+  fill: transparent;
+}
+
 .overlay g.pdfjs .item {
   stroke: var(--color-pdfjs);
   stroke-width: 1;
   fill: none;
   /* Tooltips on the outline only, so the page under the box stays reachable. */
   pointer-events: visibleStroke;
+}
+
+/* The panel's text: built by script, so plain CSS as the overlays. */
+
+.layout-text {
+  @apply font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-zinc-800 dark:text-zinc-200;
+}
+
+/* A row whose line wraps hangs its continuation, so it does not read as a new line. */
+.layout-text [data-line] {
+  @apply rounded-md pr-2;
+  padding-left: calc(--spacing(2) + 2ch);
+  text-indent: -2ch;
+}
+
+/*
+ * A boundary between two groups: silent, a thin rule that keyboard focus can still reach.
+ * Drawn as a background line across a taller box, so the pointer finds it.
+ */
+.layout-text hr {
+  @apply relative mx-2 my-0.5 h-3 cursor-pointer overflow-visible rounded-sm border-0 text-zinc-200 outline-offset-0 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-white/10;
+  background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat;
+}
+
+/* At the lines level, a break between two paragraphs, among the joins of their lines. */
+.layout-text hr.heavy {
+  @apply text-zinc-400 dark:text-white/35;
+  background-size: 100% 2px;
+}
+
+/* A rule the hovered or focused tally entry counts. */
+.layout-text hr.marked {
+  @apply text-livre/70;
+  background-size: 100% 2px;
+}
+
+/* The active rule: hovered, focused or pinned. */
+.layout-text hr.active {
+  @apply text-livre;
+  background-size: 100% 2px;
+}
+
+/* The rule's label, shown only while it is active. */
+.layout-text hr::after {
+  content: attr(data-label);
+  @apply absolute top-1/2 left-1/2 hidden max-w-full -translate-x-1/2 -translate-y-1/2 truncate rounded-sm bg-white px-1.5 text-[11px] leading-4 text-pink-700 ring-1 ring-livre/40 dark:bg-zinc-900 dark:text-pink-300;
+}
+
+.layout-text hr.active::after {
+  display: block;
+}
+
+/* At the runs level, a run's row the hovered or focused tally entry counts: a break before it. */
+.layout-text > div.marked {
+  @apply shadow-[inset_0_2px_0] shadow-livre/70;
+}
+
+/* The tally's entries: hovered or focused, they mark the rules they count. */
+.tally-entry {
+  @apply rounded-md px-1.5 py-0.5 ring-1 ring-zinc-200 hover:ring-livre/60 focus-visible:outline-2 focus-visible:outline-livre dark:ring-white/10;
+}
+
+.tally-entry.marked {
+  @apply bg-livre/10 text-pink-700 ring-livre/60 dark:bg-livre/15 dark:text-pink-300;
+}
+
+/* A boundary's measures against their thresholds; a failed one stands out. */
+.measure-table {
+  @apply w-full font-mono text-xs tabular-nums;
+}
+
+.measure-table td {
+  @apply py-0.5 pr-2 whitespace-nowrap text-zinc-700 dark:text-zinc-300;
+}
+
+.measure-table td:nth-child(2) {
+  @apply text-right;
+}
+
+.measure-table td:last-child {
+  @apply pr-0 text-zinc-600 dark:text-zinc-400;
+}
+
+.measure-table tr.failed td {
+  @apply font-semibold text-pink-700 dark:text-pink-300;
+}
+
+/* Each group is a tab stop: focused by the keyboard, it is outlined and lit. */
+.layout-text > div {
+  @apply rounded-md outline-offset-1 focus-visible:outline-2 focus-visible:outline-livre;
+}
+
+/* The active group: hovered on either side, focused, or holding the pinned run. */
+.layout-text > div.active {
+  @apply bg-livre/10 dark:bg-livre/15;
+}
+
+/* The marked run of the active group, or the two runs either side of a hovered space. */
+.layout-text [data-run].active-run {
+  @apply rounded-sm bg-livre/30 ring-1 ring-livre dark:bg-livre/35;
+}
+
+/*
+ * A space livre-layout guessed: a faint dot drawn as a background, so the space keeps its
+ * width and copies as a plain space.
+ */
+.layout-text .guessed-space {
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--color-livre) 60%, transparent) 1.2px,
+      transparent 1.6px
+    )
+    center / 100% 100% no-repeat;
+}
+
+/* Name, counts, changed dot, value, reset: the columns line up from row to row. */
+.threshold-head {
+  @apply mb-1 grid h-5 items-center gap-x-1.5;
+  grid-template-columns: auto 1fr 0.375rem 3.25rem 0.875rem;
+}
+
+/* The track: the measure's distribution, the slider laid over it. Inset by half the slider's
+   thumb on each side, so that the thumb's centre travels exactly across the bars. */
+.threshold-track {
+  @apply flex px-2;
+}
+
+.threshold-half {
+  @apply relative min-w-0 flex-1 pb-2.5;
+}
+
+.threshold-bars {
+  @apply block w-full overflow-visible border-b border-zinc-400 dark:border-zinc-500;
+}
+
+.threshold-default {
+  @apply pointer-events-none absolute bottom-1 -ml-px h-1.5 w-px bg-zinc-600 dark:bg-zinc-400;
+}
+
+/* The cut, through the bars, and under the axis its handle, where the slider's thumb is: in
+   pink, ringed in the panel's colour so it reads over the bars in either scheme. */
+.threshold-cut {
+  @apply pointer-events-none absolute -top-0.75 bottom-2.5 -ml-px w-0.5 bg-pink-600 dark:bg-pink-400;
+}
+
+.threshold-cut::after {
+  content: "";
+  @apply absolute top-full left-1/2 -ml-1.5 h-2.5 w-3 rounded-b bg-pink-600 dark:bg-pink-400;
+}
+
+/* The space gap's mirrored half, for the cut at minus its value: a hollow handle. */
+.threshold-mirror .threshold-cut::after {
+  @apply bg-white ring-2 ring-pink-600 ring-inset dark:bg-zinc-900 dark:ring-pink-400;
+}
+
+/* Keyboard focus rings the handle, where the value moves. */
+.threshold-half:has(.threshold-range:focus-visible) .threshold-cut::after {
+  @apply outline-2 outline-offset-2 outline-pink-600 dark:outline-pink-400;
+}
+
+/* The slider itself, over the whole half and invisible: the cut and its handle are drawn
+   above. Its thumb, as wide as the inset, catches the pointer anywhere on the bars. */
+.threshold-range {
+  @apply absolute -top-0.75 -left-2 m-0 h-[calc(100%+0.1875rem)] w-[calc(100%+1rem)] cursor-ew-resize appearance-none bg-transparent opacity-0;
+  touch-action: pan-y;
+}
+
+.threshold-range::-webkit-slider-thumb {
+  @apply h-8 w-4 appearance-none;
+}
+
+.threshold-range::-moz-range-thumb {
+  @apply h-8 w-4 border-0;
 }

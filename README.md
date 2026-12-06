@@ -79,10 +79,13 @@ fn page_texts(bytes: &[u8]) -> Result<Vec<String>, livre::Error> {
 The [browser demo](https://bdura.github.io/livre/) runs livre, compiled to
 WebAssembly, on a PDF of your choosing and draws what it extracted over a pdf.js
 render of the page, next to pdf.js's own text layer. Files stay in your browser:
-nothing is uploaded. The overlay draws each string from where it starts to where it
-ends, as livre reads them from the fonts' widths, with a tick at each character's
-start, and the inspector lists the decoded text. Composite fonts (`Type0`, common in
-Word exports) are read too, and a vertical font's strings are drawn down the page.
+nothing is uploaded. The overlay draws each string from where it starts to
+where it ends, as livre reads them from the fonts' widths, with a tick at
+each character's start. Composite fonts (`Type0`, common in Word exports)
+are read too, and a vertical font's strings are drawn down the page.
+It also shows how `livre-layout` groups the page into lines and paragraphs,
+with sliders on its thresholds and, for every break, the measures and the
+conditions that made it; it opens on a sample typeset to exercise that grouping.
 See [`demo/README.md`](https://github.com/bdura/livre/blob/main/demo/README.md)
 to run it locally.
 
