@@ -20,8 +20,8 @@ pub fn group(runs: &[Run], fonts: &Fonts, thresholds: &Thresholds) -> Vec<Paragr
 /// The paragraphs' [texts](Paragraph::text), in the order given, separated by a blank line.
 ///
 /// The order is the caller's: nothing is sorted. There is no separator after the last
-/// paragraph. A paragraph whose text is empty, from a lone empty string, is kept and still
-/// separated.
+/// paragraph. [`paragraphs`] leaves blank lines out, so the text holds no empty or
+/// whitespace-only block.
 pub fn join(paragraphs: &[Paragraph]) -> String {
     let texts: Vec<String> = paragraphs.iter().map(Paragraph::text).collect();
     texts.join("\n\n")
@@ -50,6 +50,14 @@ mod tests {
         let mut paragraphs = two_paragraphs();
         paragraphs.reverse();
         assert_eq!(join(&paragraphs), "c\nd\n\na\nb");
+    }
+
+    #[test]
+    fn join_leaves_out_a_stray_space() {
+        let content = b"BT /F1 12 Tf 72 700 Td (a) Tj ET BT /F1 12 Tf 300 650 Td ( ) Tj ET \
+                        BT /F1 12 Tf 72 600 Td (b) Tj ET";
+        let paragraphs = group(&runs(content), &fonts(), &Thresholds::default());
+        assert_eq!(join(&paragraphs), "a\n\nb");
     }
 
     #[test]

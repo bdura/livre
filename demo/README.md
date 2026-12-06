@@ -64,6 +64,11 @@ The panel shows what `livre-layout` makes of the page, top to bottom:
 - **The footer**: the counts of runs, text objects and items, and the livre version
   and commit the site was built from.
 
+A blank line, empty or whitespace only, is in no paragraph: `livre-layout` skips
+it and measures the next line against the last one with text. On the PDF it is
+outlined dashed and grey, at the lines and paragraphs levels; the panel's text leaves
+it out but counts it, and at the runs level shows its runs muted, named "blank".
+
 Every pass and fail shown comes from `livre-layout`, in the `failed` list of each
 measure: the page redoes no comparison, except to colour the histogram's bins.
 

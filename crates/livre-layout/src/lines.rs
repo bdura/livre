@@ -143,6 +143,14 @@ pub struct Joint {
 
 impl Line {
     /// The smallest upright rectangle of default user space containing the parallelogram
+    /// Whether the line's [`text`](Self::text) is empty or whitespace only.
+    ///
+    /// [`paragraphs`](crate::paragraphs) skips such lines: they are in no paragraph.
+    pub fn is_blank(&self) -> bool {
+        self.text.trim().is_empty()
+    }
+
+    /// The smallest upright rectangle of default user space containing the parallelogram
     /// with corners `start`, `end`, `end + up` and `start + up`.
     ///
     /// The runs' extents are not read: a glyph's descender or a superscript may stick out.
@@ -600,6 +608,14 @@ mod tests {
         };
         assert_eq!(gap.failed(&with(1.3)), [LineCondition::Ahead]);
         assert!(gap.failed(&with(1.5)).is_empty());
+    }
+
+    #[test]
+    fn line_of_empty_or_whitespace_runs_is_blank() {
+        let (_, lines) =
+            lines_of(b"BT /F1 12 Tf 72 700 Td () Tj 0 -14 Td ( ) Tj (  ) Tj 0 -14 Td ( a) Tj ET");
+        let blank: Vec<bool> = lines.iter().map(Line::is_blank).collect();
+        assert_eq!(blank, [true, true, false]);
     }
 
     #[test]

@@ -195,6 +195,21 @@
   rx: 3px;
 }
 
+/*
+ * A blank line, empty or whitespace only, is in no paragraph: dashed and grey, at the
+ * paragraphs level too, so that what the paragraph rule skipped shows without a group.
+ */
+.overlay g.livre .line.blank {
+  stroke: var(--color-zinc-400);
+  stroke-dasharray: 3 2;
+  stroke-width: 1;
+  fill: none;
+}
+
+.overlay.level-paragraphs g.livre .line.blank {
+  visibility: visible;
+}
+
 /* The active group: hovered, focused in the text, or holding the pinned run. */
 .overlay g.livre :is(.line, .paragraph).active {
   stroke-width: 2.5;
@@ -374,6 +389,16 @@
 /* The active group: hovered on either side, focused, or holding the pinned run. */
 .layout-text > div.active {
   @apply bg-livre/10 dark:bg-livre/15;
+}
+
+/* A blank line's row, in no paragraph: muted, and named since its text shows nothing. */
+.layout-text > div.blank {
+  @apply text-zinc-400 dark:text-zinc-500;
+}
+
+.layout-text > div.blank::after {
+  @apply text-xs italic;
+  content: "blank";
 }
 
 /* The marked run of the active group, or the two runs either side of a hovered space. */

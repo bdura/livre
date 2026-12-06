@@ -114,10 +114,33 @@ export function layoutShapes(layout: Layout, toViewport: ToViewport): LayoutShap
   };
 }
 
-/** Where a run sits in a layout: the indices of its line and of that line's paragraph. */
+/**
+ * Where a run sits in a layout: the indices of its line and of that line's paragraph, null
+ * for a blank line, which livre-layout leaves out of every paragraph.
+ */
 export interface RunPlace {
   line: number;
-  paragraph: number;
+  paragraph: number | null;
+}
+
+/** The paragraph of each line of `layout`, by the line's index; null for a blank line. */
+export function lineParagraphs(layout: Layout): (number | null)[] {
+  const paragraphs: (number | null)[] = layout.lines.map(() => null);
+  layout.paragraphs.forEach((paragraph, paragraphIndex) => {
+    for (const line of paragraph.lines) paragraphs[line] = paragraphIndex;
+  });
+  return paragraphs;
+}
+
+/**
+ * The line of `layout` that line `index` was measured against at the paragraph rule: the
+ * last line before it that is in a paragraph, blank lines skipped. Null when there is none.
+ */
+export function previousInParagraphs(layout: Layout, index: number): number | null {
+  for (let line = index - 1; line >= 0; line--) {
+    if (!layout.lines[line]?.blank) return line;
+  }
+  return null;
 }
 
 /**
@@ -126,11 +149,10 @@ export interface RunPlace {
  */
 export function runPlaces(layout: Layout): Map<number, RunPlace> {
   const places = new Map<number, RunPlace>();
-  layout.paragraphs.forEach((paragraph, paragraphIndex) => {
-    for (const lineIndex of paragraph.lines) {
-      for (const run of layout.lines[lineIndex]?.runs ?? []) {
-        places.set(run, { line: lineIndex, paragraph: paragraphIndex });
-      }
+  const paragraphs = lineParagraphs(layout);
+  layout.lines.forEach((line, lineIndex) => {
+    for (const run of line.runs) {
+      places.set(run, { line: lineIndex, paragraph: paragraphs[lineIndex] ?? null });
     }
   });
   return places;
@@ -209,31 +231,33 @@ export function levelText(
   if (level === "paragraphs") {
     return layout.paragraphs.map((_, index) => paragraphText(index)).join("\n\n");
   }
+  if (level === "runs") {
+    return layout.lines
+      .flatMap((line) => line.runs)
+      .map(runText)
+      .join("\n");
+  }
+  // Blank lines are in no paragraph, so the copy leaves them out, as `join` does.
   return layout.paragraphs
-    .map(({ lines }) =>
-      level === "lines"
-        ? lines.map((line) => lineText(layout, runs, line)).join("\n")
-        : lines
-            .flatMap((line) => layout.lines[line]?.runs ?? [])
-            .map(runText)
-            .join("\n"),
-    )
-    .join(level === "lines" ? "\n\n" : "\n");
+    .map(({ lines }) => lines.map((line) => lineText(layout, runs, line)).join("\n"))
+    .join("\n\n");
 }
 
-/** The line and paragraph of `run`, an index into the page's runs, or null if no line holds it. */
+/**
+ * The line and paragraph of `run`, an index into the page's runs, or null if no line holds
+ * it. The paragraph is null when the line is blank.
+ */
 export function runPlace(layout: Layout, run: number): RunPlace | null {
-  for (const [paragraph, { lines }] of layout.paragraphs.entries()) {
-    for (const line of lines) {
-      if (layout.lines[line]?.runs.includes(run)) return { line, paragraph };
-    }
-  }
-  return null;
+  const line = layout.lines.findIndex((candidate) => candidate.runs.includes(run));
+  if (line < 0) return null;
+  const paragraph = layout.paragraphs.findIndex(({ lines }) => lines.includes(line));
+  return { line, paragraph: paragraph < 0 ? null : paragraph };
 }
 
 /**
  * The index of the group at `level` holding `run`: into `layout.lines` or
- * `layout.paragraphs`, and at the runs level the run itself. Null if no line holds it.
+ * `layout.paragraphs`, and at the runs level the run itself. Null if no line holds it, or
+ * at the paragraphs level if its line is blank.
  */
 export function groupOf(layout: Layout, level: Level, run: number): number | null {
   const place = runPlace(layout, run);
@@ -456,13 +480,14 @@ export interface BoundaryView {
  * a joint of its line, or the line's `before`. At the lines level, the line step before
  * the line `run` starts: a joint of its paragraph, or the paragraph's `before`. At the
  * paragraphs level, the `before` of the paragraph `run` starts. Null when `run` starts
- * no group at `level`, or lies in no line.
+ * no group at `level`, or lies in no line; above the runs level, also when its line is
+ * blank, being in no paragraph, and the step to a line was measured from the line before
+ * it with text.
  */
 export function boundaryBefore(layout: Layout, level: Level, run: number): BoundaryView | null {
   const place = runPlace(layout, run);
   const line = place && layout.lines[place.line];
-  const paragraph = place && layout.paragraphs[place.paragraph];
-  if (!place || !line || !paragraph) return null;
+  if (!place || !line) return null;
   const position = line.runs.indexOf(run);
 
   if (level === "runs") {
@@ -483,7 +508,8 @@ export function boundaryBefore(layout: Layout, level: Level, run: number): Bound
       groups: above === undefined ? null : [above, run],
     };
   }
-  if (position !== 0) return null;
+  const paragraph = place.paragraph === null ? undefined : layout.paragraphs[place.paragraph];
+  if (position !== 0 || place.paragraph === null || !paragraph) return null;
 
   const row = paragraph.lines.indexOf(place.line);
   const before = {
@@ -492,7 +518,8 @@ export function boundaryBefore(layout: Layout, level: Level, run: number): Bound
     space: null,
   };
   if (level === "lines") {
-    const groups: [number, number] | null = place.line === 0 ? null : [place.line - 1, place.line];
+    const above = previousInParagraphs(layout, place.line);
+    const groups: [number, number] | null = above === null ? null : [above, place.line];
     const step = paragraph.joints[row - 1];
     return step
       ? { boundary: { kind: "measured", ...step }, broken: false, space: null, groups }
@@ -594,7 +621,9 @@ function gapBetween(
  * Skipped: a boundary whose groups are not adjacent on the page, the later one not after
  * the earlier in reading direction (a column jump, a paragraph above the previous one) or
  * the two not facing each other; at the runs level, the `before` of a line, from the last
- * run of the line above; and any boundary next to a line that does not advance.
+ * run of the line above; and any boundary next to a line that does not advance. At the
+ * lines level, a blank line has no gap: the gap above a line is from the line before it
+ * with text, as the paragraph rule measured it.
  */
 export function gapTargets(
   layout: Layout,
@@ -625,8 +654,12 @@ export function gapTargets(
   }
 
   if (level === "lines") {
+    // Between lines with text: the step to a line was measured from the one before it with
+    // text, and a blank line starts no boundary of the paragraph rule.
     layout.lines.forEach((line, index) => {
-      const previous = layout.lines[index - 1];
+      if (line.blank) return;
+      const above = previousInParagraphs(layout, index);
+      const previous = above === null ? undefined : layout.lines[above];
       const frame = previous && lineFrame(previous, toViewport);
       if (!previous || !frame) return;
       const shape = gapBetween(

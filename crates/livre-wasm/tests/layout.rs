@@ -73,13 +73,13 @@ fn every_run_and_every_line_is_grouped_once() {
             .iter()
             .flat_map(|p| p.lines.clone())
             .collect();
-        assert_eq!(
-            lines,
-            (0..layout.lines.len()).collect::<Vec<_>>(),
-            "page {index}"
-        );
+        let not_blank: Vec<usize> = (0..layout.lines.len())
+            .filter(|&line| !layout.lines[line].blank)
+            .collect();
+        assert_eq!(lines, not_blank, "page {index}");
 
         for line in &layout.lines {
+            assert_eq!(line.blank, line.text.trim().is_empty(), "page {index}");
             assert_eq!(line.joints.len(), line.runs.len() - 1, "page {index}");
         }
         for paragraph in &layout.paragraphs {

@@ -9,7 +9,7 @@ use livre::{
     extraction::Extract,
     InMemoryDocument,
 };
-use livre_layout::{group, Paragraph, Thresholds};
+use livre_layout::{group, lines, Line, Paragraph, Thresholds};
 
 /// The runs and fonts of every page of the PDF at `path`, in page order.
 ///
@@ -51,8 +51,9 @@ fn contains(outer: &Rectangle, inner: &Rectangle) -> bool {
 /// Checks the invariants of [`group`] on `runs`, with the default thresholds, and returns
 /// the paragraphs.
 ///
-/// Every run index appears in exactly one line, the paragraphs come in the order of their
-/// first run, no line or paragraph is empty, every line lies within its paragraph, and has
+/// Every run index appears in exactly one line, every line that is not blank in exactly one
+/// paragraph, the paragraphs come in the order of their first run, no line or paragraph is
+/// empty, every line lies within its paragraph, and has
 /// one joint per run after the first, none of which failed a condition. Likewise, every
 /// paragraph has one step per line after the first, none of which failed a condition.
 ///
@@ -63,13 +64,17 @@ pub fn check_invariants(context: &str, runs: &[Run], fonts: &Fonts) -> Vec<Parag
     let thresholds = Thresholds::default();
     let paragraphs = group(runs, fonts, &thresholds);
 
-    // In order as well as each once: lines and paragraphs keep the order of the runs.
-    let indices: Vec<usize> = paragraphs
+    // In order as well as each once: lines keep the order of the runs, and paragraphs that
+    // of the lines that are not blank.
+    let lines = lines(runs, fonts, &thresholds);
+    let indices: Vec<usize> = lines
         .iter()
-        .flat_map(|p| &p.lines)
         .flat_map(|line| line.runs.iter().copied())
         .collect();
     assert_eq!(indices, (0..runs.len()).collect::<Vec<_>>(), "{context}");
+    let kept: Vec<&Line> = paragraphs.iter().flat_map(|p| &p.lines).collect();
+    let expected: Vec<&Line> = lines.iter().filter(|line| !line.is_blank()).collect();
+    assert_eq!(kept, expected, "{context}");
 
     let firsts: Vec<usize> = paragraphs
         .iter()

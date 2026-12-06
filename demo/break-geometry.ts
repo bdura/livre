@@ -10,7 +10,7 @@
 // corner to the second point. The labels show livre-layout's values; the legs are
 // recomputed here from the geometry, and the page's tests check that the two agree.
 
-import { boundaryBefore, runPlace, type Level } from "./levels.js";
+import { boundaryBefore, previousInParagraphs, runPlace, type Level } from "./levels.js";
 import type { Layout, Line, Run } from "./pkg/livre_wasm.js";
 import type { Point } from "./run-geometry.js";
 
@@ -148,8 +148,10 @@ export function boundaryGeometry(
     const later = runs[run];
     return earlier && later ? runGapGeometry(earlier, later, measure) : null;
   }
+  // The paragraph rule measured from the line before with text, blank lines skipped.
   const line = runPlace(layout, run)?.line;
-  const earlier = line === undefined ? undefined : layout.lines[line - 1];
+  const above = line === undefined ? null : previousInParagraphs(layout, line);
+  const earlier = above === null ? undefined : layout.lines[above];
   const later = line === undefined ? undefined : layout.lines[line];
   return earlier && later ? lineStepGeometry(earlier, later, measure) : null;
 }

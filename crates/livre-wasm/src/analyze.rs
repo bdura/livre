@@ -269,25 +269,30 @@ fn dto_run(run: &LivreRun, fonts: &Fonts) -> Run {
     }
 }
 
-/// `runs` grouped by `livre-layout`, its paragraphs' lines listed flat and named by index.
+/// `runs` grouped by `livre-layout`: every line, blank ones included, and the paragraphs
+/// naming their lines by index.
 fn layout(runs: &[LivreRun], fonts: &Fonts, thresholds: &livre_layout::Thresholds) -> Layout {
     let lines = livre_layout::lines(runs, fonts, thresholds);
-    let paragraphs = livre_layout::paragraphs(lines, thresholds);
+    let paragraphs = livre_layout::paragraphs(lines.clone(), thresholds);
+    // `paragraphs` keeps the lines that are not blank, in order: their indices, in order.
+    let mut kept = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| !line.is_blank())
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>()
+        .into_iter();
 
     let mut out = Layout {
-        lines: Vec::new(),
+        lines: lines
+            .into_iter()
+            .map(|line| dto_line(line, thresholds))
+            .collect(),
         paragraphs: Vec::with_capacity(paragraphs.len()),
     };
     for paragraph in paragraphs {
-        let first = out.lines.len();
-        out.lines.extend(
-            paragraph
-                .lines
-                .into_iter()
-                .map(|line| dto_line(line, thresholds)),
-        );
         out.paragraphs.push(Paragraph {
-            lines: (first..out.lines.len()).collect(),
+            lines: kept.by_ref().take(paragraph.lines.len()).collect(),
             before: boundary(paragraph.before, |step| line_step(step, thresholds)),
             joints: paragraph
                 .joints
@@ -301,6 +306,7 @@ fn layout(runs: &[LivreRun], fonts: &Fonts, thresholds: &livre_layout::Threshold
 
 fn dto_line(line: livre_layout::Line, thresholds: &livre_layout::Thresholds) -> Line {
     Line {
+        blank: line.is_blank(),
         start: point(line.start),
         end: point(line.end),
         up: vector(line.up),
