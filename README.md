@@ -85,7 +85,7 @@ each character's start. Composite fonts (`Type0`, common in Word exports)
 are read too, and a vertical font's strings are drawn down the page.
 It also shows how `livre-layout` groups the page into lines and paragraphs,
 with sliders on its thresholds and, for every break, the measures and the
-conditions that made it; it opens on a sample typeset to exercise that grouping.
+conditions that made it; its first sample is typeset to exercise that grouping.
 See [`demo/README.md`](https://github.com/bdura/livre/blob/main/demo/README.md)
 to run it locally.
 

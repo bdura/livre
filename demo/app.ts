@@ -22,6 +22,7 @@ import { drawLivreLayer } from "./overlay-livre.js";
 import { drawGroundTruthLayer } from "./overlay-pdfjs.js";
 import { $ } from "./dom.js";
 import { mountDocumentMenu } from "./document-menu.js";
+import { readSource, writeSource } from "./address.js";
 import { doubleTapZoom, pinchZoom } from "./gestures.js";
 import { mountPanelResizer } from "./panel-resizer.js";
 import {
@@ -86,6 +87,10 @@ const ui = {
   banners: $("banners", HTMLElement),
   dropzone: $("dropzone", HTMLElement),
   viewer: $("viewer", HTMLDivElement),
+  empty: $("empty", HTMLDivElement),
+  emptyExamples: $("empty-examples", HTMLButtonElement),
+  emptyFile: $("empty-file", HTMLButtonElement),
+  sheetArea: $("sheet-area", HTMLDivElement),
   panelResizer: $("panel-resizer", HTMLDivElement),
   panel: $("panel", HTMLElement),
   canvas: $("canvas", HTMLCanvasElement),
@@ -156,8 +161,8 @@ await init();
 const defaults = default_thresholds();
 
 // From the address, before the first page is shown, so its first layout, outlines and text
-// use it; and before `syncAddress` listens to the switch, which would drop `?url=` as no
-// document is shown yet. An unknown level leaves the switch at its default.
+// use it; and before `syncAddress` listens to the switch, which would drop `?url=` or
+// `?sample=` as no document is shown yet. An unknown level leaves the switch at its default.
 setLevel(readLevel(new URLSearchParams(window.location.search), DEFAULT_LEVEL));
 
 export const state: State = {
@@ -307,6 +312,8 @@ async function load(
     viewport: null,
     zoom: 1,
   } satisfies Partial<State>);
+  ui.empty.hidden = true;
+  ui.sheetArea.hidden = false;
   updateZoom();
   showSource();
 
@@ -489,16 +496,23 @@ function linkName(url: string): string {
 }
 
 /**
- * Keep `?url=`, `?page=`, `?level=` and the thresholds in the address bar in step with the
- * shown document, page, level and grouping, so a linked PDF can be shared open at a page,
- * seen and grouped as on screen. Page 1 goes without `?page=`, the paragraphs level without
- * `?level=`, a default threshold without its parameter.
+ * Keep `?url=` or `?sample=`, `?page=`, `?level=` and the thresholds in the address bar in
+ * step with the shown document, page, level and grouping, so a linked PDF or a sample can be
+ * shared open at a page, seen and grouped as on screen. A local file goes without a document
+ * parameter, page 1 without `?page=`, the paragraphs level without `?level=`, a default
+ * threshold without its parameter.
  */
 function syncAddress(): void {
-  const { link, pageNumber } = state;
+  const { key, link, pageNumber } = state;
   const address = new URL(window.location.href);
-  if (link === null) address.searchParams.delete("url");
-  else address.searchParams.set("url", link);
+  writeSource(
+    address.searchParams,
+    link !== null
+      ? { link }
+      : key !== null && sampleEntry(key) !== undefined
+        ? { sample: key }
+        : null,
+  );
   if (pageNumber === 1) address.searchParams.delete("page");
   else address.searchParams.set("page", String(pageNumber));
   writeLevel(address.searchParams, state.level, DEFAULT_LEVEL);
@@ -892,6 +906,12 @@ const documentMenu = mountDocumentMenu(ui.document, ui.documentButton, ui.docume
   }
 });
 ui.open.addEventListener("click", () => ui.file.click());
+ui.emptyFile.addEventListener("click", () => ui.file.click());
+ui.emptyExamples.addEventListener("click", (event) => {
+  // Not also the menu's click outside its control, which would close it at once.
+  event.stopPropagation();
+  documentMenu.open();
+});
 ui.urlForm.addEventListener("submit", (event) => {
   event.preventDefault();
   void loadUrl(ui.url.value.trim());
@@ -1097,18 +1117,18 @@ ui.viewer.addEventListener(
 );
 
 void showVersion();
-// `?url=` opens a linked PDF and `?page=` a page of it, so that a shared address shows
-// the same document at the same page. `show` clamps a page past the last one.
-// Without a link, the sample the menu ticks in its markup: the layout sample.
+// `?url=` opens a linked PDF, `?sample=` a sample, and `?page=` a page of it, so that a
+// shared address shows the same document at the same page. `show` clamps a page past the
+// last one. Without either, the page waits on the empty state for a sample, a file or a link.
 const params = new URLSearchParams(window.location.search);
-const linked = params.get("url");
+const source = readSource(params);
 const linkedPage = Math.trunc(Number(params.get("page"))) || 1;
-if (linked) {
+if (source !== null && "link" in source) {
   // Shown while it downloads, and left there to correct if it fails.
-  ui.url.value = linked;
-  await loadUrl(linked, linkedPage);
-} else {
-  const start = ui.documentMenu.querySelector<HTMLElement>('[data-sample][aria-checked="true"]');
-  if (start?.dataset.sample === undefined) throw new Error("the document menu ticks no sample");
-  await loadFixture(start.dataset.sample, linkedPage);
+  ui.url.value = source.link;
+  await loadUrl(source.link, linkedPage);
+} else if (source !== null) {
+  // Only a sample the menu offers: the address never names another path under `fixtures/`.
+  if (sampleEntry(source.sample) !== undefined) await loadFixture(source.sample, linkedPage);
+  else showBanners(null, `no sample is named ${source.sample}: choose one of the examples`);
 }

@@ -4,6 +4,8 @@
 
 /** The menu as the page drives it once mounted. */
 export interface DocumentMenu {
+  /** Open the menu and focus its current entry, as a click on the control does. */
+  open(): void;
   /** Close the menu; focus returns to the control if it was in the menu. */
   close(): void;
 }
@@ -108,5 +110,5 @@ export function mountDocumentMenu(
     if (focused === null || focused === document.body || root.contains(focused)) button.focus();
   });
 
-  return { close };
+  return { open, close };
 }

@@ -161,7 +161,7 @@ and the root manifest only lists the members and their shared package metadata.
     ├── corpus.toml            # The benchmark's real-world PDFs: URL and hash of each
     ├── corpus.nix             # `packages.bench-corpus`: fetches them, adds a qpdf object-stream rewrite
     ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures, banner and favicon
-    ├── demo-test.nix          # Tests the built site under Node: the menu's samples, bindings, run and break geometry, levels, copied text, gap targets, thresholds, histogram, prefs, gestures, the layout sample end to end
+    ├── demo-test.nix          # Tests the built site under Node: the menu's samples, bindings, run and break geometry, levels, copied text, gap targets, thresholds, histogram, prefs, gestures, the address, the layout sample end to end
     ├── fixtures.nix           # Generated test fixtures, written by the app and compared by a check
     ├── layout-sample.typ      # The layout sample's source: a page of prose, then a page per case the grouping meets
     ├── layout-sample.nix      # Typesets it with Typst into `layout.pdf`, for the `livre-layout` tests and the demo
@@ -439,7 +439,7 @@ and `tests/sample.rs` reads it from `LIVRE_LAYOUT_SAMPLE`: the invariants on
 every page, then what the defaults make of its pages: the first page's seven
 spaced paragraphs read as one, since their blank lines stay under `max_leading`,
 and the indents and centred lines are known misses asserted as such.
-The demo opens on the same file.
+The demo offers the same file first among its samples.
 
 ### `crates/livre-wasm/`
 
@@ -471,7 +471,7 @@ union tagged by `kind`, the condition enums kebab-case strings.
 ### `demo/`
 
 ```text
-├── index.html            # The page: the bar (logo, document control and its menu, GitHub; on phones the "⋯" menu and the view tabs), error strips, the page strip, canvas and overlay svg, the separator, the panel (thresholds, text, dock, footer)
+├── index.html            # The page: the bar (logo, document control and its menu, GitHub; on phones the "⋯" menu and the view tabs), error strips, the page strip, the empty state, canvas and overlay svg, the separator, the panel (thresholds, text, dock, footer)
 ├── app.ts                # The entry: loads the wasm and pdf.js, opens samples, files and links, renders, zooms (buttons, wheel, pinch, double tap), navigates, regroups, keeps the address, switches the phone tabs
 ├── inspector.ts          # The panel's text and dock: level switch, text cut by level and its copy, tally, the fixed-height dock, grouped hover and pin from the text, the runs and the gaps
 ├── levels.ts             # DOM-free: outlines, gap targets and text cuts per level, the text copied by level, measure tables, break labels and tally, the level's address parameter, tested under Node
@@ -479,6 +479,7 @@ union tagged by `kind`, the condition enums kebab-case strings.
 ├── histogram.ts          # DOM-free: a threshold's measure over a page's boundaries, binned, and the boundaries a change flips
 ├── break-geometry.ts     # DOM-free: a boundary's measured offset as two legs over the PDF, in the earlier side's frame
 ├── gestures.ts           # DOM-free: the zoom a pinch or a double tap asks for
+├── address.ts            # DOM-free: the document the address names, a link or a sample
 ├── dom.ts                # The page's element lookup by id
 ├── document-menu.ts      # The document control's menu and the phone bar's "⋯" menu: opening, closing, keyboard moves between entries
 ├── panel-resizer.ts      # The separator between page and panel: drag, arrow keys, double-click reset, the width stored
@@ -836,17 +837,18 @@ There are no zoom buttons and no separator. The tab is a view of the moment,
 kept nowhere.
 
 What the page keeps follows one rule: documents are never stored; what would
-travel with a shared link lives in the address only: the link (`?url=`),
-the page past the first (`?page=`), the level other than paragraphs (`?level=runs`
-or `?level=lines`; an unknown value opens at paragraphs) and the thresholds
-that differ from the defaults (`baseline`, `space`, `alignment`, `leading`,
-`size`), kept in step so the view can be shared. The pin (a run index,
-meaningless once the page or the thresholds change), the layers and the tab are
-not in the address and reset on reload. Display preferences (the panel's width)
-live in `localStorage` under the single key `livre-demo:prefs` (`demo/prefs.ts`),
-a JSON object read leniently and clamped on restore, a throwing storage reading
-as empty. The page opens on the layout sample (see `crates/livre-layout/`),
-at the paragraphs level; it is built by Nix, never committed.
+travel with a shared link lives in the address only: the link (`?url=`) or the
+sample (`?sample=`, checked against the menu), the page past the first (`?page=`),
+the level other than paragraphs (`?level=runs` or `?level=lines`; an unknown value
+opens at paragraphs) and the thresholds that differ from the defaults (`baseline`,
+`space`, `alignment`, `leading`, `size`), kept in step so the view can be shared.
+The pin (a run index, meaningless once the page or the thresholds change),
+the layers and the tab are not in the address and reset on reload. Display
+preferences (the panel's width) live in `localStorage` under the single key
+`livre-demo:prefs` (`demo/prefs.ts`), a JSON object read leniently and clamped
+on restore, a throwing storage reading as empty. The page opens on no document,
+an empty state offering the samples, at the paragraphs level; it is built by Nix,
+never committed.
 
 **Benchmark**: Two bench targets in `crates/livre/benches/` measure text extraction
 in steps (open, fonts, content, text, and end to end): `extraction` times them with
