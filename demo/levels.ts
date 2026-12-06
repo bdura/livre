@@ -147,6 +147,65 @@ export function lineSegments(
   });
 }
 
+/** The text of line `index` of `layout`: its segments joined, guessed spaces included. */
+function lineText(layout: Layout, runs: readonly Pick<Run, "text">[], index: number): string {
+  const line = layout.lines[index];
+  return line
+    ? lineSegments(line, runs)
+        .map((segment) => segment.text)
+        .join("")
+    : "";
+}
+
+/**
+ * `lines` joined by a single space, none where a line already ends in whitespace or the
+ * next begins with it. A hyphen at a line's end is kept: undoing it is not the demo's call.
+ */
+function joinLines(lines: readonly string[]): string {
+  return lines.reduce((joined, line) => {
+    if (joined === "" || line === "" || /\s$/.test(joined) || /^\s/.test(line)) {
+      return joined + line;
+    }
+    return `${joined} ${line}`;
+  }, "");
+}
+
+/**
+ * The text of `layout` at `level`, as copied: runs one per line; lines one per
+ * line with a blank line at each paragraph break; paragraphs one per line, their
+ * lines joined by a space, a blank line between them. With `group`, only that
+ * group of `level` (an index as `groupOf` returns), in the same format. `runs` are the
+ * page's runs, as the layout indexes them. No trailing newline; an unknown group is empty.
+ */
+export function levelText(
+  layout: Layout,
+  runs: readonly Pick<Run, "text">[],
+  level: Level,
+  group?: number,
+): string {
+  const runText = (run: number) => runs[run]?.text ?? "";
+  const paragraphText = (index: number) =>
+    joinLines((layout.paragraphs[index]?.lines ?? []).map((line) => lineText(layout, runs, line)));
+
+  if (group !== undefined) {
+    if (level === "runs") return runPlace(layout, group) ? runText(group) : "";
+    return level === "lines" ? lineText(layout, runs, group) : paragraphText(group);
+  }
+  if (level === "paragraphs") {
+    return layout.paragraphs.map((_, index) => paragraphText(index)).join("\n\n");
+  }
+  return layout.paragraphs
+    .map(({ lines }) =>
+      level === "lines"
+        ? lines.map((line) => lineText(layout, runs, line)).join("\n")
+        : lines
+            .flatMap((line) => layout.lines[line]?.runs ?? [])
+            .map(runText)
+            .join("\n"),
+    )
+    .join(level === "lines" ? "\n\n" : "\n");
+}
+
 /** The line and paragraph of `run`, an index into the page's runs, or null if no line holds it. */
 export function runPlace(layout: Layout, run: number): RunPlace | null {
   for (const [paragraph, { lines }] of layout.paragraphs.entries()) {

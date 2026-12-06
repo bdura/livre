@@ -27,6 +27,8 @@
 // the rule, its measure table in the detail, and on the PDF the offset it measured
 // (`drawMeasure`). The tally above the text counts the
 // breaks by failed condition; an entry hovered or focused marks, `marked`, what it counts.
+// A button over the text's corner copies the page's text in the selected level's format
+// (`levelText`).
 
 import type { Layout, Page, Run, Thresholds } from "./pkg/livre_wasm.js";
 import { boundaryGeometry, type BreakGeometry } from "./break-geometry.js";
@@ -43,6 +45,7 @@ import {
   groupRuns,
   isLevel,
   LEVELS,
+  levelText,
   lineSegments,
   TALLY_NAMES,
   type BoundaryView,
@@ -59,6 +62,8 @@ const ui = {
   overlay: $("overlay", SVGSVGElement),
   text: $("text", HTMLDivElement),
   textCount: $("text-count", HTMLParagraphElement),
+  textCopy: $("text-copy", HTMLButtonElement),
+  textCopyLabel: $("text-copy-label", HTMLSpanElement),
   runEmpty: $("run-empty", HTMLParagraphElement),
   runDetails: $("run-details", HTMLDivElement),
   runText: $("run-text", HTMLDivElement),
@@ -279,6 +284,7 @@ function plural(count: number, noun: string): string {
 function showText(): void {
   const level = selectedLevel();
   showTally(level);
+  ui.textCopy.disabled = !page || !layout;
   if (!page || !layout) {
     ui.textCount.textContent = "–";
     ui.text.replaceChildren();
@@ -880,6 +886,25 @@ ui.runObject.addEventListener("pointerenter", showObject);
 ui.runObject.addEventListener("focus", showObject);
 ui.runObject.addEventListener("pointerleave", hideObject);
 ui.runObject.addEventListener("blur", hideObject);
+
+// The copy button: the page's text in the selected level's format, then "Copied" or
+// "Failed" for a moment. Its width is fixed by the hidden labels beside the shown one.
+let copyTimer: ReturnType<typeof setTimeout> | undefined;
+ui.textCopy.addEventListener("click", async () => {
+  if (!page || !layout) return;
+  const text = levelText(layout, page.runs, selectedLevel());
+  let outcome = "Copied";
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    outcome = "Failed";
+  }
+  clearTimeout(copyTimer);
+  ui.textCopyLabel.textContent = outcome;
+  copyTimer = setTimeout(() => {
+    ui.textCopyLabel.textContent = "Copy";
+  }, 1500);
+});
 
 for (const input of ui.levels) {
   input.addEventListener("change", () => {

@@ -350,6 +350,75 @@ test("a run index past the end lies in no group", () => {
   assert.deepEqual(groupRuns(layout, "paragraphs", layout.paragraphs.length), []);
 });
 
+const { levelText } = await import(join(site, "levels.js"));
+
+/** The layout sample's first page under the default thresholds: its runs and layout. */
+const copiedPage = () => {
+  const doc = open("layout.pdf");
+  return { pageRuns: doc.page(0).runs, layout: doc.layout(0, default_thresholds()) };
+};
+
+/** A line's text as its segments read, guessed spaces included. */
+const segmentText = (line, pageRuns) =>
+  lineSegments(line, pageRuns)
+    .map((segment) => segment.text)
+    .join("");
+
+test("the runs level copies one line per run, in layout order", () => {
+  const { pageRuns, layout } = copiedPage();
+  const expected = layout.paragraphs.flatMap((paragraph) =>
+    paragraph.lines.flatMap((line) => layout.lines[line].runs.map((run) => pageRuns[run].text)),
+  );
+  assert.ok(expected.length > 1);
+  assert.deepEqual(levelText(layout, pageRuns, "runs").split("\n"), expected);
+});
+
+test("the lines level copies one block per paragraph, one line per line", () => {
+  const { pageRuns, layout } = copiedPage();
+  const blocks = levelText(layout, pageRuns, "lines").split("\n\n");
+  assert.equal(blocks.length, layout.paragraphs.length);
+  blocks.forEach((block, index) => {
+    const expected = layout.paragraphs[index].lines.map((line) =>
+      segmentText(layout.lines[line], pageRuns),
+    );
+    assert.deepEqual(block.split("\n"), expected, `paragraph ${index}`);
+  });
+});
+
+test("the paragraphs level copies one line per paragraph, blank lines between", () => {
+  const { pageRuns, layout } = copiedPage();
+  const blocks = levelText(layout, pageRuns, "paragraphs").split("\n\n");
+  const lines = blocks.flatMap((block) => block.split("\n")).filter((line) => line !== "");
+  assert.equal(lines.length, layout.paragraphs.length);
+  for (const block of blocks) assert.ok(!block.includes("\n"), block);
+});
+
+test("a group copies as the same block of the whole page's text", () => {
+  const { pageRuns, layout } = copiedPage();
+  const paragraphs = levelText(layout, pageRuns, "paragraphs").split("\n\n");
+  paragraphs.forEach((block, index) => {
+    assert.equal(levelText(layout, pageRuns, "paragraphs", index), block, `paragraph ${index}`);
+  });
+  const lines = levelText(layout, pageRuns, "lines")
+    .split("\n")
+    .filter((line) => line !== "");
+  assert.equal(lines.length, layout.lines.length);
+  lines.forEach((text, index) => {
+    assert.equal(levelText(layout, pageRuns, "lines", index), text, `line ${index}`);
+  });
+  assert.equal(levelText(layout, pageRuns, "runs", 0), pageRuns[0].text);
+});
+
+test("a line ending in a space joins the next without a double space", () => {
+  const line = (runs) => ({ runs, joints: [] });
+  const layout = {
+    lines: [line([0]), line([1]), line([2])],
+    paragraphs: [{ lines: [0, 1, 2] }],
+  };
+  const pageRuns = [{ text: "ends in a space " }, { text: "exam-" }, { text: "ple" }];
+  assert.equal(levelText(layout, pageRuns, "paragraphs"), "ends in a space exam- ple");
+});
+
 const { THRESHOLDS, changedThresholds, readThresholds, rustSnippet, writeThresholds } =
   await import(join(site, "thresholds.js"));
 
