@@ -279,6 +279,8 @@ pub struct LineStep {
     pub below: f32,
     /// Relative difference of the two lines' drawn sizes, never negative.
     pub size: f32,
+    /// How many [`blank`](Line::blank) lines were skipped between the two lines.
+    pub blank: usize,
     /// The paragraph rule's conditions this step fails under the thresholds of the call;
     /// empty when the line joins the paragraph.
     pub failed: Vec<ParagraphCondition>,

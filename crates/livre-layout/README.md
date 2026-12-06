@@ -79,9 +79,10 @@ from the line's end to the run's start in fractions of the previous run's size;
 Paragraphs do the same with their lines. `Paragraph::before` holds a `LineStep`
 when measured, and `Paragraph::joints` one `LineStep` per line after the first.
 A `LineStep` gives `parallel`, `along` and `below`, signed, from the previous
-line's start to the line's start in fractions of the previous line's size,
-and `size`, the relative difference of their sizes; `LineStep::failed` lists the
-`ParagraphCondition`s it fails.
+line's start to the line's start in fractions of the previous line's size, `size`,
+the relative difference of their sizes, and `blank`, how many blank lines were
+skipped between the two; `LineStep::failed` lists the `ParagraphCondition`s it
+fails.
 
 `failed` is never empty on a measured `before` and always empty on a joint,
 under the thresholds the grouping was given. Why each paragraph starts:

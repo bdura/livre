@@ -49,17 +49,21 @@ pub struct LineStep {
     /// How much the two lines' drawn sizes differ, as a fraction of the earlier line's; never
     /// negative. Compared to [`size_tolerance`](Thresholds::size_tolerance).
     pub size: f32,
+    /// How many [blank](Line::is_blank) lines [`paragraphs`] skipped between the two lines.
+    /// Compared to nothing: the step is measured across them, and this says that it was.
+    pub blank: usize,
 }
 
 impl LineStep {
-    /// The step from `a`, of frame `p`, to `b`, of frame `q`.
-    fn new(a: &Line, p: &Frame, b: &Line, q: &Frame) -> Self {
+    /// The step from `a`, of frame `p`, to `b`, of frame `q`, across `blank` skipped lines.
+    fn new(a: &Line, p: &Frame, b: &Line, q: &Frame, blank: usize) -> Self {
         let offset = difference(a.start, b.start);
         Self {
             parallel: p.parallel(q),
             along: dot(offset, p.advance) / p.size,
             below: -dot(offset, p.normal) / p.size,
             size: (q.size - p.size).abs() / p.size,
+            blank,
         }
     }
 
@@ -155,9 +159,9 @@ impl Paragraph {
 /// paragraph of its own.
 ///
 /// A [blank](Line::is_blank) line, empty or whitespace only, is skipped: it is in no
-/// paragraph, and the next line is measured against the last line with text. A lone space
-/// drawn somewhere on the page thus neither shows as an empty paragraph nor splits the
-/// paragraph it sits in.
+/// paragraph, and the next line is measured against the last line with text, in a step whose
+/// [`blank`](LineStep::blank) counts the lines skipped. A lone space drawn somewhere on the
+/// page thus neither shows as an empty paragraph nor splits the paragraph it sits in.
 ///
 /// The grouping decides with the measures it returns: a line joins when its
 /// [`LineStep::failed`] is empty, and the step is kept on the paragraph, in
@@ -175,13 +179,21 @@ pub fn paragraphs(lines: Vec<Line>, thresholds: &Thresholds) -> Vec<Paragraph> {
     // The frame of the current paragraph's last line, `None` when there is no paragraph yet
     // or that line cannot be measured against.
     let mut last: Option<Frame> = None;
+    // The blank lines skipped since the current paragraph's last line.
+    let mut blank = 0;
 
-    for line in lines.into_iter().filter(|line| !line.is_blank()) {
+    for line in lines {
+        if line.is_blank() {
+            blank += 1;
+            continue;
+        }
         let frame = frame(&line);
         let previous = paragraphs.last().and_then(|p| p.lines.last());
         let before = match (previous, last, frame) {
             (None, _, _) => Boundary::First,
-            (Some(a), Some(p), Some(q)) => Boundary::Measured(LineStep::new(a, &p, &line, &q)),
+            (Some(a), Some(p), Some(q)) => {
+                Boundary::Measured(LineStep::new(a, &p, &line, &q, blank))
+            }
             _ => Boundary::Unmeasurable,
         };
         match (paragraphs.last_mut(), before) {
@@ -196,6 +208,7 @@ pub fn paragraphs(lines: Vec<Line>, thresholds: &Thresholds) -> Vec<Paragraph> {
             }),
         }
         last = frame;
+        blank = 0;
     }
     paragraphs
 }
@@ -316,6 +329,7 @@ mod tests {
         assert!(close(step.below, 14.0 / 12.0));
         assert!(close(step.along, 0.0));
         assert!(close(step.size, 0.0));
+        assert_eq!(step.blank, 0);
         assert!(failed(step).is_empty());
     }
 
@@ -445,6 +459,7 @@ mod tests {
         assert_eq!(lines.len(), 4);
         let paragraphs = checked_paragraphs(lines);
         assert_eq!(texts(&paragraphs), ["One", "Two"]);
+        assert_eq!(measured(&paragraphs[1]).blank, 2);
     }
 
     #[test]
@@ -458,6 +473,7 @@ mod tests {
             panic!("{:?}", paragraphs[0].joints);
         };
         assert!(close(step.below, 14.0 / 12.0));
+        assert_eq!(step.blank, 1);
     }
 
     #[test]

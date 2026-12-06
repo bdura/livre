@@ -558,10 +558,16 @@ function boundaryNote({ boundary, space }: BoundaryView): string {
   if (boundary.kind === "unmeasurable") {
     return "One side has no drawn size or no direction: the break is forced, nothing was measured.";
   }
+  if (boundary.kind === "measured" && "below" in boundary) {
+    // A step is measured from the last line with text: say so when it skipped blank lines.
+    const step =
+      "Measured from the line above's start to the next one's, in sizes of the line above.";
+    return boundary.blank > 0
+      ? `${step} Skipped in between: ${plural(boundary.blank, "blank line")}.`
+      : step;
+  }
   const measure =
-    boundary.kind === "measured" && "below" in boundary
-      ? "Measured from the line above's start to the next one's, in sizes of the line above."
-      : "Measured from the line's end so far to the next run's start, in sizes of its last run.";
+    "Measured from the line's end so far to the next run's start, in sizes of its last run.";
   return space === null
     ? measure
     : `${measure} ${space ? "A space was guessed here." : "No space was added."}`;

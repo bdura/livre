@@ -365,6 +365,7 @@ fn line_step(step: &livre_layout::LineStep, thresholds: &livre_layout::Threshold
         along: step.along,
         below: step.below,
         size: step.size,
+        blank: step.blank,
         failed: step
             .failed(thresholds)
             .into_iter()
