@@ -16,9 +16,11 @@
     class="flex min-h-dvh flex-col bg-zinc-100 font-sans text-sm text-zinc-700 antialiased lg:h-dvh dark:bg-zinc-950 dark:text-zinc-300"
   >
     <header
-      class="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-zinc-200 bg-white/80 px-4 py-2.5 backdrop-blur xl:h-14 xl:flex-nowrap xl:py-0 dark:border-white/5 dark:bg-zinc-900/80"
+      class="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-4 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur dark:border-white/5 dark:bg-zinc-900/80"
     >
-      <h1><img src="banner.svg" alt="livre" width="86" height="32" class="h-8 w-auto" /></h1>
+      <h1 class="shrink-0">
+        <img src="banner.svg" alt="livre" width="86" height="32" class="h-8 w-auto" />
+      </h1>
       <span class="h-5 w-px bg-zinc-200 dark:bg-white/10" aria-hidden="true"></span>
 
       <!-- The document control. Its menu lists every way to open a document; "Open…" is the shortcut to a file. -->
@@ -249,71 +251,9 @@
         </div>
       </div>
 
-      <nav class="chip flex items-center xl:mx-auto" aria-label="Pages">
-        <button id="prev" type="button" class="pager-button" aria-label="Previous page" disabled>
-          ‹
-        </button>
-        <label class="flex items-center gap-1.5 px-1 tabular-nums">
-          Page
-          <input
-            id="page"
-            type="number"
-            min="1"
-            value="1"
-            inputmode="numeric"
-            disabled
-            class="w-10 rounded-md bg-transparent px-1 py-0.5 text-center font-medium text-zinc-950 [appearance:textfield] focus:bg-zinc-100 focus:outline-none disabled:opacity-60 dark:text-white dark:focus:bg-white/10 [&::-webkit-inner-spin-button]:appearance-none"
-          />
-          of <output id="total">0</output>
-        </label>
-        <button id="next" type="button" class="pager-button" aria-label="Next page" disabled>
-          ›
-        </button>
-      </nav>
-
-      <div class="chip flex items-center" role="group" aria-label="Zoom">
-        <button id="zoom-out" type="button" class="pager-button" aria-label="Zoom out">−</button>
-        <button
-          id="zoom-reset"
-          type="button"
-          class="w-12 py-1.5 text-center font-medium text-zinc-950 tabular-nums hover:text-zinc-600 dark:text-white dark:hover:text-zinc-300"
-          title="Fit to width"
-        >
-          100%
-        </button>
-        <button id="zoom-in" type="button" class="pager-button" aria-label="Zoom in">+</button>
-      </div>
-
-      <fieldset class="chip flex items-center gap-1 p-1">
-        <legend class="sr-only">Layers</legend>
-        <!-- Real checkboxes, styled through their label: the toggle logic reads `checked`. -->
-        <label
-          class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
-          title="livre: where each string starts and ends"
-        >
-          <input id="layer-livre" type="checkbox" class="peer sr-only" checked />
-          <span
-            class="size-2 rounded-full ring-1 ring-livre peer-checked:bg-livre"
-            aria-hidden="true"
-          ></span>
-          livre
-        </label>
-        <label
-          class="layer-chip has-checked:bg-pdfjs/10 has-checked:text-blue-700 has-checked:ring-pdfjs/40 dark:has-checked:bg-pdfjs/15 dark:has-checked:text-blue-300"
-          title="pdf.js: where the text really is"
-        >
-          <input id="layer-pdfjs" type="checkbox" class="peer sr-only" />
-          <span
-            class="size-2 rounded-full ring-1 ring-pdfjs peer-checked:bg-pdfjs"
-            aria-hidden="true"
-          ></span>
-          pdf.js
-        </label>
-      </fieldset>
-
       <a
         href="https://github.com/bdura/livre"
-        class="text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+        class="ml-auto shrink-0 rounded-md whitespace-nowrap text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-zinc-400 dark:hover:text-white"
         >GitHub ↗</a
       >
     </header>
@@ -325,6 +265,114 @@
         id="dropzone"
         class="relative flex min-w-0 flex-1 flex-col outline-2 -outline-offset-8 outline-transparent transition-colors data-dragging:bg-livre/5 data-dragging:outline-dashed data-dragging:outline-livre lg:min-h-0"
       >
+        <!-- The page's controls, outside the viewer's scroll. Three zones: zoom, the pager
+             centred over the page while the right zone leaves it room, level and layers. -->
+        <div
+          id="page-strip"
+          class="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-1.5 whitespace-nowrap lg:grid lg:grid-cols-[1fr_auto_1fr] lg:flex-nowrap dark:border-white/5 dark:bg-zinc-900/60"
+        >
+          <div class="chip flex items-center justify-self-start" role="group" aria-label="Zoom">
+            <button id="zoom-out" type="button" class="pager-button" aria-label="Zoom out">
+              −
+            </button>
+            <button
+              id="zoom-reset"
+              type="button"
+              class="w-12 rounded-md py-1 text-center font-medium text-zinc-950 tabular-nums hover:text-zinc-600 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-white dark:hover:text-zinc-300"
+              title="Fit to width"
+            >
+              100%
+            </button>
+            <button id="zoom-in" type="button" class="pager-button" aria-label="Zoom in">+</button>
+          </div>
+
+          <nav class="chip flex items-center" aria-label="Pages">
+            <button
+              id="prev"
+              type="button"
+              class="pager-button"
+              aria-label="Previous page"
+              disabled
+            >
+              ‹
+            </button>
+            <label
+              class="flex items-center gap-1.5 px-1 text-zinc-600 tabular-nums dark:text-zinc-400"
+            >
+              Page
+              <input
+                id="page"
+                type="number"
+                min="1"
+                value="1"
+                inputmode="numeric"
+                disabled
+                class="w-10 rounded-md bg-white px-1 py-0.5 text-center font-semibold text-zinc-950 shadow-[inset_0_1px_2px_rgb(0_0_0/0.08)] ring-1 ring-zinc-300 [appearance:textfield] ring-inset focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500 disabled:opacity-60 dark:bg-zinc-950 dark:text-white dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.5)] dark:ring-white/20 dark:focus-visible:ring-white/50 [&::-webkit-inner-spin-button]:appearance-none"
+              />
+              of
+              <output id="total" class="font-medium text-zinc-950 dark:text-white">0</output>
+            </label>
+            <button id="next" type="button" class="pager-button" aria-label="Next page" disabled>
+              ›
+            </button>
+          </nav>
+
+          <div class="flex items-center gap-2 justify-self-end">
+            <!-- What livre's layer outlines on the page. Real radios, styled through their label. -->
+            <fieldset class="chip flex items-center gap-0.5 p-0.5">
+              <legend class="sr-only">Level</legend>
+              <label
+                class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+                title="Outline each run: a string shown at once"
+              >
+                <input type="radio" name="level" value="runs" class="sr-only" />
+                runs
+              </label>
+              <label
+                class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+                title="Outline each line livre-layout groups the runs into"
+              >
+                <input type="radio" name="level" value="lines" class="sr-only" />
+                lines
+              </label>
+              <label
+                class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+                title="Outline each paragraph livre-layout groups the lines into"
+              >
+                <input type="radio" name="level" value="paragraphs" class="sr-only" checked />
+                paragraphs
+              </label>
+            </fieldset>
+
+            <fieldset class="chip flex items-center gap-0.5 p-0.5">
+              <legend class="sr-only">Layers</legend>
+              <!-- Real checkboxes, styled through their label: the toggle logic reads `checked`. -->
+              <label
+                class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
+                title="livre: where each string starts and ends"
+              >
+                <input id="layer-livre" type="checkbox" class="peer sr-only" checked />
+                <span
+                  class="size-2 rounded-full ring-1 ring-livre peer-checked:bg-livre"
+                  aria-hidden="true"
+                ></span>
+                livre
+              </label>
+              <label
+                class="layer-chip has-checked:bg-pdfjs/10 has-checked:text-blue-700 has-checked:ring-pdfjs/40 dark:has-checked:bg-pdfjs/15 dark:has-checked:text-blue-300"
+                title="pdf.js: where the text really is"
+              >
+                <input id="layer-pdfjs" type="checkbox" class="peer sr-only" />
+                <span
+                  class="size-2 rounded-full ring-1 ring-pdfjs peer-checked:bg-pdfjs"
+                  aria-hidden="true"
+                ></span>
+                pdf.js
+              </label>
+            </fieldset>
+          </div>
+        </div>
+
         <!-- Scrolls a zoomed page; bounded below 1024px so the inspector stays a scroll away. -->
         <div
           id="viewer"
@@ -346,36 +394,6 @@
         class="flex w-full shrink-0 flex-col border-t border-zinc-200 bg-white lg:w-[360px] lg:border-t-0 lg:border-l dark:border-white/5 dark:bg-zinc-900/50"
         aria-label="Inspector"
       >
-        <!-- What livre's layer outlines on the page. Real radios, styled through their label. -->
-        <fieldset
-          class="flex items-center gap-3 border-b border-zinc-200 px-4 py-2.5 dark:border-white/5"
-        >
-          <legend class="float-left text-xs font-medium text-zinc-500">Level</legend>
-          <div class="chip flex items-center gap-1 p-1">
-            <label
-              class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
-              title="Outline each run: a string shown at once"
-            >
-              <input type="radio" name="level" value="runs" class="sr-only" />
-              runs
-            </label>
-            <label
-              class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
-              title="Outline each line livre-layout groups the runs into"
-            >
-              <input type="radio" name="level" value="lines" class="sr-only" />
-              lines
-            </label>
-            <label
-              class="layer-chip has-checked:bg-livre/10 has-checked:text-pink-700 has-checked:ring-livre/40 dark:has-checked:bg-livre/15 dark:has-checked:text-pink-300"
-              title="Outline each paragraph livre-layout groups the lines into"
-            >
-              <input type="radio" name="level" value="paragraphs" class="sr-only" checked />
-              paragraphs
-            </label>
-          </div>
-        </fieldset>
-
         <!-- livre-layout's thresholds, one row each, built by the script from its table.
              Shown at every level: the line thresholds decide the guessed spaces too. Closed,
              one line naming the changed values; the header's button opens the rows. -->
