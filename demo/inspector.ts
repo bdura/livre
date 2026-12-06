@@ -458,8 +458,15 @@ function runSpan(run: RunIndex, text: string): HTMLSpanElement {
   return span;
 }
 
-/** The dock's header when it shows nothing. */
-const DOCK_HINT = "Hover or focus a run or a rule · click to pin";
+/**
+ * The dock's header when it shows nothing. A screen that cannot hover, a phone, is
+ * told to tap, since a tap is what shows and pins there.
+ */
+function dockHint(): string {
+  return matchMedia("(hover: none)").matches
+    ? "Tap a run, a rule or a gap to pin it"
+    : "Hover or focus a run or a rule · click to pin";
+}
 
 /**
  * Fill the dock: the active boundary's table if one is active, else the run the hover
@@ -485,7 +492,7 @@ function showDetail(): void {
 
 /** Title the dock `title`, marked pinned if `isPinned`, or show the hint when null. */
 function showHeader(title: string | null, isPinned: boolean): void {
-  ui.dockTitle.textContent = title ?? DOCK_HINT;
+  ui.dockTitle.textContent = title ?? dockHint();
   ui.dockTitle.toggleAttribute("data-shown", title !== null);
   ui.dockPinned.hidden = title === null || !isPinned;
 }

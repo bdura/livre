@@ -426,13 +426,14 @@
       <main
         id="dropzone"
         data-tab-panel="page"
-        class="relative flex min-h-0 min-w-0 flex-1 flex-col outline-2 -outline-offset-8 outline-transparent transition-colors data-dragging:bg-livre/5 data-dragging:outline-dashed data-dragging:outline-livre"
+        class="@container relative flex min-h-0 min-w-0 flex-1 flex-col outline-2 -outline-offset-8 outline-transparent transition-colors data-dragging:bg-livre/5 data-dragging:outline-dashed data-dragging:outline-livre"
       >
         <!-- The page's controls, outside the viewer's scroll. Three zones: zoom, the pager
-             centred over the page while the right zone leaves it room, level and layers. -->
+             centred over the page while the right zone leaves it room, level and layers. A page
+             area too narrow for one row (a wide panel, a phone) wraps them, centred. -->
         <div
           id="page-strip"
-          class="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-1.5 whitespace-nowrap max-lg:justify-center lg:grid lg:grid-cols-[1fr_auto_1fr] lg:flex-nowrap dark:border-white/5 dark:bg-zinc-900/60"
+          class="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-1.5 whitespace-nowrap @min-[40.5rem]:grid @min-[40.5rem]:grid-cols-[1fr_auto_1fr] dark:border-white/5 dark:bg-zinc-900/60"
         >
           <div
             class="chip flex items-center justify-self-start max-lg:hidden"
@@ -686,12 +687,14 @@
           <div class="min-h-0 flex-1 overflow-auto p-4">
             <section id="panel-text" aria-label="Text" class="space-y-3">
               <div class="space-y-1 pr-20">
-                <p id="text-count" class="text-xs text-zinc-500 tabular-nums">–</p>
+                <p id="text-count" class="text-xs text-zinc-600 tabular-nums dark:text-zinc-400">
+                  –
+                </p>
                 <!-- The page's breaks by failed condition: an entry hovered or focused marks
                    the rules it counts. Filled by the script. -->
                 <p
                   id="break-tally"
-                  class="flex flex-wrap items-center gap-1 text-xs text-zinc-500 tabular-nums"
+                  class="flex flex-wrap items-center gap-1 text-xs text-zinc-600 tabular-nums dark:text-zinc-400"
                   title="A break failing several conditions counts under each"
                 ></p>
               </div>

@@ -471,18 +471,19 @@ union tagged by `kind`, the condition enums kebab-case strings.
 ### `demo/`
 
 ```text
-├── index.html            # The page: the document control and its menu, header controls, error strips, canvas and overlay svg, the panel and its threshold strip
-├── app.ts                # The entry: loads the wasm and pdf.js, opens samples, files and links, renders, navigates, regroups, keeps the address
-├── inspector.ts          # The panel beside the page: level switch, text cut by level, tally, detail, grouped hover and pin
-├── levels.ts             # DOM-free: outlines and text cuts per level, measure tables, break labels and tally, tested under Node
-├── thresholds.ts         # The threshold strip (a slider per field, copy as Rust); its table, address parameters and snippet DOM-free
+├── index.html            # The page: the bar (logo, document control and its menu, GitHub; on phones the "⋯" menu and the view tabs), error strips, the page strip, canvas and overlay svg, the separator, the panel (thresholds, text, dock, footer)
+├── app.ts                # The entry: loads the wasm and pdf.js, opens samples, files and links, renders, zooms (buttons, wheel, pinch, double tap), navigates, regroups, keeps the address, switches the phone tabs
+├── inspector.ts          # The panel's text and dock: level switch, text cut by level and its copy, tally, the fixed-height dock, grouped hover and pin from the text, the runs and the gaps
+├── levels.ts             # DOM-free: outlines, gap targets and text cuts per level, the text copied by level, measure tables, break labels and tally, tested under Node
+├── thresholds.ts         # The thresholds section (closed to a summary, open onto a histogram track per field; reset all, copy as Rust); its table, summary, address parameters and snippet DOM-free
 ├── histogram.ts          # DOM-free: a threshold's measure over a page's boundaries, binned, and the boundaries a change flips
 ├── break-geometry.ts     # DOM-free: a boundary's measured offset as two legs over the PDF, in the earlier side's frame
+├── gestures.ts           # DOM-free: the zoom a pinch or a double tap asks for
 ├── dom.ts                # The page's element lookup by id
 ├── document-menu.ts      # The document control's menu: opening, closing, keyboard moves between entries
 ├── panel-resizer.ts      # The separator between page and panel: drag, arrow keys, double-click reset, the width stored
 ├── prefs.ts              # Display preferences in `localStorage` (the panel width); parsing and clamping DOM-free
-├── overlay-livre.ts      # livre's layer: run boxes and ticks, line and paragraph outlines, text object hulls, a boundary's legs
+├── overlay-livre.ts      # livre's layer: run boxes and ticks, line and paragraph outlines, the gaps between groups as targets, text object hulls, a boundary's legs
 ├── run-geometry.ts       # DOM-free run box and tick shapes from `up`/`across`, tested under Node
 ├── overlay-pdfjs.ts      # Ground truth: pdf.js text items as boxes
 ├── svg.ts                # The overlays' SVG element helper
@@ -762,37 +763,85 @@ type-checked against the generated declarations, so a DTO change that breaks
 it fails the build. `nix/demo.nix` assembles the site (wasm, `tsc`, Tailwind,
 fixtures), which is a flake check, deployed to GitHub Pages and served locally
 by `nix run .#demo`. The page overlays livre's runs on pdf.js's text layer,
-the visual harness for the font work. It opens a bundled sample, a local file
-or a link (a field, or `?url=` in the address; `?page=` holds the page shown,
-both kept in step so the view can be shared). The browser fetches links itself,
-so only hosts that send CORS headers work; github.com file pages are rewritten
-to `raw.githubusercontent.com`. Opened files and links join the document menu
-without their bytes: picking one reads the `File` or fetches the link again.
-What the page keeps follows one rule: documents are never stored;
-what would travel with a shared link (the link, the page, the changed thresholds)
-lives in the address only; display preferences, today the panel's width alone,
-live in `localStorage` under the single key `livre-demo:prefs` (`demo/prefs.ts`),
-a JSON object read leniently and clamped on restore, a throwing storage reading
-as empty.
+the visual harness for the font work.
 
-The demo also shows what `livre-layout` makes of a page. A level switch (runs,
-lines, paragraphs) picks which outlines livre's layer shows on the PDF and how the
-panel cuts the page's text, a span per run, the spaces `livre-layout` guessed marked
-as such. Hovering a run on either side tints its group at that level on both and
-marks the run; a click pins it. A strip of sliders, one per field of `Thresholds`,
-calls `layout` again as it moves, so the page regroups without being read again;
-the focused slider shows the histogram of the measure it bounds over the
-page's boundaries, with the cut, and while dragging how many boundaries flip.
-Each break between two groups has a rule in the text; hovered or focused, it shows
-a label naming the conditions it failed, the table of its measures against their
-thresholds, and on the PDF the offset it measured, drawn as its two legs. A join
-shows the same table, and a tally counts the page's breaks by failed condition.
+The page holds to one rule: **hover may repaint, but only a click, a focus
+or a drag may change the layout**. Whatever a hover shows (a tint, a rule's
+label, a boundary's legs, the dock's content) goes into room reserved for it,
+and anything shown on hover is shown on keyboard focus too. Desktop and phone
+split at Tailwind's `lg` (1024px).
+
+- **The bar** holds the logo, one document control and GitHub. The control names
+  the open document and what the sample shows; its "Open…" segment opens the file
+  picker. Its menu, over the page so opening it moves nothing, lists the samples
+  (`layout.pdf` first, then the parser fixtures, each with a description),
+  the files and links opened (tagged "file" or "link"), "Choose a file…",
+  a link field and the drop hint. A file can also be dropped anywhere on the page.
+  The browser fetches links itself, so only hosts that send CORS headers work;
+  github.com file pages are rewritten to `raw.githubusercontent.com`. Opened files
+  and links join the menu without their bytes: picking one reads the `File`
+  or fetches the link again.
+- **The page strip**, over the viewer: zoom on the left, the pager centred over
+  the page, the level switch and the layer toggles on the right. When the page
+  area is too narrow for one row (a wide panel), a container query wraps the
+  zones onto two centred rows. The viewer zooms from 50% to 400% of fit-to-width:
+  `fitSheet()` stretches the canvas and overlay by CSS at once (window resize,
+  separator, zoom) and `scheduleRender()` draws the page again once the change
+  stops. The zoom shows for two seconds over the viewer's corner after any change.
+  ⌘/Ctrl and the wheel or a trackpad pinch zoom about the pointer; on touch,
+  the viewer handles a two-finger pinch itself (`touch-action: pan-x pan-y`
+  on the viewer only, so the rest of the site keeps the browser's zoom),
+  and a double tap toggles fit-to-width and 2×.
+- **The separator** between page and panel resizes the panel: drag, arrow keys,
+  double-click to reset, clamped between 260px and 65% of the window.
+  A drag stretches the page by CSS and renders once on release.
+- **The panel** stacks the thresholds, the text and the dock, over a footer line
+  with the counts (runs, text objects, items) and the version and commit.
+
+The panel shows what `livre-layout` makes of a page. The level (runs, lines,
+paragraphs) picks which outlines livre's layer draws on the PDF and how the panel
+cuts the page's text, a span per run, the spaces `livre-layout` guessed marked
+as such. Hovering a run on either side tints its group at that level on both
+and marks the run; a click pins it, Escape releases. Each break or join between
+two groups has a rule in the text, and the gap between them on the page is a
+target for the same boundary: hovered or focused, the rule is labelled with the
+conditions the break failed, the page draws the offset it measured as its two legs,
+and the dock shows its measures against their thresholds. A tally counts the page's
+breaks by failed condition. **The dock** is a box of fixed height under the text:
+empty, a run and a boundary fill the same box, a long table scrolls inside it,
+and its header names what it shows and, for a pinned group, carries a copy button.
+**Copying** gives what the level means: one run per line; one line per line
+with a blank line between paragraphs; or one paragraph per line (`levelText` in
+`levels.ts`), from the button in the text's corner for the page, or the dock's for
+the pinned group. **The thresholds** close to one line naming the changed values,
+or "defaults"; open, each field of `Thresholds` has a row with its counts and
+value over the histogram of the measure it bounds on the page, the slider's handle
+at the cut and a tick at the default (the space gap with two mirrored handles).
+Moving one calls `layout` again, so the page regroups without being read again;
+during a drag the counts give how many boundaries flip. "Reset all" restores
+the defaults and "Copy as Rust" gives the changed values for `Thresholds`.
 The page compares nothing itself: every pass and fail comes from the `failed` lists
 `livre-layout` returned, the histograms' colours alone being drawn from the cut.
-The thresholds that differ from the defaults join the address (`baseline`, `space`,
-`alignment`, `leading`, `size`), and "copy" gives them as Rust for `Thresholds`.
-The page opens on the layout sample (see `crates/livre-layout/`), at the paragraphs
-level; it is built by Nix, never committed.
+
+**On a phone** the bar holds the logo, the document's name (which opens the
+document menu) and a "⋯" menu with the layer toggles, "Copy page text", GitHub
+and the version. Under it, Page / Text / Thresholds tabs show one view at a time,
+with a compact level switch at the end of the row (the script sets the body's
+`data-tab`, which the stylesheet reads); the dock stays under every tab, so a
+boundary pinned on the page keeps its measures in view while a threshold moves.
+There are no zoom buttons and no separator. The tab is a view of the moment,
+kept nowhere.
+
+What the page keeps follows one rule: documents are never stored; what would travel
+with a shared link lives in the address only: the link (`?url=`), the page past
+the first (`?page=`) and the thresholds that differ from the defaults (`baseline`,
+`space`, `alignment`, `leading`, `size`), kept in step so the view can be shared.
+The level, the pin, the layers and the tab are not in the address and reset on
+reload. Display preferences, today the panel's width alone, live in `localStorage`
+under the single key `livre-demo:prefs` (`demo/prefs.ts`), a JSON object read
+leniently and clamped on restore, a throwing storage reading as empty. The page
+opens on the layout sample (see `crates/livre-layout/`), at the paragraphs level;
+it is built by Nix, never committed.
 
 **Benchmark**: Two bench targets in `crates/livre/benches/` measure text extraction
 in steps (open, fonts, content, text, and end to end): `extraction` times them with

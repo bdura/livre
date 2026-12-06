@@ -3,67 +3,110 @@
 A static page that runs livre, compiled to WebAssembly, on a PDF picked by the
 visitor. pdf.js (loaded from jsdelivr at the version pinned in `app.ts`) renders
 the current page under two overlays: livre's run boxes and pdf.js's own text items.
-The page zooms from 50% to 400% of its fit-to-width size (the top bar's buttons,
-or ⌘/Ctrl and the wheel or a pinch), rendered again at each scale so that the
-markers keep their size while the page grows. An amber strip names each stage
-that failed. Nothing is uploaded anywhere.
+An amber strip names each stage that failed. Nothing is uploaded anywhere.
 
-The panel beside the page shows what `livre-layout` makes of it, top to bottom:
+The page follows one rule: hovering may repaint, but only a click, a focus or a
+drag changes the layout, so nothing moves under the pointer. Whatever a hover
+shows goes into room kept for it, and a keyboard focus shows it too.
 
-- **The level switch**: runs, lines or paragraphs. It picks the outlines livre's
-  layer draws on the PDF and how the text below is cut.
-- **The threshold strip**: a slider per field of `livre-layout`'s `Thresholds`,
-  starting from its defaults. Moving one regroups the page at once, without
-  reading it again. The focused slider shows the histogram of the measure it
-  bounds over the page's boundaries, with the cut, and while dragging how many
-  boundaries flip between join and break. "copy" gives the changed values as Rust,
-  "reset all" restores the defaults.
+## Opening a document
+
+The bar holds one document control: it names the open document and, for a sample,
+what it shows. Its "Open…" segment opens the file picker; the control itself opens
+a menu listing every way to open a document: the samples (`layout.pdf` first,
+then the parser fixtures), the files and links opened this session, "Choose a
+file…" and a link field. A PDF dropped anywhere on the page opens too.
+
+The browser fetches a link itself, so it works only for hosts that allow cross-origin
+requests (GitHub's raw files and arXiv do, many sites don't; a strip then says
+so). github.com does not, so a link to a file page there (`/blob/` or `/raw/`)
+is fetched from `raw.githubusercontent.com` instead. Only the shown document is
+kept in memory: switching back to a file reads it from disk again (a strip asks
+to open it again if it moved or changed), and to a link fetches it again.
+
+## The page and the panel
+
+A strip over the page holds the zoom, the pager and, beside the panel,
+the level switch (runs, lines or paragraphs) and the two layer toggles.
+The page zooms from 50% to 400% of its fit-to-width size (the strip's buttons,
+⌘/Ctrl and the wheel, a trackpad pinch, or on a touch screen a two-finger pinch
+and a double tap), rendered again once the zoom stops so that the markers keep
+their size while the page grows; the zoom shows for two seconds after each change.
+The separator between page and panel resizes the panel (drag, arrow keys,
+double-click to reset).
+
+The panel shows what `livre-layout` makes of the page, top to bottom:
+
+- **The thresholds**: closed, one line naming the values changed from `livre-layout`'s
+  defaults. Open, a row per field of its `Thresholds`: the counts of joins and
+  breaks, the value, and the histogram of the measure it bounds over the page's
+  boundaries, with the slider's handle at the cut and a tick at the default.
+  Moving one regroups the page at once, without reading it again, and while dragging
+  the counts give how many boundaries flip. "Reset all" restores the defaults;
+  "Copy as Rust" gives the changed values as Rust.
 - **The counts and the tally**: how many groups, and the page's breaks counted by
   the condition they failed. Hovering or focusing an entry marks what it counts.
 - **The text**, cut at the level: a span per run, the spaces `livre-layout` guessed
   marked as such. Hovering a run here or on the PDF tints its group on both sides
-  and marks the run; a click pins it. A rule separates two groups: hovered or
-  focused, it is labelled with the conditions the break failed, and the PDF shows
-  the offset that was measured, as two legs in the frame of the earlier side.
-  Between two lines of one paragraph, the rule is a join and shows the same;
-  so does a guessed space, the join between two runs.
-- **The detail**: the active break's or join's measures against their thresholds,
-  with the margin left; or the active run, with its font, position, bytes and the
-  gap before it.
+  and marks the run; a click pins it, Escape releases it. A rule separates two
+  groups, and on the PDF the gap between them is a target for the same boundary:
+  hovered or focused, the rule is labelled with the conditions the break failed,
+  and the PDF shows the offset that was measured, as two legs in the frame
+  of the earlier side. Between two lines of one paragraph the rule is a join
+  and shows the same; so does a guessed space, the join between two runs.
+  The button in the text's corner copies the page's text as the level means it:
+  a run per line; a line per line with a blank line between paragraphs;
+  or a paragraph per line.
+- **The dock**, a box of fixed height: the active break's or join's measures
+  against their thresholds, with the margin left; or the active run, with its font,
+  position, bytes and the gap before it. Its header names what it shows and,
+  for a pinned group, copies that group's text in the same format.
+- **The footer**: the counts of runs, text objects and items, and the livre version
+  and commit the site was built from.
 
 Every pass and fail shown comes from `livre-layout`, in the `failed` list of each
 measure: the page redoes no comparison, except to colour the histogram's bins.
 
-The top bar also takes a link to a PDF, which the browser fetches itself, so it
-works only for hosts that allow cross-origin requests (GitHub's raw files and arXiv
-do, many sites don't; a strip then says so). github.com does not, so a link to a
-file page there (`/blob/` or `/raw/`) is fetched from `raw.githubusercontent.com`
-instead. The link goes in the address as `?url=`, and the page shown past the
-first as `?page=`, so `…/livre/?url=https://…/file.pdf&page=3` opens that document
-at that page and can be shared, in a bug report say. The grouping thresholds
-that differ from `livre-layout`'s defaults go there too, as `baseline`, `space`,
+Below 1024px the page takes a phone layout: the bar holds the document's name (which
+opens the same menu) and a "⋯" menu with the layer toggles, "Copy page text",
+GitHub and the version; Page, Text and Thresholds tabs show one view at a time,
+with the level beside them; the dock stays under every tab.
+
+## The address and the browser's storage
+
+The link goes in the address as `?url=`, and the page shown past the first as
+`?page=`, so `…/livre/?url=https://…/file.pdf&page=3` opens that document at
+that page and can be shared, in a bug report say. The grouping thresholds that
+differ from `livre-layout`'s defaults go there too, as `baseline`, `space`,
 `alignment`, `leading` and `size` (`&alignment=0.8&leading=2.6`), so the link
 groups the page as it was on screen; a value out of its slider's range is clamped,
-one that is not a number ignored. Nothing is stored in the browser: the address is
-the only memory. The files and links opened join the samples in the document menu.
-Only the shown document is kept in memory: switching back to a file reads it from
-disk again (a strip asks to open it again if it moved or changed), and to a link
-fetches it again.
+one that is not a number ignored. The level, the pin, the layers and the phone
+tab are not in the address and reset on reload. Documents are never stored.
+The one thing kept in the browser is the panel's width, a display preference that
+would not travel with a link: `localStorage` holds a single key, `livre-demo:prefs`,
+a JSON object read leniently and clamped to the window on restore.
 
-No framework and no bundler. The scripts are TypeScript: `tsc` compiles each
-`.ts` file into the `.js` beside it, which `index.html` loads as an ES module as
-is. `app.js` is the only entry: it loads, renders, navigates, regroups the page
+## The scripts
+
+No framework and no bundler. The scripts are TypeScript: `tsc` compiles each `.ts`
+file into the `.js` beside it, which `index.html` loads as an ES module as is.
+`app.js` is the only entry: it loads, renders, zooms, navigates, regroups the page
 when a threshold moves and keeps the address, and imports the rest:
 
-- `inspector.ts` fills the panel beside the page and drives its hover and pin;
-- `thresholds.ts` builds the threshold strip and its copy button;
+- `inspector.ts` fills the panel's text and dock and drives the hover and pin;
+- `thresholds.ts` builds the thresholds section and its copy button;
+- `document-menu.ts` drives the document control's menu and the phone's "⋯" menu;
+- `panel-resizer.ts` drives the separator, and `prefs.ts` reads and writes
+  `livre-demo:prefs`;
 - `overlay-livre.ts` and `overlay-pdfjs.ts` draw the two layers over the PDF,
   through `svg.ts`;
-- `levels.ts`, `histogram.ts`, `break-geometry.ts` and `run-geometry.ts` hold what
-  can be computed without a DOM: outlines and text cuts per level, measure tables,
-  labels and tally; histogram bins and flips; the legs of a measured offset;
-  run boxes and ticks. So does the table of `thresholds.ts`, with its address
-  parameters and Rust snippet. Keep new arithmetic there, free of the DOM,
+- `levels.ts`, `histogram.ts`, `break-geometry.ts`, `run-geometry.ts` and
+  `gestures.ts` hold what can be computed without a DOM: outlines, gap targets
+  and text cuts per level, the copied text, measure tables, labels and tally;
+  histogram bins and flips; the legs of a measured offset; run boxes and ticks;
+  the zoom a pinch or double tap asks for. So do the table of `thresholds.ts`,
+  with its summary, address parameters and Rust snippet, and the parsing
+  and clamping of `prefs.ts`. Keep new arithmetic there, free of the DOM,
   so that the Node test can import it from the built site.
 
 The defaults are never written in the page: it asks the wasm's `default_thresholds()`,
@@ -101,6 +144,21 @@ alone (name your system), and `nix flake check` with the rest. A change to a
 DOM-free module gets its test there, importing the module's `.js` from the site.
 A change to the wasm's DTOs reaches the page through `pkg/livre_wasm.d.ts`:
 `tsc` then flags every use the change breaks.
+
+The DOM is checked in a browser: at a desktop width (the page strip, the separator),
+just above and below 1024px, and at a phone's size, in both colour schemes.
+A browser's device emulation covers the phone layout, and its touch emulation
+the pinch and the double tap. `nix run .#demo` listens on `127.0.0.1` only;
+to open the page on a phone on the same network, serve the built site on every
+interface instead:
+
+```sh
+nix build .#demo
+nix run nixpkgs#static-web-server -- --root result --host 0.0.0.0 --port 8000
+```
+
+then open `http://<this machine's address>:8000` on the phone. A file opened
+there stays on the phone, as anywhere else.
 
 ## The built site
 
