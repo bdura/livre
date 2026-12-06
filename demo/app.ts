@@ -22,6 +22,7 @@ import { drawLivreLayer } from "./overlay-livre.js";
 import { drawGroundTruthLayer } from "./overlay-pdfjs.js";
 import { $ } from "./dom.js";
 import { mountDocumentMenu } from "./document-menu.js";
+import { mountPanelResizer } from "./panel-resizer.js";
 import {
   onLevelSwitched,
   overlayRedrawn,
@@ -76,6 +77,8 @@ const ui = {
   banners: $("banners", HTMLElement),
   dropzone: $("dropzone", HTMLElement),
   viewer: $("viewer", HTMLDivElement),
+  panelResizer: $("panel-resizer", HTMLDivElement),
+  panel: $("panel", HTMLElement),
   canvas: $("canvas", HTMLCanvasElement),
   overlay: $("overlay", SVGSVGElement),
   zoomOut: $("zoom-out", HTMLButtonElement),
@@ -877,7 +880,16 @@ ui.dropzone.addEventListener("drop", (event) => {
   if (file) void loadFile(file);
 });
 
+// A drag stretches the page on every move and renders it once, on release: a render takes
+// tens of milliseconds and cancels the last, so rendering as it moves would jitter.
+const panelResizer = mountPanelResizer(ui.panelResizer, ui.panel, fitSheet, (now) => {
+  if (!now) return scheduleRender();
+  clearTimeout(renderTimer);
+  void render();
+});
+
 window.addEventListener("resize", () => {
+  panelResizer.fitWindow();
   fitSheet();
   scheduleRender();
 });

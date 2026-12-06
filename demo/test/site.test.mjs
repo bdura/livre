@@ -95,6 +95,8 @@ test("the page's scripts include its modules", () => {
     "inspector.js",
     "levels.js",
     "overlay-livre.js",
+    "panel-resizer.js",
+    "prefs.js",
     "svg.js",
     "pkg/livre_wasm.js",
   ]) {
@@ -1086,4 +1088,31 @@ test("thresholds through the address group the sample as the thresholds themselv
   }
   // The change is seen: page 1 splits at the tighter leading.
   assert.ok(doc.layout(0, read).paragraphs.length > doc.layout(0, defaults).paragraphs.length);
+});
+
+const { PANEL_MIN, clampPanel, parsePrefs } = await import(join(site, "prefs.js"));
+
+test("unreadable prefs read as none", () => {
+  for (const raw of [null, "", "{", "3", '"wide"', "[360]", "null", '{"panelWidth":"360"}']) {
+    assert.deepEqual(parsePrefs(raw), {}, String(raw));
+  }
+});
+
+test("stored prefs read back as they were saved", () => {
+  const prefs = { panelWidth: 420 };
+  assert.deepEqual(parsePrefs(JSON.stringify(prefs)), prefs);
+});
+
+test("the panel is never narrower than its minimum", () => {
+  assert.equal(PANEL_MIN, 260);
+  assert.equal(clampPanel(100, 1360), 260);
+});
+
+test("the panel is never wider than 65% of the window", () => {
+  assert.equal(clampPanel(1200, 1360), 1360 * 0.65);
+  assert.equal(clampPanel(400, 1360), 400);
+});
+
+test("in a window too narrow for both bounds, the minimum wins", () => {
+  assert.equal(clampPanel(300, 300), 260);
 });

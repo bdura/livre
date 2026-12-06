@@ -480,6 +480,8 @@ union tagged by `kind`, the condition enums kebab-case strings.
 ├── break-geometry.ts     # DOM-free: a boundary's measured offset as two legs over the PDF, in the earlier side's frame
 ├── dom.ts                # The page's element lookup by id
 ├── document-menu.ts      # The document control's menu: opening, closing, keyboard moves between entries
+├── panel-resizer.ts      # The separator between page and panel: drag, arrow keys, double-click reset, the width stored
+├── prefs.ts              # Display preferences in `localStorage` (the panel width); parsing and clamping DOM-free
 ├── overlay-livre.ts      # livre's layer: run boxes and ticks, line and paragraph outlines, text object hulls, a boundary's legs
 ├── run-geometry.ts       # DOM-free run box and tick shapes from `up`/`across`, tested under Node
 ├── overlay-pdfjs.ts      # Ground truth: pdf.js text items as boxes
@@ -766,6 +768,12 @@ both kept in step so the view can be shared). The browser fetches links itself,
 so only hosts that send CORS headers work; github.com file pages are rewritten
 to `raw.githubusercontent.com`. Opened files and links join the document menu
 without their bytes: picking one reads the `File` or fetches the link again.
+What the page keeps follows one rule: documents are never stored;
+what would travel with a shared link (the link, the page, the changed thresholds)
+lives in the address only; display preferences, today the panel's width alone,
+live in `localStorage` under the single key `livre-demo:prefs` (`demo/prefs.ts`),
+a JSON object read leniently and clamped on restore, a throwing storage reading
+as empty.
 
 The demo also shows what `livre-layout` makes of a page. A level switch (runs,
 lines, paragraphs) picks which outlines livre's layer shows on the PDF and how the

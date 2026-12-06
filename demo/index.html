@@ -390,8 +390,25 @@
         </div>
       </main>
 
+      <!-- Resizes the panel: a 9px hit area over the panel's border that takes no room, its
+           3px line drawn on hover, focus or drag. The script keeps the aria values. -->
+      <div
+        id="panel-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the panel"
+        aria-controls="panel"
+        aria-valuemin="260"
+        aria-valuemax="884"
+        aria-valuenow="360"
+        tabindex="0"
+        title="Drag to resize · double-click to reset"
+        class="relative z-10 -mr-[5px] -ml-[4px] hidden w-[9px] shrink-0 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-[3px] after:w-[3px] after:rounded-sm hover:after:bg-livre focus-visible:after:bg-livre data-dragging:after:bg-livre lg:block"
+      ></div>
+
       <aside
-        class="flex w-full shrink-0 flex-col border-t border-zinc-200 bg-white lg:w-[360px] lg:border-t-0 lg:border-l dark:border-white/5 dark:bg-zinc-900/50"
+        id="panel"
+        class="flex w-full shrink-0 flex-col border-t border-zinc-200 bg-white lg:w-[var(--panel-width,360px)] lg:border-t-0 lg:border-l dark:border-white/5 dark:bg-zinc-900/50"
         aria-label="Inspector"
       >
         <!-- livre-layout's thresholds, one row each, built by the script from its table.
