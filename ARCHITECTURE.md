@@ -44,15 +44,12 @@ content.
 2. **Structure** (`structure/`): the document's skeleton (xref, trailer, catalog,
    pages), composed from primitives.
 3. **Reference following** (`follow_refs/`): `Build` and `Builder`, which resolve
-   indirect objects; decryption hooks in here (see **Encryption**).
+   indirect objects; decryption hooks in here (see [Encryption](#encryption)).
 4. **Content** (`content/`): a page's operators and fonts, turned into runs.
 
-**Facts and guesses are separate crates.** `livre` reports what a PDF states,
-one run per shown string, and adds no space or line break. Everything inferred
-from runs (lines, paragraphs, plain text) lives in `crates/livre-layout`, which
-reads `livre` through its public API only: when a rule needs a fact `livre` does
-not expose, the accessor is added to `livre`. `crates/livre-font-data` holds the
-font tables `livre` decodes with, and `crates/livre-derive` the derive macros.
+Around it, `crates/livre-layout` infers lines and paragraphs from runs (see
+[Facts and guesses](#facts-and-guesses)), `crates/livre-font-data` holds the font
+tables `livre` decodes with, and `crates/livre-derive` the derive macros.
 
 **Deliberately absent**: rendering and editing; encryption beyond the `/Standard`
 handler with an empty user password (versions 1, 2 and 4); permissions are reported,
@@ -61,6 +58,61 @@ not enforced. Unsupported documents fail with a typed reason.
 A browser demo, `crates/livre-wasm` and `demo/`, runs the crates compiled to
 WebAssembly. It is a harness built on their public APIs, not part of the library;
 see `demo/README.md`.
+
+## Facts and guesses
+
+`livre` reports what a PDF states, one run per shown string, and adds no space
+or line break. Everything inferred from runs (lines, paragraphs, plain text)
+lives in `crates/livre-layout`, which reads `livre` through its public API only:
+when a rule needs a fact `livre` does not expose, the accessor is added to `livre`,
+not computed from private state.
+
+## Extract and Build
+
+Every PDF primitive has its own Rust type, and references are typed
+(`Reference<T>`), so following one yields the expected type. `Extract` parses a
+value as written; `Build` parses it through a `Builder`, which follows references.
+Any field may be written as a reference and is followed through `Built<T>`;
+a type that holds a reference itself opts out with `Build::FOLLOW = false`.
+
+Most types derive these traits through `livre-derive`, whose crate docs list the
+shapes and `#[livre(...)]` attributes. Generated code uses absolute `::livre::`
+paths, which resolve inside `livre` through `extern crate self as livre`. Misuse is
+a spanned compile error, checked by the trybuild cases in `crates/livre/tests/ui`.
+
+## Encryption
+
+Every string and stream of an indirect object read at a file offset is
+decrypted with that object's key, through a builder scoped to the object
+(`ObjectBuilder` in `document.rs`). What the specification leaves unencrypted
+needs no special case because it never reaches a scoped builder: the trailer,
+cross-reference streams and content-stream strings are read with `Extract`,
+and objects of an object stream are parsed after the stream was decrypted whole.
+The one explicit guard is the encryption dictionary's own object.
+
+## Stream decoding
+
+`/Filter` and `/DecodeParms` are paired and validated when the stream dictionary
+is read, so bad parameters fail before the content is touched. Decryption runs
+before any filter, which is why the `Crypt` filter passes bytes through.
+Extracting a stream is building it with the unit builder `()`, so both paths
+share one routine.
+
+## Memory model
+
+`InMemoryDocument` holds the whole file. The builder resolves objects lazily
+and caches decoded object streams; the cache is derived from the input, so it is
+not part of the builder's value, and keeps the builder `Send + Sync`.
+
+## Test documents
+
+A crate commits only the PDFs it may ship without carrying another licence.
+The others are built or fetched by Nix and reach the tests through an environment
+variable (`LIVRE_BENCH_CORPUS`, `LIVRE_PY_PDF_FEATURES`, `LIVRE_LAYOUT_SAMPLE`)
+that the dev shell and the `test` check set; unset, the code panics naming it.
+Such a crate excludes `tests/` from its package. Generated fixtures that are
+committed come from `nix/fixtures.nix`, and the `fixtures` check fails when they
+drift.
 
 ## Entry Point
 
@@ -143,8 +195,8 @@ Paths are relative to `crates/livre/src/` unless stated.
 - **Add a primitive type**: implement `Extract` in `extraction/primitives/`
   or `extraction/special/`.
 - **Add a structure type**: a struct with `Extract`/`Build`, usually derived (see
-  **Derive macros**), in `structure/`. `build_via_extract!` and `name_enum!`
-  cover the trivial cases.
+  [Extract and Build](#extract-and-build)), in `structure/`. `build_via_extract!`
+  and `name_enum!` cover the trivial cases.
 - **Add a content operator**: a variant of `content::operators::Operator`, parsed
   in its text or graphics submodule; unknown operators parse as `NotImplemented`.
 - **Add a font subtype**: a variant of `content::font::Font` with its own module;
@@ -152,14 +204,14 @@ Paths are relative to `crates/livre/src/` unless stated.
 - **Add a predefined encoding or CMap**: tables in `content/font/encoding/tables.rs`;
   CMaps are vendored and compiled in `livre-font-data`, then named in
   `content/font/cmap/cid.rs`.
-- **Add a stream filter**: a variant of `Filter` in `filtering.rs` (see **Stream
-  decoding**).
+- **Add a stream filter**: a variant of `Filter` in `filtering.rs` (see
+  [Stream decoding](#stream-decoding)).
 - **Add a security handler version**: `encryption/state.rs` and `encryption/key.rs`;
   the matches on `Revision` point at what is left. The builder needs no change.
 - **Change a grouping rule or threshold**: the rule's module in
   `crates/livre-layout/src/` and its tests; a new condition is a variant pushed
   by `failed`. Then follow it in the demo (`demo/README.md`).
-- **Add a test document that cannot be committed**: see **Test documents**.
+- **Add a test document that cannot be committed**: see [Test documents](#test-documents).
 - **Add a benchmark document**: `nix/corpus.toml`, then its row in `EXPECTED`
   (`crates/livre/benches/common/mod.rs`). How to run and compare is in
   `crates/livre/benches/extraction.rs`.
@@ -170,43 +222,6 @@ Paths are relative to `crates/livre/src/` unless stated.
 use `thiserror`. `livre::Error` gathers both into one `std::error::Error`,
 and is what every entry point returns. An undecryptable document fails with
 `Error::Encrypted(EncryptionError)`, naming why.
-
-**Encryption**: every string and stream of an indirect object read at a file
-offset is decrypted with that object's key, through a builder scoped to the object
-(`ObjectBuilder` in `document.rs`). What the specification leaves unencrypted
-needs no special case because it never reaches a scoped builder: the trailer,
-cross-reference streams and content-stream strings are read with `Extract`,
-and objects of an object stream are parsed after the stream was decrypted whole.
-The one explicit guard is the encryption dictionary's own object.
-
-**Type safety**: every PDF primitive has its own Rust type, and references are
-typed (`Reference<T>`), so following one yields the expected type.
-
-**Derive macros**: `livre-derive` generates `Extract`, `FromRawDict` and
-`BuildFromRawDict`; its crate docs list the shapes and `#[livre(...)]` attributes.
-Generated code uses absolute `::livre::` paths, which resolve inside `livre`
-through `extern crate self as livre`. Misuse is a spanned compile error,
-checked by the trybuild cases in `crates/livre/tests/ui`. Any field may be written
-as a reference and is followed through `Built<T>`; a type that holds a reference
-itself opts out with `Build::FOLLOW = false`.
-
-**Memory model**: `InMemoryDocument` holds the whole file. The builder resolves
-objects lazily and caches decoded object streams; the cache is derived from the input,
-so it is not part of the builder's value, and keeps the builder `Send + Sync`.
-
-**Stream decoding**: `/Filter` and `/DecodeParms` are paired and validated when the
-stream dictionary is read, so bad parameters fail before the content is touched.
-Decryption runs before any filter, which is why the `Crypt` filter passes
-bytes through. Extracting a stream is building it with the unit builder `()`,
-so both paths share one routine.
-
-**Test documents**: a crate commits only the PDFs it may ship without carrying
-another licence. The others are built or fetched by Nix and reach the tests
-through an environment variable (`LIVRE_BENCH_CORPUS`, `LIVRE_PY_PDF_FEATURES`,
-`LIVRE_LAYOUT_SAMPLE`) that the dev shell and the `test` check set; unset,
-the code panics naming it. Such a crate excludes `tests/` from its package.
-Generated fixtures that are committed come from `nix/fixtures.nix`, and the
-`fixtures` check fails when they drift.
 
 **Benchmark**: `crates/livre/benches/` times and counts allocations per extraction
 step. The flake's test check runs it once to check each document's outcome;
