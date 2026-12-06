@@ -179,8 +179,9 @@ export function rustSnippet(thresholds: Thresholds, defaults: Thresholds): strin
 
 /**
  * Make `button` copy `snippet()` to the clipboard, saying "Copied" for a moment in its
- * `[data-copy-label]` element, else in the button itself. Where the browser refuses the clipboard, `fallback` shows the snippet selected instead, for the
- * visitor to copy, until it loses focus.
+ * `[data-copy-label]` element, else in the button itself. Where the browser refuses the
+ * clipboard, `fallback` shows the snippet selected instead, for the visitor to copy, until
+ * it loses focus.
  */
 export function mountCopy(
   button: HTMLButtonElement,
@@ -214,7 +215,7 @@ export function mountCopy(
   });
 }
 
-/** One row of the section. */
+/** A threshold's controls and track, built once and redrawn in place. */
 interface Row {
   spec: ThresholdSpec;
   element: HTMLElement;
@@ -505,7 +506,7 @@ export function mountThresholds(
     draw(row);
   };
 
-  // After `hold` and `release`, which the rows' listeners take.
+  // Built after `hold` and `release` are defined, since the rows' listeners close over them.
   const rows = THRESHOLDS.map((spec) => row(spec));
   container.replaceChildren(...rows.map(({ element }) => element));
 

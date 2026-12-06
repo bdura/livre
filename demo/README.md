@@ -59,8 +59,8 @@ The panel shows what `livre-layout` makes of the page, top to bottom:
   or a paragraph per line.
 - **The dock**, a box of fixed height: the active break's or join's measures
   against their thresholds, with the margin left; or the active run, with its font,
-  position, bytes and the gap before it. Its header names what it shows and,
-  for a pinned group, copies that group's text in the same format.
+  position, bytes and, at the runs level, the gap before it. Its header names what
+  it shows and, for a pinned group, copies that group's text in the same format.
 - **The footer**: the counts of runs, text objects and items, and the livre version
   and commit the site was built from.
 

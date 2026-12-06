@@ -9,13 +9,15 @@ export interface DocumentMenu {
 }
 
 /**
- * Mount the menu `popup` under the control `button`, both inside `root`. The control opens
- * it on click, Enter, Space or ArrowDown, focusing the current entry (the checked radio, or
- * the first). In the menu, the arrow keys, Home and End move between the entries of its
- * `role="menu"` element, skipping hidden ones; Escape, or a click outside `root`, closes it
- * and focuses the control; focus leaving `root`, as Tab past the link field, closes it.
- * Picking an entry closes the menu, focuses the control, then calls `onPick` with it; an
- * entry marked `data-keep-open`, a toggle say, leaves the menu open and keeps the focus.
+ * Mount the menu `popup` under the control `button`, both inside `root`. A click on the
+ * control, or Enter or Space, toggles the menu; ArrowDown opens it. Opening focuses the
+ * current entry (the checked radio, or the first). In the menu, the arrow keys, Home and End
+ * move between the entries of its `role="menu"` element, skipping hidden ones; Escape closes
+ * it and focuses the control. A click outside `root` closes it, focusing the control unless
+ * the click focused another control; focus leaving `root`, as Tab past the link field, also
+ * closes it. Picking an entry closes the menu, focuses the control, then calls `onPick` with
+ * it; an entry marked `data-keep-open`, a toggle say, leaves the menu open and keeps the
+ * focus.
  */
 export function mountDocumentMenu(
   root: HTMLElement,

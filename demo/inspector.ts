@@ -465,7 +465,7 @@ function runSpan(run: RunIndex, text: string): HTMLSpanElement {
 function dockHint(): string {
   return matchMedia("(hover: none)").matches
     ? "Tap a run, a rule or a gap to pin it"
-    : "Hover or focus a run or a rule · click to pin";
+    : "Hover or focus a run, a rule or a gap · click to pin";
 }
 
 /**
@@ -983,12 +983,11 @@ function copier(label: HTMLElement, rest: string, text: () => string | null): ()
   };
 }
 
-// The text's corner, and the "⋯" menu below 1024px: the page's text in the selected
-// level's format.
+// One source for both page-text buttons, so the "⋯" menu below 1024px copies exactly what
+// the text's corner does.
 const pageText = () => (page && layout ? levelText(layout, page.runs, selectedLevel()) : null);
 ui.textCopy.addEventListener("click", copier(ui.textCopyLabel, "Copy", pageText));
 ui.moreCopy.addEventListener("click", copier(ui.moreCopyLabel, "Copy page text", pageText));
-// The dock's header: the pinned group alone.
 ui.dockCopy.addEventListener("click", copier(ui.dockCopyLabel, "", pinnedText));
 
 for (const input of ui.levels) {

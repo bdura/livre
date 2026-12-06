@@ -5,6 +5,10 @@
 /** The `localStorage` key holding every preference, as one JSON object. */
 export const PREFS_KEY = "livre-demo:prefs";
 
+/**
+ * The display preferences, as stored under PREFS_KEY; every field is optional, absent when
+ * unset or unreadable.
+ */
 export interface Prefs {
   /** The panel's width beside the page, in CSS pixels, as last set. */
   panelWidth?: number;

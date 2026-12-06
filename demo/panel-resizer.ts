@@ -1,12 +1,13 @@
-// The separator between the page and the panel: drag it, step it with the keyboard, or
-// double-click it back to the default width. The width is a display preference, stored.
+// The separator between the page and the panel, which sets the panel's width.
 
 import { PANEL_DEFAULT, PANEL_MIN, clampPanel, loadPrefs, savePrefs } from "./prefs.js";
 
-/** Arrow keys step this many CSS pixels, Shift and an arrow `BIG_STEP`. */
+/** Arrow keys step the separator this many CSS pixels. */
 const STEP = 16;
+/** Shift and an arrow step the separator this many CSS pixels. */
 const BIG_STEP = 64;
 
+/** The separator once mounted, as the page drives it on window resize. */
 export interface PanelResizer {
   /** Clamp the chosen width to the window as it is now, without saving it. */
   fitWindow(): void;
@@ -14,9 +15,14 @@ export interface PanelResizer {
 
 /**
  * Wire `separator` to resize `panel` through its `--panel-width` property, starting at the
- * stored width clamped to the window. `stretch` runs after every change of width, to stretch
- * the page without rendering it; then `settle(true)` when a drag ends, to render at once, or
- * `settle(false)` after a key step or a reset, to render once the steps stop.
+ * stored width clamped to the window. Dragging the separator sets the width; ArrowLeft and
+ * ArrowRight move the separator STEP pixels the way they point, so left widens the panel,
+ * BIG_STEP with Shift; Home narrows the panel to PANEL_MIN, End widens it to the most the
+ * window allows; a double-click resets it to PANEL_DEFAULT. The width is saved to the prefs
+ * when a drag ends, after each key step and after a reset; fitting the window never saves.
+ * `stretch` runs after every change of width, to stretch the page without rendering it; then
+ * `settle(true)` when a drag ends, to render at once, or `settle(false)` after a key step or
+ * a reset, to render once the steps stop.
  */
 export function mountPanelResizer(
   separator: HTMLElement,

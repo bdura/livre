@@ -161,7 +161,7 @@ and the root manifest only lists the members and their shared package metadata.
     ├── corpus.toml            # The benchmark's real-world PDFs: URL and hash of each
     ├── corpus.nix             # `packages.bench-corpus`: fetches them, adds a qpdf object-stream rewrite
     ├── demo.nix               # `packages.demo`: wasm build, wasm-bindgen, page, Tailwind CSS, fixtures, banner and favicon
-    ├── demo-test.nix          # Tests the built site under Node: bindings, run and break geometry, levels, thresholds, histogram, the layout sample end to end
+    ├── demo-test.nix          # Tests the built site under Node: the menu's samples, bindings, run and break geometry, levels, copied text, gap targets, thresholds, histogram, prefs, gestures, the layout sample end to end
     ├── fixtures.nix           # Generated test fixtures, written by the app and compared by a check
     ├── layout-sample.typ      # The layout sample's source: a page of prose, then a page per case the grouping meets
     ├── layout-sample.nix      # Typesets it with Typst into `layout.pdf`, for the `livre-layout` tests and the demo
@@ -480,7 +480,7 @@ union tagged by `kind`, the condition enums kebab-case strings.
 ├── break-geometry.ts     # DOM-free: a boundary's measured offset as two legs over the PDF, in the earlier side's frame
 ├── gestures.ts           # DOM-free: the zoom a pinch or a double tap asks for
 ├── dom.ts                # The page's element lookup by id
-├── document-menu.ts      # The document control's menu: opening, closing, keyboard moves between entries
+├── document-menu.ts      # The document control's menu and the phone bar's "⋯" menu: opening, closing, keyboard moves between entries
 ├── panel-resizer.ts      # The separator between page and panel: drag, arrow keys, double-click reset, the width stored
 ├── prefs.ts              # Display preferences in `localStorage` (the panel width); parsing and clamping DOM-free
 ├── overlay-livre.ts      # livre's layer: run boxes and ticks, line and paragraph outlines, the gaps between groups as targets, text object hulls, a boundary's legs
@@ -644,13 +644,16 @@ is only read through the loop over `text_objects()`.
   a row of `THRESHOLDS` in `demo/thresholds.ts` (label, description, address
   parameter, slider range), the values it is compared with in `measureValues` of
   `demo/histogram.ts`, and its row in `measureRows` of `demo/levels.ts`.
-- **Add a sample to the demo**: Copy it into the site's `fixtures/` in
-  `nix/demo.nix` and add its entry to the document menu in `demo/index.html`:
-  a `menuitemradio` carrying `data-sample="<name>.pdf"` and a one-line description.
-  The demo test reads that list, so the shipped wasm must then read every page of
-  the new sample without a stage error. A document whose licence the project cannot
-  carry is built or fetched by Nix rather than committed (see **Test documents**),
-  as `nix/layout-sample.nix` builds the layout sample.
+- **Add a sample to the demo**: In `demo/index.html`, add a
+  `<button role="menuitemradio" data-sample="<name>.pdf">` under the
+  document menu's "Parser fixtures" heading, with a one-line description in
+  a `data-description` span. Then ship the PDF in the site's `fixtures/`:
+  add its name to the `for pdf in …` loop of `nix/demo.nix` for a file of
+  `crates/livre/tests/resources/`, or a `cp` line for a PDF from elsewhere.
+  The demo test reads the menu's samples, so the shipped wasm must then read
+  every page of the new sample without a stage error. A document whose licence
+  the project cannot carry is built or fetched by Nix rather than committed (see
+  **Test documents**), as `nix/layout-sample.nix` builds the layout sample.
 - **Update the font data**: Replace the file under `crates/livre-font-data/data/`,
   then follow the crate's README to rebuild the blobs.
 - **Run the benchmark**: Inside the dev shell (`nix develop`), which sets
@@ -837,10 +840,10 @@ with a shared link lives in the address only: the link (`?url=`), the page past
 the first (`?page=`) and the thresholds that differ from the defaults (`baseline`,
 `space`, `alignment`, `leading`, `size`), kept in step so the view can be shared.
 The level, the pin, the layers and the tab are not in the address and reset on
-reload. Display preferences, today the panel's width alone, live in `localStorage`
-under the single key `livre-demo:prefs` (`demo/prefs.ts`), a JSON object read
-leniently and clamped on restore, a throwing storage reading as empty. The page
-opens on the layout sample (see `crates/livre-layout/`), at the paragraphs level;
+reload. Display preferences (the panel's width) live in `localStorage` under the
+single key `livre-demo:prefs` (`demo/prefs.ts`), a JSON object read leniently
+and clamped on restore, a throwing storage reading as empty. The page opens
+on the layout sample (see `crates/livre-layout/`), at the paragraphs level;
 it is built by Nix, never committed.
 
 **Benchmark**: Two bench targets in `crates/livre/benches/` measure text extraction

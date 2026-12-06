@@ -1,6 +1,7 @@
-# Tests the built demo under Node: its wasm bindings on the samples its page offers, the
-# run geometry, levels, thresholds, histograms and break geometry, and the layout sample
-# grouped end to end. `demo.nix` only checks that the site builds and type-checks.
+# Tests the built demo under Node: the samples its menu offers and their descriptions, its
+# wasm bindings on each, the run geometry, levels, the copied text, gap targets,
+# thresholds, histograms, break tables and geometry, prefs, gestures, and the layout
+# sample grouped end to end. `demo.nix` only checks that the site builds and type-checks.
 {
   pkgs,
   # `packages.demo`.
