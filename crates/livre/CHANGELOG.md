@@ -7,6 +7,28 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/bdura/livre/compare/livre-v0.6.0...livre-v0.7.0) - 2026-12-06
+
+### Added
+
+- open the demo on an empty state and carry the sample in the address ([#110](https://github.com/bdura/livre/pull/110))
+- show livre-layout's grouping in the demo, with a stable layout ([#108](https://github.com/bdura/livre/pull/108))
+- group lines into paragraphs and join them as text in livre-layout ([#105](https://github.com/bdura/livre/pull/105))
+- [**breaking**] expose runs through accessors, with font, size and text object ([#103](https://github.com/bdura/livre/pull/103))
+- [**breaking**] identify fonts by their object reference ([#102](https://github.com/bdura/livre/pull/102))
+- decrypt documents protected by the Standard security handler ([#97](https://github.com/bdura/livre/pull/97))
+
+### Fixed
+
+- read the trailer /ID and literal string escapes as Typst writes them ([#106](https://github.com/bdura/livre/pull/106))
+- size runs by the font size as drawn ([#96](https://github.com/bdura/livre/pull/96))
+- report encrypted documents with Error::Encrypted ([#94](https://github.com/bdura/livre/pull/94))
+
+### Refactor
+
+- [**breaking**] type the text state lengths by their space ([#100](https://github.com/bdura/livre/pull/100))
+- [**breaking**] tighten the text state, code and structure APIs ([#99](https://github.com/bdura/livre/pull/99))
+
 ### Added
 
 - open documents encrypted by the Standard security handler, versions 1, 2 and 4
