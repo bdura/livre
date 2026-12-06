@@ -189,7 +189,7 @@ pub struct Layout {
     pub paragraphs: Vec<Paragraph>,
 }
 
-/// Consecutive runs on one baseline.
+/// Consecutive runs on one baseline, with no gutter between them.
 #[derive(Debug, Clone, PartialEq, Serialize, Tsify)]
 pub struct Line {
     /// Indices into [`Page::runs`], increasing.

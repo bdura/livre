@@ -1,5 +1,5 @@
-//! Lines: consecutive runs on one baseline form a line, with spaces synthesised where the
-//! gap between two runs is wide enough.
+//! Lines: consecutive runs on one baseline, close enough along it, form a line, with spaces
+//! synthesised where the gap between two runs is wide enough.
 
 use livre::{
     content::{DefaultUser, Displacement, Fonts, Point, Run},
@@ -11,8 +11,9 @@ use crate::{
     Boundary, Thresholds,
 };
 
-/// Consecutive runs that sit on one baseline.
+/// Consecutive runs that sit on one baseline, with no gutter between them.
 ///
+/// Runs sharing a baseline may still form several lines, one per table cell or column.
 /// Inferred heuristically from the runs' positions only: see [`lines`] for the rule.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
