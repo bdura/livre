@@ -1,5 +1,5 @@
 // The inspector beside the page: the level switch, the page's text as livre-layout groups
-// it, cut at the selected level, the run detail below it, and the grouped hover
+// it, cut at the selected level, the detail dock below it, and the grouped hover
 // and pin of runs from the text and from the overlay.
 //
 // The page tells it when the shown page changes (`showPage`), when the page's grouping
@@ -29,6 +29,10 @@
 // breaks by failed condition; an entry hovered or focused marks, `marked`, what it counts.
 // A button over the text's corner copies the page's text in the selected level's format
 // (`levelText`).
+//
+// The detail is a dock of fixed height under the text, so a hover never resizes the text:
+// a header naming what it shows, with a button copying the pinned group, over a body that
+// scrolls a long table.
 
 import type { Layout, Page, Run, Thresholds } from "./pkg/livre_wasm.js";
 import { boundaryGeometry, type BreakGeometry } from "./break-geometry.js";
@@ -64,10 +68,12 @@ const ui = {
   textCount: $("text-count", HTMLParagraphElement),
   textCopy: $("text-copy", HTMLButtonElement),
   textCopyLabel: $("text-copy-label", HTMLSpanElement),
-  runEmpty: $("run-empty", HTMLParagraphElement),
+  dockTitle: $("dock-title", HTMLParagraphElement),
+  dockPinned: $("dock-pinned", HTMLSpanElement),
+  dockCopy: $("dock-copy", HTMLButtonElement),
+  dockCopyLabel: $("dock-copy-label", HTMLSpanElement),
   runDetails: $("run-details", HTMLDivElement),
   runText: $("run-text", HTMLDivElement),
-  runPinned: $("run-pinned", HTMLSpanElement),
   runFont: $("run-font", HTMLElement),
   runOrigin: $("run-origin", HTMLElement),
   runEnd: $("run-end", HTMLElement),
@@ -80,13 +86,11 @@ const ui = {
   runBeforeTable: $("run-before-table", HTMLTableElement),
   tally: $("break-tally", HTMLParagraphElement),
   boundaryDetails: $("boundary-details", HTMLDivElement),
-  boundaryTitle: $("boundary-title", HTMLParagraphElement),
   boundaryLabel: $("boundary-label", HTMLParagraphElement),
-  boundaryPinned: $("boundary-pinned", HTMLSpanElement),
   boundaryTable: $("boundary-table", HTMLTableElement),
   boundaryNote: $("boundary-note", HTMLParagraphElement),
-  countRuns: $("count-runs", HTMLDivElement),
-  countObjects: $("count-objects", HTMLDivElement),
+  countRuns: $("count-runs", HTMLSpanElement),
+  countObjects: $("count-objects", HTMLSpanElement),
   levels: [...document.querySelectorAll<HTMLInputElement>('input[name="level"]')],
 };
 
@@ -427,9 +431,13 @@ function runSpan(run: RunIndex, text: string): HTMLSpanElement {
   return span;
 }
 
+/** The dock's header when it shows nothing. */
+const DOCK_HINT = "Hover or focus a run or a rule · click to pin";
+
 /**
- * Fill the detail area: the active boundary's table if one is active, else the run the
- * hover marks alone, else the pinned run; and mark what is active.
+ * Fill the dock: the active boundary's table if one is active, else the run the hover
+ * marks alone, else the pinned run, else the hint; its header; and mark what is active.
+ * The dock's box has a fixed height: nothing here changes its size.
  */
 function showDetail(): void {
   const ref = activeBoundary();
@@ -437,27 +445,51 @@ function showDetail(): void {
   ui.boundaryDetails.hidden = !view;
   if (ref && view) {
     showRun(null);
-    ui.runEmpty.hidden = true;
     showBoundary(ref, view);
+    showHeader(boundaryTitle(ref, view), sameRef(ref, pinnedBoundary));
   } else {
-    showRun(shownRun(hovered));
+    const run = shownRun(hovered);
+    const shown = showRun(run);
+    showHeader(shown && run !== null ? `Run ${run + 1}` : null, shown && run === pinned);
   }
+  ui.dockCopy.classList.toggle("invisible", pinnedText() === null);
   markActive();
 }
 
-/** The plural noun of the groups a boundary at `level` lies between. */
+/** Title the dock `title`, marked pinned if `isPinned`, or show the hint when null. */
+function showHeader(title: string | null, isPinned: boolean): void {
+  ui.dockTitle.textContent = title ?? DOCK_HINT;
+  ui.dockTitle.toggleAttribute("data-shown", title !== null);
+  ui.dockPinned.hidden = title === null || !isPinned;
+}
+
+/**
+ * The pinned group's text in the selected level's format (`levelText`): a pinned run's
+ * group at the selected level, or the group a pinned boundary starts, at the boundary's
+ * own level (the run after a guessed space). Null when nothing is pinned.
+ */
+function pinnedText(): string | null {
+  if (!page || !layout) return null;
+  const [level, run] = pinnedBoundary
+    ? [pinnedBoundary.level, pinnedBoundary.run]
+    : [selectedLevel(), pinned];
+  const group = run === null ? null : groupOf(layout, level, run);
+  return group === null ? null : levelText(layout, page.runs, level, group);
+}
+
+/** The singular noun of the groups a boundary at `level` lies between. */
 const GROUP_NOUNS: Record<Level, string> = {
-  runs: "runs",
-  lines: "lines",
-  paragraphs: "paragraphs",
+  runs: "run",
+  lines: "line",
+  paragraphs: "paragraph",
 };
 
-/** "Break between paragraphs 1 and 2", 1-based as a reader counts. */
+/** "Break before paragraph 3", 1-based as a reader counts. */
 function boundaryTitle(ref: BoundaryRef, view: BoundaryView): string {
-  const [above, below] = view.groups ?? [];
-  if (above === undefined || below === undefined) return `The first of the page`;
+  const below = view.groups?.[1];
+  if (below === undefined) return `The first of the page`;
   const kind = view.broken ? "Break" : "Join";
-  return `${kind} between ${GROUP_NOUNS[ref.level]} ${above + 1} and ${below + 1}`;
+  return `${kind} before ${GROUP_NOUNS[ref.level]} ${below + 1}`;
 }
 
 /** What the boundary's label reads, with what was measured when it says nothing more. */
@@ -476,8 +508,6 @@ function boundaryNote({ boundary, space }: BoundaryView): string {
 
 /** Show `ref`, resolved as `view`, in the detail: its title, label, table and note. */
 function showBoundary(ref: BoundaryRef, view: BoundaryView): void {
-  ui.boundaryTitle.textContent = boundaryTitle(ref, view);
-  ui.boundaryPinned.hidden = !sameRef(ref, pinnedBoundary);
   ui.boundaryLabel.textContent = thresholds ? boundaryLabel(view.boundary, thresholds) : "";
   fillTable(ui.boundaryTable, thresholds ? boundaryRows(view.boundary, thresholds) : []);
   ui.boundaryNote.textContent = boundaryNote(view);
@@ -539,17 +569,15 @@ function showRunBefore(run: RunIndex): void {
   fillTable(ui.runBeforeTable, boundaryRows(view.boundary, thresholds));
 }
 
-/** Show the run at `index` in the detail, or the empty state. */
-function showRun(index: RunIndex | null): void {
+/** Show the run at `index` in the dock's body, or hide it; whether a run is shown. */
+function showRun(index: RunIndex | null): boolean {
   const run = index === null ? undefined : page?.runs[index];
-  ui.runEmpty.hidden = Boolean(run);
   ui.runDetails.hidden = !run;
-  if (!run || !page || index === null) return;
+  if (!run || !page || index === null) return false;
   showRunBefore(index);
 
   // JSON quoting shows control characters such as the NULs of 2-byte composite strings.
   ui.runText.textContent = JSON.stringify(run.text);
-  ui.runPinned.hidden = index !== pinned;
   ui.runFont.textContent = run.font_kind
     ? `${run.font} · ${run.base_font ?? "(no /BaseFont)"} (${run.font_kind}) · ${sizeLabel(run)}`
     : "(none)";
@@ -560,6 +588,7 @@ function showRun(index: RunIndex | null): void {
   ui.runObject.textContent = `Object ${run.text_object + 1}`;
   ui.runObject.dataset.object = String(run.text_object);
   ui.runPlace.textContent = ` · run ${siblings.indexOf(index) + 1} of ${siblings.length}`;
+  return true;
 }
 
 /**
@@ -887,24 +916,39 @@ ui.runObject.addEventListener("focus", showObject);
 ui.runObject.addEventListener("pointerleave", hideObject);
 ui.runObject.addEventListener("blur", hideObject);
 
-// The copy button: the page's text in the selected level's format, then "Copied" or
-// "Failed" for a moment. Its width is fixed by the hidden labels beside the shown one.
-let copyTimer: ReturnType<typeof setTimeout> | undefined;
-ui.textCopy.addEventListener("click", async () => {
-  if (!page || !layout) return;
-  const text = levelText(layout, page.runs, selectedLevel());
-  let outcome = "Copied";
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    outcome = "Failed";
-  }
-  clearTimeout(copyTimer);
-  ui.textCopyLabel.textContent = outcome;
-  copyTimer = setTimeout(() => {
-    ui.textCopyLabel.textContent = "Copy";
-  }, 1500);
-});
+/**
+ * A copy button's click: copy what `text` returns, if anything, then say "Copied" or
+ * "Failed" in `label` for a moment before it reads `rest` again. The button's width is
+ * fixed by hidden labels beside the shown one.
+ */
+function copier(label: HTMLElement, rest: string, text: () => string | null): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return async () => {
+    const copied = text();
+    if (copied === null) return;
+    let outcome = "Copied";
+    try {
+      await navigator.clipboard.writeText(copied);
+    } catch {
+      outcome = "Failed";
+    }
+    clearTimeout(timer);
+    label.textContent = outcome;
+    timer = setTimeout(() => {
+      label.textContent = rest;
+    }, 1500);
+  };
+}
+
+// The text's corner: the page's text in the selected level's format.
+ui.textCopy.addEventListener(
+  "click",
+  copier(ui.textCopyLabel, "Copy", () =>
+    page && layout ? levelText(layout, page.runs, selectedLevel()) : null,
+  ),
+);
+// The dock's header: the pinned group alone.
+ui.dockCopy.addEventListener("click", copier(ui.dockCopyLabel, "", pinnedText));
 
 for (const input of ui.levels) {
   input.addEventListener("change", () => {

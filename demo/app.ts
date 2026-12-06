@@ -77,7 +77,7 @@ const ui = {
   version: $("version", HTMLSpanElement),
   layerLivre: $("layer-livre", HTMLInputElement),
   layerPdfjs: $("layer-pdfjs", HTMLInputElement),
-  countItems: $("count-items", HTMLDivElement),
+  countItems: $("count-items", HTMLSpanElement),
   thresholds: $("thresholds", HTMLDivElement),
   thresholdsReset: $("thresholds-reset", HTMLButtonElement),
   thresholdsCopy: $("thresholds-copy", HTMLButtonElement),

@@ -286,119 +286,118 @@
           </div>
         </div>
 
-        <!-- The run or the boundary under the pointer or focus, or the pinned one. -->
+        <!-- The run or the boundary under the pointer or focus, or the pinned one. A box of
+             fixed height whatever it shows, so a hover never resizes the text above it. Sized
+             for a boundary's table at the paragraphs level: anything longer scrolls inside it. -->
         <section
-          class="space-y-2 border-t border-zinc-200 p-4 dark:border-white/5"
+          class="flex h-56 shrink-0 flex-col border-t border-zinc-200 dark:border-white/5"
           aria-label="Detail"
           aria-live="polite"
         >
-          <p id="run-empty" class="text-center text-xs text-zinc-400 dark:text-zinc-500">
-            Hover a run on the page or in the text, or a rule between groups · click to pin it,
-            again or Escape to release it
-          </p>
-          <!-- A rule between two groups, or a guessed space: what was measured, against what. -->
-          <div id="boundary-details" class="card space-y-2 p-4" hidden>
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <p id="boundary-title" class="font-medium text-zinc-950 dark:text-white"></p>
-                <p
-                  id="boundary-label"
-                  class="font-mono text-xs text-pink-700 dark:text-pink-300"
-                ></p>
-              </div>
-              <span
-                id="boundary-pinned"
-                class="shrink-0 rounded-md bg-livre/10 px-1.5 py-0.5 text-[11px] font-medium text-pink-700 dark:text-pink-300"
-                hidden
-                >Pinned</span
+          <div
+            class="flex h-10 shrink-0 items-center gap-2 border-b border-zinc-200 pr-2 pl-4 dark:border-white/5"
+          >
+            <p
+              id="dock-title"
+              class="min-w-0 truncate text-xs text-zinc-600 data-shown:text-sm data-shown:font-medium data-shown:text-zinc-950 dark:text-zinc-400 dark:data-shown:text-white"
+            >
+              Hover or focus a run or a rule · click to pin
+            </p>
+            <span
+              id="dock-pinned"
+              class="shrink-0 rounded-md bg-livre/10 px-1.5 py-0.5 text-[11px] font-medium text-pink-700 dark:text-pink-300"
+              hidden
+              >Pinned</span
+            >
+            <!-- Invisible rather than hidden while nothing is pinned, so the header keeps its
+                 layout. The labels share one grid cell: "Copied" never widens the button. -->
+            <button
+              id="dock-copy"
+              type="button"
+              aria-label="Copy the pinned group's text"
+              title="Copy the pinned group's text, in the selected level's format"
+              class="invisible ml-auto flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 dark:text-zinc-400 dark:hover:bg-white/5 dark:hover:text-white"
+            >
+              <span class="grid justify-items-end">
+                <span id="dock-copy-label" class="col-start-1 row-start-1"></span>
+                <span class="invisible col-start-1 row-start-1" aria-hidden="true">Copied</span>
+                <span class="invisible col-start-1 row-start-1" aria-hidden="true">Failed</span>
+              </span>
+              <svg
+                class="size-3.5"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
               >
-            </div>
-            <table id="boundary-table" class="measure-table"></table>
-            <p id="boundary-note" class="text-xs text-zinc-500"></p>
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                <path
+                  d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5"
+                />
+              </svg>
+            </button>
           </div>
-          <div id="run-details" class="card space-y-3 p-4" hidden>
-            <div class="flex items-start justify-between gap-2">
+          <div class="min-h-0 flex-1 overflow-auto px-4 py-3">
+            <!-- A rule between two groups, or a guessed space: what was measured, against what. -->
+            <div id="boundary-details" class="space-y-2" hidden>
+              <p id="boundary-label" class="font-mono text-xs text-pink-700 dark:text-pink-300"></p>
+              <table id="boundary-table" class="measure-table"></table>
+              <p id="boundary-note" class="text-xs text-zinc-600 dark:text-zinc-400"></p>
+            </div>
+            <div id="run-details" class="space-y-3" hidden>
               <div
                 id="run-text"
                 class="font-mono text-base break-all text-zinc-950 dark:text-white"
               ></div>
-              <span
-                id="run-pinned"
-                class="shrink-0 rounded-md bg-livre/10 px-1.5 py-0.5 text-[11px] font-medium text-pink-700 dark:text-pink-300"
-                hidden
-                >Pinned</span
-              >
-            </div>
-            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-              <dt class="text-zinc-500">In</dt>
-              <dd class="text-zinc-800 dark:text-zinc-200">
-                <!-- Hovered or focused, shows the text object's hull on the page. -->
-                <button
-                  type="button"
-                  id="run-object"
-                  class="underline decoration-zinc-400 underline-offset-2 hover:text-zinc-950 dark:decoration-zinc-600 dark:hover:text-white"
-                ></button
-                ><span id="run-place"></span>
-              </dd>
-              <dt class="text-zinc-500">Font</dt>
-              <dd id="run-font" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
-              <dt class="text-zinc-500">Origin</dt>
-              <dd id="run-origin" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
-              <dt class="text-zinc-500">End</dt>
-              <dd id="run-end" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
-              <dt class="text-zinc-500">Bytes</dt>
-              <dd id="run-bytes" class="font-mono break-all text-zinc-800 dark:text-zinc-200"></dd>
-            </dl>
-            <!-- At the runs level, which has no rules: the gap before the run. -->
-            <div id="run-before" class="space-y-1.5" hidden>
-              <p class="text-[13px]">
-                <span id="run-before-title" class="text-zinc-500"></span>
-                <span
-                  id="run-before-label"
-                  class="font-mono text-xs text-pink-700 dark:text-pink-300"
-                ></span>
-              </p>
-              <table id="run-before-table" class="measure-table"></table>
+              <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+                <dt class="text-zinc-600 dark:text-zinc-400">In</dt>
+                <dd class="text-zinc-800 dark:text-zinc-200">
+                  <!-- Hovered or focused, shows the text object's hull on the page. -->
+                  <button
+                    type="button"
+                    id="run-object"
+                    class="underline decoration-zinc-400 underline-offset-2 hover:text-zinc-950 dark:decoration-zinc-600 dark:hover:text-white"
+                  ></button
+                  ><span id="run-place"></span>
+                </dd>
+                <dt class="text-zinc-600 dark:text-zinc-400">Font</dt>
+                <dd id="run-font" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
+                <dt class="text-zinc-600 dark:text-zinc-400">Origin</dt>
+                <dd id="run-origin" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
+                <dt class="text-zinc-600 dark:text-zinc-400">End</dt>
+                <dd id="run-end" class="font-mono text-zinc-800 dark:text-zinc-200"></dd>
+                <dt class="text-zinc-600 dark:text-zinc-400">Bytes</dt>
+                <dd
+                  id="run-bytes"
+                  class="font-mono break-all text-zinc-800 dark:text-zinc-200"
+                ></dd>
+              </dl>
+              <!-- At the runs level, which has no rules: the gap before the run. -->
+              <div id="run-before" class="space-y-1.5" hidden>
+                <p class="text-[13px]">
+                  <span id="run-before-title" class="text-zinc-600 dark:text-zinc-400"></span>
+                  <span
+                    id="run-before-label"
+                    class="font-mono text-xs text-pink-700 dark:text-pink-300"
+                  ></span>
+                </p>
+                <table id="run-before-table" class="measure-table"></table>
+              </div>
             </div>
           </div>
         </section>
 
-        <div
-          class="grid grid-cols-3 gap-2 border-t border-zinc-200 p-4 text-center dark:border-white/5"
-        >
-          <div class="card py-2">
-            <div
-              id="count-runs"
-              class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white"
-            >
-              –
-            </div>
-            <div class="text-[11px] text-zinc-500">runs</div>
-          </div>
-          <div class="card py-2">
-            <div
-              id="count-objects"
-              class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white"
-            >
-              –
-            </div>
-            <div class="text-[11px] text-zinc-500">text objects</div>
-          </div>
-          <div class="card py-2">
-            <div
-              id="count-items"
-              class="text-lg font-semibold text-zinc-950 tabular-nums dark:text-white"
-            >
-              –
-            </div>
-            <div class="text-[11px] text-zinc-500">pdf.js items</div>
-          </div>
-        </div>
-
+        <!-- One line at any width: the version gives way first. -->
         <footer
-          class="border-t border-zinc-200 px-4 py-3 font-mono text-[11px] text-zinc-500 dark:border-white/5 dark:text-zinc-400"
+          class="flex items-center gap-3 border-t border-zinc-200 px-4 py-3 font-mono text-[11px] whitespace-nowrap text-zinc-600 dark:border-white/5 dark:text-zinc-400"
         >
-          <span id="version">livre</span>
+          <span class="shrink-0 tabular-nums">
+            <span title="Runs: strings shown at once"><span id="count-runs">–</span> runs</span> ·
+            <span title="Text objects"><span id="count-objects">–</span> objects</span> ·
+            <span title="pdf.js text items"><span id="count-items">–</span> items</span>
+          </span>
+          <span id="version" class="ml-auto min-w-0 truncate">livre</span>
         </footer>
       </aside>
     </div>
