@@ -200,6 +200,10 @@ impl Line {
 /// is preceded by a space in [`Line::text`]; see there for the exceptions. A run with empty
 /// text joins all the same, and the next gap is measured from its end.
 ///
+/// A run of whitespace only is a run like any other. Away from the line, it starts a line of
+/// its own, [blank](Line::is_blank) unless a run with text joins it, and the next run is
+/// measured against it: a space drawn elsewhere between two runs of a line ends that line.
+///
 /// Distances are fractions of `p`'s drawn size. A run with no drawn size or no advance
 /// direction cannot be measured against: it is alone in its line.
 ///
@@ -615,6 +619,16 @@ mod tests {
             lines_of(b"BT /F1 12 Tf 72 700 Td () Tj 0 -14 Td ( ) Tj (  ) Tj 0 -14 Td ( a) Tj ET");
         let blank: Vec<bool> = lines.iter().map(Line::is_blank).collect();
         assert_eq!(blank, [true, true, false]);
+    }
+
+    /// A known miss: the run after the space is measured against the space.
+    #[test]
+    fn space_drawn_elsewhere_ends_the_line_it_interrupts() {
+        let (_, lines) = lines_of(
+            b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET BT /F1 12 Tf 300 650 Td ( ) Tj ET \
+              BT /F1 12 Tf 110 700 Td (World) Tj ET",
+        );
+        assert_eq!(texts(&lines), ["Hello", " ", "World"]);
     }
 
     #[test]

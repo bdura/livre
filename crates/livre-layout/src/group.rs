@@ -60,6 +60,15 @@ mod tests {
         assert_eq!(join(&paragraphs), "a\n\nb");
     }
 
+    /// A known miss: the space ends the line, and the two halves, level, are no paragraph.
+    #[test]
+    fn join_splits_a_line_at_a_space_drawn_elsewhere() {
+        let content = b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET BT /F1 12 Tf 300 650 Td ( ) Tj ET \
+                        BT /F1 12 Tf 110 700 Td (World) Tj ET";
+        let paragraphs = group(&runs(content), &fonts(), &Thresholds::default());
+        assert_eq!(join(&paragraphs), "Hello\n\nWorld");
+    }
+
     #[test]
     fn join_of_no_paragraph_is_empty() {
         assert_eq!(join(&[]), "");

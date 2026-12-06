@@ -59,6 +59,10 @@ The thresholds are the fields of `Thresholds`; the defaults are starting values.
    two runs becomes a space, unless one side already has whitespace there.
 3. **Paragraphs.** A line continues the current paragraph when it starts under the
    previous line's start, at most two font sizes below it, in the same font size.
+   A line of only whitespace is in no paragraph, and the next line is measured
+   against the last line with text: an empty paragraph, which a word processor
+   draws as a lone space, neither shows in the text nor glues its neighbours.
+   `lines` still returns such lines, and `Line::is_blank` tells them apart.
 
 Lines and paragraphs come in the order the PDF draws them, which is often,
 but not always, the reading order. `join` does not reorder them.
@@ -122,6 +126,9 @@ The values themselves tell a near miss from a far one: a heading that broke on
   comes out twice.
 - **Indents and alignment**: a first-line indent starts a new paragraph after the
   first line, and centred or right-aligned text gives a paragraph per line.
+- **Blank lines**: an empty paragraph separates its neighbours through the leading
+  it adds only, so lines set solid, or a larger `max_leading`, join across it.
+  A space drawn elsewhere between two runs of a line still ends that line.
 
 ## Licence
 

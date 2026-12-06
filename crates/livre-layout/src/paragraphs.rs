@@ -160,8 +160,10 @@ impl Paragraph {
 ///
 /// A [blank](Line::is_blank) line, empty or whitespace only, is skipped: it is in no
 /// paragraph, and the next line is measured against the last line with text, in a step whose
-/// [`blank`](LineStep::blank) counts the lines skipped. A lone space drawn somewhere on the
-/// page thus neither shows as an empty paragraph nor splits the paragraph it sits in.
+/// [`blank`](LineStep::blank) counts the lines skipped. Such a line is most often an empty
+/// paragraph, which a word processor draws as a lone space under the line before: the step
+/// across it is twice the leading, and breaks on that. A space drawn elsewhere on the page
+/// splits nothing.
 ///
 /// The grouping decides with the measures it returns: a line joins when its
 /// [`LineStep::failed`] is empty, and the step is kept on the paragraph, in
@@ -173,7 +175,9 @@ impl Paragraph {
 /// What this rule knowingly gets wrong, since it only sees left alignment:
 ///
 /// - a first-line indent splits a paragraph after its first line;
-/// - centred and right-aligned text give one paragraph per line.
+/// - centred and right-aligned text give one paragraph per line;
+/// - an empty paragraph breaks its neighbours apart through the leading only: lines set
+///   solid, twice their size apart across it, stay one paragraph.
 pub fn paragraphs(lines: Vec<Line>, thresholds: &Thresholds) -> Vec<Paragraph> {
     let mut paragraphs: Vec<Paragraph> = Vec::new();
     // The frame of the current paragraph's last line, `None` when there is no paragraph yet
@@ -473,6 +477,30 @@ mod tests {
             panic!("{:?}", paragraphs[0].joints);
         };
         assert!(close(step.below, 14.0 / 12.0));
+        assert_eq!(step.blank, 1);
+    }
+
+    #[test]
+    fn empty_paragraph_between_two_lines_breaks_on_twice_the_leading() {
+        let paragraphs =
+            paragraphs_of(b"BT /F1 12 Tf 72 700 Td (One) Tj 0 -14 Td ( ) Tj 0 -14 Td (Two) Tj ET");
+        assert_eq!(texts(&paragraphs), ["One", "Two"]);
+        let step = measured(&paragraphs[1]);
+        assert!(close(step.below, 28.0 / 12.0));
+        assert_eq!(step.blank, 1);
+        assert_eq!(failed(&step), [ParagraphCondition::Leading]);
+    }
+
+    /// A known miss: the blank line is no condition, and twice the size is within the leading.
+    #[test]
+    fn empty_paragraph_between_lines_set_solid_does_not_break() {
+        let paragraphs =
+            paragraphs_of(b"BT /F1 12 Tf 72 700 Td (One) Tj 0 -12 Td ( ) Tj 0 -12 Td (Two) Tj ET");
+        assert_eq!(texts(&paragraphs), ["One\nTwo"]);
+        let [step] = paragraphs[0].joints.as_slice() else {
+            panic!("{:?}", paragraphs[0].joints);
+        };
+        assert!(close(step.below, 2.0));
         assert_eq!(step.blank, 1);
     }
 
