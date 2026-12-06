@@ -6,7 +6,7 @@ import type { Boundary, Layout, LineStep, RunGap } from "./pkg/livre_wasm.js";
 import type { ThresholdField, ThresholdSpec } from "./thresholds.js";
 
 /** The fields whose measure is a run gap, between a line and the next run. */
-const LINE_FIELDS: readonly ThresholdField[] = ["baseline_tolerance", "space_gap"];
+const LINE_FIELDS: readonly ThresholdField[] = ["baseline_tolerance", "space_gap", "column_gap"];
 
 /** Whether `field` bounds the line rule, between runs, rather than the paragraph rule. */
 export function isLineField(field: ThresholdField): boolean {
@@ -37,8 +37,9 @@ function lineSteps(layout: Layout): LineStep[] {
 /**
  * The values `field` is compared with on `layout`'s boundaries, joins and breaks alike, in
  * content stream order. Each is what the rule bounds: `|across|` for the baseline, `along`
- * signed for the space gap (the rule cuts it at both `-t` and `+t`), `|along|` for the
- * alignment, `below` for the leading, the relative size difference for the size.
+ * signed for the space gap (the rule cuts it at both `-t` and `+t`), `along` past the line's
+ * end for the column gap (a gap behind it is never the column gap's to decide), `|along|`
+ * for the alignment, `below` for the leading, the relative size difference for the size.
  */
 export function measureValues(layout: Layout, field: ThresholdField): number[] {
   switch (field) {
@@ -46,6 +47,8 @@ export function measureValues(layout: Layout, field: ThresholdField): number[] {
       return runGaps(layout).map(({ across }) => Math.abs(across));
     case "space_gap":
       return runGaps(layout).map(({ along }) => along);
+    case "column_gap":
+      return runGaps(layout).flatMap(({ along }) => (along > 0 ? [along] : []));
     case "alignment_tolerance":
       return lineSteps(layout).map(({ along }) => Math.abs(along));
     case "max_leading":
