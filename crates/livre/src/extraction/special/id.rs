@@ -1,4 +1,4 @@
-use crate::extraction::{extract, Extract, HexadecimalString};
+use crate::extraction::{extract, Extract, PDFString};
 
 /// PDF ID.
 ///
@@ -44,7 +44,8 @@ impl Id {
 
 impl Extract<'_> for Id {
     fn extract(input: &mut &'_ winnow::BStr) -> winnow::ModalResult<Self> {
-        let [HexadecimalString(creation), HexadecimalString(modification)] = extract(input)?;
+        // ISO 32000-2 (14.4) asks for byte strings, which may be literal or hexadecimal.
+        let [PDFString(creation), PDFString(modification)] = extract(input)?;
         Ok(Self {
             creation,
             modification,
@@ -79,6 +80,8 @@ mod tests {
 
     #[rstest]
     #[case(b"[<2B55><0a12>]", Id{creation: vec![0x2b, 0x55], modification: vec![0x0a, 0x12]})]
+    #[case(b"[(abc)(def)]", Id{creation: b"abc".to_vec(), modification: b"def".to_vec()})]
+    #[case(b"[<6162>(cd)]", Id{creation: b"ab".to_vec(), modification: b"cd".to_vec()})]
     fn extraction<'de, T>(#[case] input: &'de [u8], #[case] expected: T)
     where
         T: Extract<'de> + Debug + PartialEq,

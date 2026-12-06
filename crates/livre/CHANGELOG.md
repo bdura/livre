@@ -47,6 +47,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   one whose value overflows a `usize` is accepted
 - `Trailer` has an `encrypt` field and is `#[non_exhaustive]`: build it by extraction,
   not with a struct literal
+- a literal string follows ISO 32000-2, 7.3.4.2, on the escapes beyond `\t`, `\b`
+  and `\f`: a backslash before CR or CR LF continues the string, as one before LF
+  did, and a backslash before a byte that starts no escape is dropped and the byte
+  kept, where the string failed to parse
 
 ### Removed
 

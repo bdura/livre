@@ -229,6 +229,15 @@ mod tests {
             Offset(3.0),
         ])
     )]
+    // Typst writes no white space between the elements.
+    #[case(
+        b"[<00>7<01>]TJ",
+        ShowTextArray(vec![
+            HexadecimalString(vec![0x00]).into(),
+            Offset(7.0),
+            HexadecimalString(vec![0x01]).into(),
+        ])
+    )]
     fn extraction<'de, T>(#[case] input: &'de [u8], #[case] expected: T)
     where
         T: Extract<'de> + Debug + PartialEq,

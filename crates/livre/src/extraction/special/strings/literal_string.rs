@@ -1,7 +1,7 @@
 use std::{borrow::Cow, fmt::Debug};
 
 use winnow::{
-    combinator::{fail, peek, trace},
+    combinator::{empty, opt, peek, trace},
     dispatch,
     error::{ContextError, ErrMode},
     token::{any, take_till, take_while},
@@ -95,26 +95,31 @@ static EMPTY: &[u8] = b"";
 static NEWLINE: &[u8] = b"\n";
 static RETURN: &[u8] = b"\r";
 static TAB: &[u8] = b"\t";
-static B: &[u8] = &[33, 161];
-static F: &[u8] = &[35, 43];
+static BACKSPACE: &[u8] = b"\x08";
+static FORM_FEED: &[u8] = b"\x0c";
 static LEFT_PAR: &[u8] = b"(";
 static RIGHT_PAR: &[u8] = b")";
 static BACKSLASH: &[u8] = b"\\";
 
-/// Escape [`LiteralString`] characters.
+/// What the escape sequence after a backslash stands for (ISO 32000-2, 7.3.4.2, Table 3).
+///
+/// A backslash at the end of a line continues the string on the next: the end of line,
+/// CR, LF or CR LF, is dropped. Any other byte after a backslash is not an escape: the
+/// backslash is dropped and the byte left in the input, read as it stands.
 fn escape_string<'de>(input: &mut &'de BStr) -> Result<Cow<'de, [u8]>, ContextError> {
     dispatch! {peek(any);
         b'\n' => any.value(Cow::Borrowed(EMPTY)),
+        b'\r' => (any, opt(b'\n')).value(Cow::Borrowed(EMPTY)),
         b'n' => any.value(Cow::Borrowed(NEWLINE)),
         b'r' => any.value(Cow::Borrowed(RETURN)),
-        b'\t' => any.value(Cow::Borrowed(TAB)),
-        b'b' => any.value(Cow::Borrowed(B)),
-        b'f' => any.value(Cow::Borrowed(F)),
+        b't' => any.value(Cow::Borrowed(TAB)),
+        b'b' => any.value(Cow::Borrowed(BACKSPACE)),
+        b'f' => any.value(Cow::Borrowed(FORM_FEED)),
         b'(' => any.value(Cow::Borrowed(LEFT_PAR)),
         b')' => any.value(Cow::Borrowed(RIGHT_PAR)),
         b'\\' => any.value(Cow::Borrowed(BACKSLASH)),
         b'0'..b'8' => parse_octal.map(|n| Cow::Owned(vec![n])),
-        _ => fail,
+        _ => empty.value(Cow::Borrowed(EMPTY)),
     }
     .parse_next(input)
 }
@@ -164,6 +169,15 @@ mod tests {
     #[case(b"(te\\\\st)", b"te\\st")]
     #[case(b"(te\\\nst)", b"test")]
     #[case(b"(!3\\(.!530)", b"!3(.!530")]
+    #[case(b"(a\\tb)", b"a\tb")]
+    #[case(b"(a\\bb)", b"a\x08b")]
+    #[case(b"(a\\fb)", b"a\x0cb")]
+    #[case(b"(a\\nb\\rc)", b"a\nb\rc")]
+    #[case(b"(te\\\rst)", b"test")]
+    #[case(b"(te\\\r\nst)", b"test")]
+    #[case(b"(\\000\\t\\000\\b\\000\\f)", b"\x00\t\x00\x08\x00\x0c")]
+    // An unknown escape drops the backslash and keeps the character.
+    #[case(b"(a\\qb)", b"aqb")]
     fn literal_string(#[case] input: &[u8], #[case] expected: &[u8]) {
         let LiteralString(inner) = extract(&mut input.as_ref()).unwrap();
         assert_eq!(expected, &inner);
