@@ -88,6 +88,12 @@
 
 /* The overlays: plain CSS, since their SVG is built by script, not written in markup. */
 
+/* On a pinch the viewer zooms the page itself: the browser would scale the whole site and
+   leave a blurry bitmap. Elsewhere the browser keeps its zoom. */
+#viewer {
+  touch-action: pan-x pan-y;
+}
+
 .overlay {
   position: absolute;
   inset: 0;

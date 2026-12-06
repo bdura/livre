@@ -91,6 +91,7 @@ test("the page's scripts include its modules", () => {
   for (const module of [
     "break-geometry.js",
     "document-menu.js",
+    "gestures.js",
     "histogram.js",
     "inspector.js",
     "levels.js",
@@ -1179,4 +1180,21 @@ test("every gap target is at least the minimum thick, at every level", () => {
       for (const side of sides(shape)) assert.ok(side >= GAP_MIN - 1e-9, `${level} ${run}`);
     }
   }
+});
+
+const { pinchZoom, doubleTapZoom } = await import(join(site, "gestures.js"));
+
+test("a pinch scales the zoom with the distance between the fingers", () => {
+  assert.equal(pinchZoom(1.5, 100, 200), 3);
+  assert.equal(pinchZoom(1.5, 100, 100), 1.5);
+});
+
+test("a pinch from two fingers on one point keeps the zoom", () => {
+  assert.equal(pinchZoom(1.5, 0, 80), 1.5);
+});
+
+test("a double tap toggles fit-to-width and 2×", () => {
+  assert.equal(doubleTapZoom(1), 2);
+  assert.equal(doubleTapZoom(2), 1);
+  assert.equal(doubleTapZoom(1.5), 1);
 });

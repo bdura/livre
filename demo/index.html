@@ -552,6 +552,14 @@
             Drop a PDF anywhere here · it never leaves your browser
           </p>
         </div>
+
+        <!-- The zoom, shown for two seconds after it changes. Over the viewer's corner, out
+             of the flow, so it moves nothing; opaque, so it reads over any page. -->
+        <output
+          id="zoom-label"
+          aria-live="polite"
+          class="pointer-events-none absolute right-5 bottom-5 rounded-md bg-zinc-900 px-2 py-1 text-sm font-medium text-white tabular-nums opacity-0 shadow-lg ring-1 ring-black/10 transition-opacity duration-300 data-shown:opacity-100 dark:bg-zinc-100 dark:text-zinc-950"
+        ></output>
       </main>
 
       <!-- Resizes the panel: a 9px hit area over the panel's border that takes no room, its

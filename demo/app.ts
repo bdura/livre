@@ -22,6 +22,7 @@ import { drawLivreLayer } from "./overlay-livre.js";
 import { drawGroundTruthLayer } from "./overlay-pdfjs.js";
 import { $ } from "./dom.js";
 import { mountDocumentMenu } from "./document-menu.js";
+import { doubleTapZoom, pinchZoom } from "./gestures.js";
 import { mountPanelResizer } from "./panel-resizer.js";
 import {
   onLevelSwitched,
@@ -50,6 +51,13 @@ const REPOSITORY = "https://github.com/bdura/livre";
 const ZOOM_STEPS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 4;
+// How long the zoom shows over the page after it changes.
+const ZOOM_LABEL_MS = 2000;
+// Two taps this close in time (ms) and space (CSS pixels) are a double tap; a finger
+// that moves farther than `TAP_SLOP` before lifting is not tapping.
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_DISTANCE = 24;
+const TAP_SLOP = 10;
 // The widest a page is drawn at 100%.
 const FIT_MAX_WIDTH = 768;
 // Safari draws nothing on a larger canvas: past it, the page renders at a lower resolution.
@@ -84,6 +92,7 @@ const ui = {
   zoomOut: $("zoom-out", HTMLButtonElement),
   zoomReset: $("zoom-reset", HTMLButtonElement),
   zoomIn: $("zoom-in", HTMLButtonElement),
+  zoomLabel: $("zoom-label", HTMLOutputElement),
   version: $("version", HTMLSpanElement),
   layerLivre: $("layer-livre", HTMLInputElement),
   layerPdfjs: $("layer-pdfjs", HTMLInputElement),
@@ -653,6 +662,7 @@ function zoomTo(target: number, anchor?: { x: number; y: number }): void {
   if (zoom === state.zoom) return;
   state.zoom = zoom;
   updateZoom();
+  showZoomLabel();
   if (!state.viewport) return;
   const box = ui.viewer.getBoundingClientRect();
   fitSheet(anchor ?? { x: box.left + box.width / 2, y: box.top + box.height / 2 });
@@ -702,6 +712,16 @@ function updateZoom(): void {
   ui.zoomReset.textContent = `${Math.round(state.zoom * 100)}%`;
   ui.zoomOut.disabled = state.zoom <= MIN_ZOOM;
   ui.zoomIn.disabled = state.zoom >= MAX_ZOOM;
+}
+
+let zoomLabelTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Show the zoom over the viewer's corner for `ZOOM_LABEL_MS`, from now. */
+function showZoomLabel(): void {
+  ui.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+  ui.zoomLabel.dataset.shown = "";
+  clearTimeout(zoomLabelTimer);
+  zoomLabelTimer = setTimeout(() => delete ui.zoomLabel.dataset.shown, ZOOM_LABEL_MS);
 }
 
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
@@ -988,6 +1008,83 @@ ui.viewer.addEventListener(
     zoomTo(state.zoom * Math.exp(-delta / 100), { x: event.clientX, y: event.clientY });
   },
   { passive: false },
+);
+
+// Touch on the viewer: two fingers pinch the page, two quick taps toggle fit-to-width and
+// 2×. One finger scrolls, left to the browser (`touch-action` on `#viewer`).
+const fingers = new Map<number, { x: number; y: number }>();
+// The pinch under way: the zoom and the fingers' distance when the second finger landed.
+let pinch: { zoom: number; distance: number } | null = null;
+// Whether the touch under way (from the first finger down to the last up) is still a tap:
+// one finger, not moved.
+let tapping = false;
+let tapStart = { x: 0, y: 0 };
+let lastTap: { x: number; y: number; time: number } | null = null;
+let doubleTapTime = -Infinity;
+
+/** The first two fingers down: their distance and midpoint, in client coordinates. */
+function fingerSpan(): { distance: number; middle: { x: number; y: number } } | null {
+  const [a, b] = fingers.values();
+  if (a === undefined || b === undefined) return null;
+  return {
+    distance: Math.hypot(b.x - a.x, b.y - a.y),
+    middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+  };
+}
+
+ui.viewer.addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "touch") return;
+  fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (fingers.size === 1) {
+    tapping = true;
+    tapStart = { x: event.clientX, y: event.clientY };
+    return;
+  }
+  tapping = false;
+  const span = fingerSpan();
+  if (fingers.size === 2 && span) pinch = { zoom: state.zoom, distance: span.distance };
+});
+ui.viewer.addEventListener("pointermove", (event) => {
+  const finger = fingers.get(event.pointerId);
+  if (!finger) return;
+  finger.x = event.clientX;
+  finger.y = event.clientY;
+  if (Math.hypot(finger.x - tapStart.x, finger.y - tapStart.y) > TAP_SLOP) tapping = false;
+  const span = fingerSpan();
+  // `zoomTo` stretches the page at once and renders it once the fingers stop.
+  if (pinch && span) zoomTo(pinchZoom(pinch.zoom, pinch.distance, span.distance), span.middle);
+});
+/** A finger lifted, or taken by the browser to scroll (`cancelled`). */
+function fingerUp(event: PointerEvent, cancelled: boolean): void {
+  if (!fingers.delete(event.pointerId)) return;
+  if (fingers.size < 2) pinch = null;
+  if (fingers.size > 0) return;
+  if (!tapping || cancelled) return;
+  const tap = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+  if (
+    lastTap &&
+    tap.time - lastTap.time <= DOUBLE_TAP_MS &&
+    Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) <= DOUBLE_TAP_DISTANCE
+  ) {
+    lastTap = null;
+    doubleTapTime = tap.time;
+    zoomTo(doubleTapZoom(state.zoom), tap);
+  } else {
+    lastTap = tap;
+  }
+}
+ui.viewer.addEventListener("pointerup", (event) => fingerUp(event, false));
+ui.viewer.addEventListener("pointercancel", (event) => fingerUp(event, true));
+// The first tap of a double tap pins at once, like any tap; the second only zooms, so the
+// click it makes stops here, before it reaches the page's pin handler.
+ui.viewer.addEventListener(
+  "click",
+  (event) => {
+    if (event.timeStamp - doubleTapTime > DOUBLE_TAP_MS) return;
+    doubleTapTime = -Infinity;
+    event.stopPropagation();
+  },
+  { capture: true },
 );
 
 void showVersion();
