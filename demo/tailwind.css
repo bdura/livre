@@ -41,10 +41,6 @@
   @apply rounded-md px-2 py-0.5 whitespace-nowrap ring-1 ring-amber-400/60 hover:bg-amber-500/10 dark:ring-amber-500/30;
 }
 
-@utility tab {
-  @apply -mb-px border-b-2 border-transparent py-3 text-zinc-500 hover:text-zinc-800 aria-selected:border-zinc-900 aria-selected:text-zinc-950 dark:hover:text-zinc-200 dark:aria-selected:border-white dark:aria-selected:text-white;
-}
-
 /* The overlays: plain CSS, since their SVG is built by script, not written in markup. */
 
 .overlay {

@@ -473,7 +473,7 @@ union tagged by `kind`, the condition enums kebab-case strings.
 ```text
 ├── index.html            # The page: header controls, error strips, canvas and overlay svg, the panel and its threshold strip
 ├── app.ts                # The entry: loads the wasm and pdf.js, opens samples, files and links, renders, navigates, regroups, keeps the address
-├── inspector.ts          # The panel beside the page: level switch, text cut by level, tally, detail, grouped hover and pin, tabs
+├── inspector.ts          # The panel beside the page: level switch, text cut by level, tally, detail, grouped hover and pin
 ├── levels.ts             # DOM-free: outlines and text cuts per level, measure tables, break labels and tally, tested under Node
 ├── thresholds.ts         # The threshold strip (a slider per field, copy as Rust); its table, address parameters and snippet DOM-free
 ├── histogram.ts          # DOM-free: a threshold's measure over a page's boundaries, binned, and the boundaries a change flips

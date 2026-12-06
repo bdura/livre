@@ -74,7 +74,6 @@ const ui = {
   zoomOut: $("zoom-out", HTMLButtonElement),
   zoomReset: $("zoom-reset", HTMLButtonElement),
   zoomIn: $("zoom-in", HTMLButtonElement),
-  json: $("json", HTMLPreElement),
   version: $("version", HTMLSpanElement),
   layerLivre: $("layer-livre", HTMLInputElement),
   layerPdfjs: $("layer-pdfjs", HTMLInputElement),
@@ -464,7 +463,6 @@ async function show(n: number, pdfError: unknown = null): Promise<void> {
     livrePage(),
     pdfError === null ? null : `pdf.js could not open this file: ${message(pdfError)}`,
   );
-  showJson();
   // Filled in by the pdf.js layer once it has the page's text content.
   ui.countItems.textContent = "–";
   // Not `regroup`: the viewport on screen is still the previous page's, until `render`.
@@ -603,15 +601,24 @@ function zoomTo(target: number, anchor?: { x: number; y: number }): void {
   if (zoom === state.zoom) return;
   state.zoom = zoom;
   updateZoom();
+  if (!state.viewport) return;
+  const box = ui.viewer.getBoundingClientRect();
+  fitSheet(anchor ?? { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+  scheduleRender();
+}
+
+/**
+ * Stretch the page on screen to the size `sheetScale` gives it now, without rendering it:
+ * the caller schedules the render. The point at `anchor` (client coordinates) stays put;
+ * without one the scroll is left as it is. Cancels the render under way, which is for the
+ * old size. Does nothing before the first render.
+ */
+function fitSheet(anchor?: { x: number; y: number }): void {
   const viewport = state.viewport;
   if (!viewport) return;
-  // A render under way is for the old zoom.
   renderGeneration++;
   renderTask?.cancel();
 
-  const box = ui.viewer.getBoundingClientRect();
-  const x = anchor?.x ?? box.left + box.width / 2;
-  const y = anchor?.y ?? box.top + box.height / 2;
   const before = ui.canvas.getBoundingClientRect();
 
   // The page's size in PDF units, whatever the scale it was last rendered at.
@@ -624,13 +631,14 @@ function zoomTo(target: number, anchor?: { x: number; y: number }): void {
   ui.overlay.setAttribute("width", String(width));
   ui.overlay.setAttribute("height", String(height));
 
+  if (!anchor) return;
+  const { x, y } = anchor;
   const after = ui.canvas.getBoundingClientRect();
   const ratio = after.width / before.width;
   ui.viewer.scrollBy(
     after.left + (x - before.left) * ratio - x,
     after.top + (y - before.top) * ratio - y,
   );
-  scheduleRender();
 }
 
 function updateZoom(): void {
@@ -752,12 +760,6 @@ function strip(body: HTMLElement[], actions: HTMLElement[]): HTMLElement {
   return banner;
 }
 
-function showJson(): void {
-  const page = livrePage();
-  const shown = page ?? state.livre?.error ?? { error: "livre found no such page" };
-  ui.json.textContent = JSON.stringify(shown, null, 2);
-}
-
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -831,7 +833,10 @@ ui.dropzone.addEventListener("drop", (event) => {
   if (file) void loadFile(file);
 });
 
-window.addEventListener("resize", scheduleRender);
+window.addEventListener("resize", () => {
+  fitSheet();
+  scheduleRender();
+});
 
 ui.zoomIn.addEventListener("click", () =>
   zoomTo(ZOOM_STEPS.find((step) => step > state.zoom + 0.001) ?? MAX_ZOOM),

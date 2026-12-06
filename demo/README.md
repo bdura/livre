@@ -31,8 +31,6 @@ The panel beside the page shows what `livre-layout` makes of it, top to bottom:
   with the margin left; or the active run, with its font, position, bytes and the
   gap before it.
 
-A "JSON" tab, beside the text, gives livre's own output for the page instead.
-
 Every pass and fail shown comes from `livre-layout`, in the `failed` list of each
 measure: the page redoes no comparison, except to colour the histogram's bins.
 

@@ -1,5 +1,5 @@
 // The inspector beside the page: the level switch, the page's text as livre-layout groups
-// it, cut at the selected level, the run detail below it, the tabs, and the grouped hover
+// it, cut at the selected level, the run detail below it, and the grouped hover
 // and pin of runs from the text and from the overlay.
 //
 // The page tells it when the shown page changes (`showPage`), when the page's grouping
@@ -57,7 +57,6 @@ export type RunIndex = number;
 
 const ui = {
   overlay: $("overlay", SVGSVGElement),
-  tabs: [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')],
   text: $("text", HTMLDivElement),
   textCount: $("text-count", HTMLParagraphElement),
   runEmpty: $("run-empty", HTMLParagraphElement),
@@ -799,15 +798,6 @@ function sizeLabel(run: Run): string {
   return drawn === operand ? `${drawn}` : `${drawn} (Tf ${operand})`;
 }
 
-function selectTab(selected: HTMLButtonElement): void {
-  for (const tab of ui.tabs) {
-    const active = tab === selected;
-    tab.setAttribute("aria-selected", String(active));
-    tab.tabIndex = active ? 0 : -1;
-    $(tab.getAttribute("aria-controls") ?? "", HTMLElement).hidden = !active;
-  }
-}
-
 // The markers live in the <svg>, rebuilt on each render: listen on the <svg> itself.
 // Moving from one shape to the next fires `pointerout` then `pointerover`, both naming the
 // next target, so the tint does not flicker.
@@ -890,18 +880,6 @@ ui.runObject.addEventListener("pointerenter", showObject);
 ui.runObject.addEventListener("focus", showObject);
 ui.runObject.addEventListener("pointerleave", hideObject);
 ui.runObject.addEventListener("blur", hideObject);
-
-for (const tab of ui.tabs) tab.addEventListener("click", () => selectTab(tab));
-// Arrow keys move between tabs, as the WAI-ARIA tabs pattern expects.
-ui.tabs[0]?.parentElement?.addEventListener("keydown", (event) => {
-  const step = ({ ArrowRight: 1, ArrowLeft: -1 } as Record<string, number>)[event.key];
-  if (!step) return;
-  const current = ui.tabs.findIndex((tab) => tab === document.activeElement);
-  const next = ui.tabs[(current + step + ui.tabs.length) % ui.tabs.length];
-  if (!next) return;
-  selectTab(next);
-  next.focus();
-});
 
 for (const input of ui.levels) {
   input.addEventListener("change", () => {
