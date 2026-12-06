@@ -28,13 +28,13 @@ const open = (name) => new PdfDocument(readFileSync(join(site, "fixtures", name)
 const runs = (page) => page.runs;
 const firstPage = (name) => open(name).page(0);
 
-test("the page offers samples, the layout sample first and the current one in the markup", () => {
+test("the page offers samples, the layout sample first, and opens on none", () => {
   assert.ok(samples.length > 0);
   assert.equal(samples[0], "layout.pdf");
   const current = sampleEntries
     .filter(([entry]) => /\baria-checked="true"/.test(entry))
     .map((match) => match[1]);
-  assert.deepEqual(current, ["layout.pdf"]);
+  assert.deepEqual(current, []);
 });
 
 test("every sample the page offers has a description", () => {
@@ -371,6 +371,48 @@ test("a run index past the end lies in no group", () => {
   }
   assert.deepEqual(groupRuns(layout, "runs", past), []);
   assert.deepEqual(groupRuns(layout, "paragraphs", layout.paragraphs.length), []);
+});
+
+const { readSource, writeSource } = await import(join(site, "address.js"));
+
+test("the address names a link before a sample, and no document without either", () => {
+  assert.deepEqual(readSource(new URLSearchParams("url=https%3A%2F%2Fexample.org%2Fa.pdf")), {
+    link: "https://example.org/a.pdf",
+  });
+  assert.deepEqual(readSource(new URLSearchParams("sample=layout.pdf&page=2")), {
+    sample: "layout.pdf",
+  });
+  assert.deepEqual(readSource(new URLSearchParams("sample=layout.pdf&url=https%3A%2F%2Fa.pdf")), {
+    link: "https://a.pdf",
+  });
+  assert.equal(readSource(new URLSearchParams("page=2&sample=")), null);
+});
+
+test("the address carries one document at most, and keeps the other parameters", () => {
+  const params = new URLSearchParams("url=https%3A%2F%2Fexample.org%2Fa.pdf&page=3&level=runs");
+  writeSource(params, { sample: "layout.pdf" });
+  assert.deepEqual(
+    [...params],
+    [
+      ["page", "3"],
+      ["level", "runs"],
+      ["sample", "layout.pdf"],
+    ],
+  );
+  writeSource(params, { link: "https://example.org/b.pdf" });
+  assert.equal(params.get("sample"), null);
+  assert.equal(params.get("url"), "https://example.org/b.pdf");
+  writeSource(params, null);
+  assert.deepEqual(readSource(params), null);
+  assert.equal(params.get("page"), "3");
+});
+
+test("a sample read from the address round-trips through it", () => {
+  for (const name of samples) {
+    const params = new URLSearchParams();
+    writeSource(params, { sample: name });
+    assert.deepEqual(readSource(new URLSearchParams(params.toString())), { sample: name });
+  }
 });
 
 const { readLevel, writeLevel } = await import(join(site, "levels.js"));

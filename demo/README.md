@@ -74,9 +74,12 @@ with the level beside them; the dock stays under every tab.
 
 ## The address and the browser's storage
 
-The link goes in the address as `?url=`, and the page shown past the first as
-`?page=`, so `…/livre/?url=https://…/file.pdf&page=3` opens that document at that
-page and can be shared, in a bug report say. The grouping thresholds that differ
+The link goes in the address as `?url=`, a sample as `?sample=`
+(`?sample=layout.pdf`), and the page shown past the first as `?page=`,
+so `…/livre/?url=https://…/file.pdf&page=3` opens that document at that page
+and can be shared, in a bug report say. The address names one document at most,
+a link winning over a sample; a local file goes without one. A sample the menu does
+not offer opens nothing, and a strip says so. The grouping thresholds that differ
 from `livre-layout`'s defaults go there too, as `baseline`, `space`, `alignment`,
 `leading` and `size` (`&alignment=0.8&leading=2.6`), so the link groups the page
 as it was on screen; a value out of its slider's range is clamped, one that is
@@ -103,14 +106,14 @@ when a threshold moves and keeps the address, and imports the rest:
   `livre-demo:prefs`;
 - `overlay-livre.ts` and `overlay-pdfjs.ts` draw the two layers over the PDF,
   through `svg.ts`;
-- `levels.ts`, `histogram.ts`, `break-geometry.ts`, `run-geometry.ts` and
-  `gestures.ts` hold what can be computed without a DOM: outlines, gap targets
+- `levels.ts`, `histogram.ts`, `break-geometry.ts`, `run-geometry.ts`, `gestures.ts`
+  and `address.ts` hold what can be computed without a DOM: outlines, gap targets
   and text cuts per level, the copied text, measure tables, labels and tally;
   histogram bins and flips; the legs of a measured offset; run boxes and ticks;
-  the zoom a pinch or double tap asks for. So do the table of `thresholds.ts`,
-  with its summary, address parameters and Rust snippet, and the parsing
-  and clamping of `prefs.ts`. Keep new arithmetic there, free of the DOM,
-  so that the Node test can import it from the built site.
+  the zoom a pinch or double tap asks for; the document the address names.
+  So do the table of `thresholds.ts`, with its summary, address parameters and Rust
+  snippet, and the parsing and clamping of `prefs.ts`. Keep new arithmetic there,
+  free of the DOM, so that the Node test can import it from the built site.
 
 The defaults are never written in the page: it asks the wasm's `default_thresholds()`,
 so they follow `livre-layout`. The wasm bindings' declarations (`pkg/livre_wasm.d.ts`,
@@ -122,7 +125,8 @@ a script must appear there as a literal string.
 
 ## The layout sample
 
-The page opens on `layout.pdf`, the first of the samples, at the paragraphs level.
+`layout.pdf` is the first of the samples. The page opens on none: it shows how to
+open a document (drop a PDF, choose a file, or browse the samples) until one is open.
 It is a document typeset for the demo: a page per case `livre-layout`'s grouping
 meets (prose with blank lines between paragraphs, indented paragraphs, centred
 and right-aligned lines, two columns, then a superscript, a footnote and a list),
