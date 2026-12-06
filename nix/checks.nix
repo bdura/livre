@@ -12,6 +12,8 @@
   corpus,
   # The py-pdf feature PDFs, from `py-pdf-features.nix`.
   pyPdfFeatures,
+  # The layout sample, from `layout-sample.nix`.
+  layoutSample,
   craneLib,
   craneLibMsrv,
   # The cargo sources, from `source.nix`.
@@ -57,7 +59,7 @@ in {
   # the file system: the copy has no `.git`.
   formatting = let
     fs = pkgs.lib.fileset;
-    formatted = ["nix" "rs" "toml" "md" "ts" "mjs" "json" "html" "css" "yml"];
+    formatted = ["nix" "rs" "toml" "md" "ts" "mjs" "json" "html" "css" "yml" "typ"];
     source = fs.toSource {
       inherit root;
       fileset = fs.unions [
@@ -91,6 +93,7 @@ in {
       LIVRE_BENCH_CORPUS = "${corpus}";
       # The fixtures of the `livre-layout` tests.
       LIVRE_PY_PDF_FEATURES = "${pyPdfFeatures}";
+      LIVRE_LAYOUT_SAMPLE = "${layoutSample}/layout.pdf";
     }
   );
 

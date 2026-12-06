@@ -1,13 +1,15 @@
 # The browser demo as a static site: the page from `demo/` with its stylesheet
 # compiled by the Tailwind CLI and its scripts by `tsc`, livre compiled to
-# wasm32 with its wasm-bindgen glue in `pkg/`, the test PDFs in `fixtures/`, the
-# banner and the favicon from `assets/`, and a `version.json` the inspector
-# footer reads.
+# wasm32 with its wasm-bindgen glue in `pkg/`, the test PDFs and the layout
+# sample in `fixtures/`, the banner and the favicon from `assets/`, and a
+# `version.json` the inspector footer reads.
 {
   pkgs,
   craneLib,
   # The cargo sources, from `source.nix`.
   src,
+  # The layout sample, from `layout-sample.nix`.
+  layoutSample,
   # The commit the site is built from, shown in the footer.
   rev,
 }: let
@@ -74,6 +76,7 @@ in
     for pdf in text.pdf text-xref-stream.pdf font-before-bt.pdf kerned.pdf encodings.pdf composite.pdf text-aes-128.pdf; do
       cp ${src}/crates/livre/tests/resources/$pdf $out/fixtures/
     done
+    cp ${layoutSample}/layout.pdf $out/fixtures/layout.pdf
     cp $versionJsonPath $out/version.json
     # The banner follows the colour scheme, as the page does.
     cp ${root + "/assets/banner.svg"} $out/banner.svg

@@ -4,7 +4,7 @@ use livre::{content::Displacement, extraction::Rectangle};
 
 use crate::{
     geometry::{difference, dot, Frame},
-    Line, Thresholds,
+    Boundary, Line, Thresholds,
 };
 
 /// Consecutive lines stacked one under the other and aligned on their start.
@@ -15,6 +15,96 @@ use crate::{
 pub struct Paragraph {
     /// The paragraph's lines, in the order given to [`paragraphs`]; never empty.
     pub lines: Vec<Line>,
+    /// What precedes the paragraph: [`Boundary::First`] for the first paragraph,
+    /// [`Boundary::Unmeasurable`] when the previous line or this paragraph's first line has
+    /// no drawn size, and otherwise the step that broke the paragraph, whose
+    /// [`failed`](LineStep::failed) is not empty under the thresholds given to
+    /// [`paragraphs`].
+    pub before: Boundary<LineStep>,
+    /// The steps between consecutive lines of the paragraph, one per line after the first,
+    /// in order: `joints[i]` lies between `lines[i]` and `lines[i + 1]`, and failed no
+    /// condition.
+    pub joints: Vec<LineStep>,
+}
+
+/// The step from one line to the next, measured in the frame of the earlier line.
+///
+/// Measured between the two lines' starts, along and across the earlier line's advance
+/// direction, as fractions of its drawn size, the length of its `up` vector. Signs are kept.
+/// Like the grouping, the measures are inferred from where the PDF draws the lines, not read
+/// from it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct LineStep {
+    /// Whether the two lines' advance directions point the same way, within about a degree.
+    pub parallel: bool,
+    /// How far the line starts after the earlier line's start, along the advance direction;
+    /// negative when it starts before it. Its absolute value is compared to
+    /// [`alignment_tolerance`](Thresholds::alignment_tolerance).
+    pub along: f32,
+    /// How far the line starts below the earlier line's start, against its `up`; negative
+    /// when it starts above it. Must be above zero and at most
+    /// [`max_leading`](Thresholds::max_leading).
+    pub below: f32,
+    /// How much the two lines' drawn sizes differ, as a fraction of the earlier line's; never
+    /// negative. Compared to [`size_tolerance`](Thresholds::size_tolerance).
+    pub size: f32,
+}
+
+impl LineStep {
+    /// The step from `a`, of frame `p`, to `b`, of frame `q`.
+    fn new(a: &Line, p: &Frame, b: &Line, q: &Frame) -> Self {
+        let offset = difference(a.start, b.start);
+        Self {
+            parallel: p.parallel(q),
+            along: dot(offset, p.advance) / p.size,
+            below: -dot(offset, p.normal) / p.size,
+            size: (q.size - p.size).abs() / p.size,
+        }
+    }
+
+    /// The conditions of the paragraph rule this step fails under `thresholds`, in the order
+    /// of [`ParagraphCondition`]'s variants; empty when the line joins the paragraph.
+    ///
+    /// Every failing condition is listed, not only the first.
+    pub fn failed(&self, thresholds: &Thresholds) -> Vec<ParagraphCondition> {
+        let mut failed = Vec::new();
+        if !self.parallel {
+            failed.push(ParagraphCondition::Parallel);
+        }
+        if self.along.abs() > thresholds.alignment_tolerance {
+            failed.push(ParagraphCondition::Alignment);
+        }
+        if self.below <= 0.0 {
+            failed.push(ParagraphCondition::Above);
+        }
+        if self.below > thresholds.max_leading {
+            failed.push(ParagraphCondition::Leading);
+        }
+        if self.size > thresholds.size_tolerance {
+            failed.push(ParagraphCondition::Size);
+        }
+        failed
+    }
+}
+
+/// A condition of the paragraph rule, one a [`LineStep`] may fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ParagraphCondition {
+    /// The two lines' advance directions differ by more than about a degree.
+    Parallel,
+    /// The line starts farther from the earlier line's start, along the advance direction,
+    /// than [`alignment_tolerance`](Thresholds::alignment_tolerance).
+    Alignment,
+    /// The line does not start below the earlier one: it is level with it or above.
+    Above,
+    /// The line starts farther below the earlier one than
+    /// [`max_leading`](Thresholds::max_leading).
+    Leading,
+    /// The two lines' drawn sizes differ by more than
+    /// [`size_tolerance`](Thresholds::size_tolerance).
+    Size,
 }
 
 impl Paragraph {
@@ -64,6 +154,10 @@ impl Paragraph {
 /// its `up`, clockwise; a line with no drawn size cannot be measured against and is a
 /// paragraph of its own.
 ///
+/// The grouping decides with the measures it returns: a line joins when its
+/// [`LineStep::failed`] is empty, and the step is kept on the paragraph, in
+/// [`Paragraph::joints`] for a join and [`Paragraph::before`] for a break.
+///
 /// Every line comes out in exactly one paragraph, in the order given. No paragraph is
 /// empty.
 ///
@@ -79,16 +173,22 @@ pub fn paragraphs(lines: Vec<Line>, thresholds: &Thresholds) -> Vec<Paragraph> {
 
     for line in lines {
         let frame = frame(&line);
-        let joins = match (last, frame, paragraphs.last()) {
-            (Some(a_frame), Some(b_frame), Some(paragraph)) => paragraph
-                .lines
-                .last()
-                .is_some_and(|a| joins(a, &a_frame, &line, &b_frame, thresholds)),
-            _ => false,
+        let previous = paragraphs.last().and_then(|p| p.lines.last());
+        let before = match (previous, last, frame) {
+            (None, _, _) => Boundary::First,
+            (Some(a), Some(p), Some(q)) => Boundary::Measured(LineStep::new(a, &p, &line, &q)),
+            _ => Boundary::Unmeasurable,
         };
-        match paragraphs.last_mut() {
-            Some(paragraph) if joins => paragraph.lines.push(line),
-            _ => paragraphs.push(Paragraph { lines: vec![line] }),
+        match (paragraphs.last_mut(), before) {
+            (Some(paragraph), Boundary::Measured(step)) if step.failed(thresholds).is_empty() => {
+                paragraph.lines.push(line);
+                paragraph.joints.push(step);
+            }
+            _ => paragraphs.push(Paragraph {
+                lines: vec![line],
+                before,
+                joints: Vec::new(),
+            }),
         }
         last = frame;
     }
@@ -101,20 +201,6 @@ fn frame(line: &Line) -> Option<Frame> {
     // Clockwise from `up`: the advance direction of upright text is to the right of its `up`.
     let fallback = Displacement::new(line.up.dy, -line.up.dx);
     Frame::new(line.start, line.end, line.up, fallback)
-}
-
-/// Whether `b`, of frame `b_frame`, continues the paragraph whose last line is `a`, of frame
-/// `a_frame`.
-fn joins(a: &Line, a_frame: &Frame, b: &Line, b_frame: &Frame, thresholds: &Thresholds) -> bool {
-    let offset = difference(a.start, b.start);
-    let along = dot(offset, a_frame.advance) / a_frame.size;
-    let below = -dot(offset, a_frame.normal) / a_frame.size;
-    let size = (b_frame.size - a_frame.size).abs() / a_frame.size;
-    a_frame.parallel(b_frame)
-        && along.abs() <= thresholds.alignment_tolerance
-        && below > 0.0
-        && below <= thresholds.max_leading
-        && size <= thresholds.size_tolerance
 }
 
 #[cfg(test)]
@@ -133,12 +219,52 @@ mod tests {
     /// The paragraphs of `content`, with the default thresholds, checked to hold every line
     /// exactly once, in order, and to be non-empty.
     fn paragraphs_of(content: &[u8]) -> Vec<Paragraph> {
-        let lines = lines_of(content);
-        let paragraphs = paragraphs(lines.clone(), &Thresholds::default());
-        assert!(paragraphs.iter().all(|p| !p.lines.is_empty()));
+        checked_paragraphs(lines_of(content))
+    }
+
+    /// The paragraphs of `lines`, with the default thresholds, checked to hold every line
+    /// exactly once, in order, and to be non-empty, with a step that failed nothing between
+    /// consecutive lines and a measured break that failed something before each paragraph.
+    fn checked_paragraphs(lines: Vec<Line>) -> Vec<Paragraph> {
+        let thresholds = Thresholds::default();
+        let paragraphs = paragraphs(lines.clone(), &thresholds);
+        for paragraph in &paragraphs {
+            assert!(!paragraph.lines.is_empty());
+            assert_eq!(
+                paragraph.joints.len() + 1,
+                paragraph.lines.len(),
+                "{paragraph:?}"
+            );
+            for joint in &paragraph.joints {
+                assert!(joint.failed(&thresholds).is_empty(), "{paragraph:?}");
+            }
+            if let Boundary::Measured(step) = paragraph.before {
+                assert!(!step.failed(&thresholds).is_empty(), "{paragraph:?}");
+            }
+        }
         let out: Vec<Line> = paragraphs.iter().flat_map(|p| p.lines.clone()).collect();
         assert_eq!(out, lines);
         paragraphs
+    }
+
+    /// The measured step before `paragraph`.
+    ///
+    /// # Panics
+    ///
+    /// When `paragraph.before` is not [`Boundary::Measured`].
+    fn measured(paragraph: &Paragraph) -> LineStep {
+        match paragraph.before {
+            Boundary::Measured(step) => step,
+            ref before => panic!("not measured: {before:?}"),
+        }
+    }
+
+    fn failed(step: &LineStep) -> Vec<ParagraphCondition> {
+        step.failed(&Thresholds::default())
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3
     }
 
     fn texts(paragraphs: &[Paragraph]) -> Vec<String> {
@@ -168,17 +294,42 @@ mod tests {
     }
 
     #[test]
+    fn first_paragraph_of_the_page_has_nothing_before() {
+        let paragraphs = paragraphs_of(b"BT /F1 12 Tf 72 700 Td (One) Tj 0 -14 Td (Two) Tj ET");
+        assert_eq!(paragraphs[0].before, Boundary::First);
+    }
+
+    #[test]
+    fn lines_a_leading_apart_are_joined_by_their_measured_step() {
+        let paragraphs = paragraphs_of(b"BT /F1 12 Tf 72 700 Td (One) Tj 0 -14 Td (Two) Tj ET");
+        let [step] = paragraphs[0].joints.as_slice() else {
+            panic!("{:?}", paragraphs[0].joints);
+        };
+        assert!(step.parallel);
+        assert!(close(step.below, 14.0 / 12.0));
+        assert!(close(step.along, 0.0));
+        assert!(close(step.size, 0.0));
+        assert!(failed(step).is_empty());
+    }
+
+    #[test]
     fn blank_line_of_leading_starts_a_new_paragraph() {
         let paragraphs = paragraphs_of(
             b"BT /F1 12 Tf 72 700 Td (One) Tj 0 -14 Td (Two) Tj 0 -40 Td (Three) Tj ET",
         );
         assert_eq!(texts(&paragraphs), ["One\nTwo", "Three"]);
+        let step = measured(&paragraphs[1]);
+        assert!(close(step.below, 40.0 / 12.0));
+        assert_eq!(failed(&step), [ParagraphCondition::Leading]);
     }
 
     #[test]
     fn indent_beyond_tolerance_starts_a_new_paragraph() {
         let paragraphs = paragraphs_of(b"BT /F1 12 Tf 72 700 Td (One) Tj 10 -14 Td (Two) Tj ET");
         assert_eq!(texts(&paragraphs), ["One", "Two"]);
+        let step = measured(&paragraphs[1]);
+        assert!(close(step.along, 10.0 / 12.0));
+        assert_eq!(failed(&step), [ParagraphCondition::Alignment]);
     }
 
     #[test]
@@ -193,12 +344,20 @@ mod tests {
             b"BT /F1 18 Tf 72 700 Td (Title) Tj /F1 12 Tf 0 -20 Td (Body) Tj 0 -14 Td (Text) Tj ET",
         );
         assert_eq!(texts(&paragraphs), ["Title", "Body\nText"]);
+        let step = measured(&paragraphs[1]);
+        assert!(close(step.size, 6.0 / 18.0));
+        // Stacked and aligned: 20 below an 18 size, within the leading.
+        assert!(close(step.below, 20.0 / 18.0));
+        assert_eq!(failed(&step), [ParagraphCondition::Size]);
     }
 
     #[test]
     fn line_above_the_previous_one_starts_a_new_paragraph() {
         let paragraphs = paragraphs_of(b"BT /F1 12 Tf 72 700 Td (One) Tj 0 14 Td (Two) Tj ET");
         assert_eq!(texts(&paragraphs), ["One", "Two"]);
+        let step = measured(&paragraphs[1]);
+        assert!(close(step.below, -14.0 / 12.0));
+        assert_eq!(failed(&step), [ParagraphCondition::Above]);
     }
 
     #[test]
@@ -208,7 +367,7 @@ mod tests {
         // A backwards jump breaks the line; the two lines start at the same point.
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].start, lines[1].start);
-        let paragraphs = paragraphs(lines, &Thresholds::default());
+        let paragraphs = checked_paragraphs(lines);
         assert_eq!(texts(&paragraphs), ["Hello", "World"]);
     }
 
@@ -258,17 +417,15 @@ mod tests {
               0 -40 Td (Three) Tj 10 -14 Td (Four) Tj 0 14 Td (Five) Tj ET",
         );
         assert_eq!(lines.len(), 6);
-        let paragraphs = paragraphs(lines.clone(), &Thresholds::default());
-        assert!(paragraphs.iter().all(|p| !p.lines.is_empty()));
-        let out: Vec<Line> = paragraphs.into_iter().flat_map(|p| p.lines).collect();
-        assert_eq!(out, lines);
+        let paragraphs = checked_paragraphs(lines);
+        assert_eq!(paragraphs.len(), 5);
     }
 
     #[test]
     fn line_of_one_empty_run_advances_at_a_right_angle_to_up() {
         let lines = lines_of(b"BT /F1 12 Tf 72 700 Td () Tj 0 -14 Td (Two) Tj ET");
         assert_eq!(lines[0].start, lines[0].end);
-        let paragraphs = paragraphs(lines, &Thresholds::default());
+        let paragraphs = checked_paragraphs(lines);
         assert_eq!(texts(&paragraphs), ["\nTwo"]);
     }
 
@@ -279,5 +436,7 @@ mod tests {
               1 0 0 1 72 672 Tm (Three) Tj ET",
         );
         assert_eq!(texts(&paragraphs), ["One", "Two", "Three"]);
+        assert_eq!(paragraphs[1].before, Boundary::Unmeasurable);
+        assert_eq!(paragraphs[2].before, Boundary::Unmeasurable);
     }
 }
