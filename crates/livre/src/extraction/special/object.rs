@@ -6,7 +6,7 @@ use winnow::{
 };
 
 use crate::{
-    extraction::{multicomment0, Extract},
+    extraction::{multicomment0, Brackets, Extract},
     follow_refs::{Build, Builder, BuilderParser},
 };
 
@@ -38,6 +38,11 @@ use super::{
 /// holds plaintext. A reference stays [`Object::Indirect`] either way, with one exception: a
 /// stream's `/Length` written as a reference is followed by the builder, so such a stream
 /// builds but fails to extract.
+///
+/// Arrays and dictionaries nested more than 64 deep, in any mix, are an error. Before an
+/// array or a dictionary is descended into, the balanced-delimiter scan measures it whole,
+/// and that scan gives up past 64 levels: the parser's recursion is bounded by the scan's
+/// limit, so no input can overflow the stack.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Object {
     Null,
@@ -201,8 +206,9 @@ impl Object {
                 builder.as_parser().map(|HexadecimalString(bytes)| Object::String(bytes)),
             )),
             // `Object` sets `Build::FOLLOW` to `false`, so each item comes back through
-            // this routine and a reference item is kept.
-            b'[' => builder.as_parser().map(Object::Array),
+            // this routine and a reference item is kept. The scan comes first: it bounds the
+            // nesting, which the descent alone does not.
+            b'[' => preceded(peek(Brackets::recognize), builder.as_parser().map(Object::Array)),
             _ => fail,
         }
         .parse_next(input)
@@ -255,6 +261,65 @@ mod tests {
 
     use super::*;
     use crate::{extraction::ReferenceId, follow_refs::testing::XorBuilder};
+
+    /// `depth` containers nested in each other, each opened by `open(level)` and closed by
+    /// `close(level)`, the outermost at level 0.
+    fn nested(
+        depth: usize,
+        open: fn(usize) -> &'static [u8],
+        close: fn(usize) -> &'static [u8],
+    ) -> Vec<u8> {
+        let mut input = Vec::new();
+        for level in 0..depth {
+            input.extend_from_slice(open(level));
+        }
+        for level in (0..depth).rev() {
+            input.extend_from_slice(close(level));
+        }
+        input
+    }
+
+    fn arrays(depth: usize) -> Vec<u8> {
+        nested(depth, |_| b"[", |_| b"]")
+    }
+
+    fn dictionaries(depth: usize) -> Vec<u8> {
+        nested(depth, |_| b"<</A ", |_| b">>")
+    }
+
+    fn alternating(depth: usize) -> Vec<u8> {
+        nested(
+            depth,
+            |level| if level % 2 == 0 { b"[" } else { b"<</A " },
+            |level| if level % 2 == 0 { b"]" } else { b">>" },
+        )
+    }
+
+    #[test]
+    fn arrays_nest_down_to_the_limit() {
+        let input = arrays(64);
+        let mut input = BStr::new(&input);
+
+        Object::extract.parse_next(&mut input).unwrap();
+        assert!(input.is_empty());
+    }
+
+    #[rstest]
+    #[case::arrays_past_the_limit(arrays(65))]
+    #[case::arrays(arrays(100_000))]
+    #[case::dictionaries(dictionaries(100_000))]
+    #[case::alternating(alternating(100_000))]
+    fn deep_nesting_is_an_error(#[case] input: Vec<u8>) {
+        assert!(Object::extract.parse_next(&mut BStr::new(&input)).is_err());
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_when_built() {
+        let input = arrays(100_000);
+        let builder = XorBuilder::default();
+
+        assert!(Object::build(&mut BStr::new(&input), &builder).is_err());
+    }
 
     #[rstest]
     #[case((), Object::Null)]
