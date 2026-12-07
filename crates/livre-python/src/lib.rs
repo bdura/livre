@@ -9,6 +9,7 @@ mod font;
 mod geometry;
 mod line;
 mod page;
+mod paragraph;
 mod run;
 mod thresholds;
 
@@ -20,11 +21,14 @@ pub use font::Font;
 pub use geometry::Rect;
 pub use line::Line;
 pub use page::Page;
+pub use paragraph::Paragraph;
 pub use run::Run;
 pub use thresholds::Thresholds;
 
 #[pymodule]
 mod _livre {
     #[pymodule_export]
-    use super::{Document, EncryptedError, Error, Font, Line, Page, Rect, Run, Thresholds};
+    use super::{
+        Document, EncryptedError, Error, Font, Line, Page, Paragraph, Rect, Run, Thresholds,
+    };
 }

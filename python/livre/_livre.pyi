@@ -10,6 +10,7 @@ __all__ = [
     "Font",
     "Line",
     "Page",
+    "Paragraph",
     "Rect",
     "Run",
     "Thresholds",
@@ -143,6 +144,29 @@ class Page:
         and `TypeError` unless `thresholds` is a `livre.Thresholds` or `None`.
         """
 
+    def paragraphs(self, thresholds: Thresholds | None = None) -> tuple[Paragraph, ...]:
+        """The paragraphs `livre-layout` infers from the lines, in content stream
+        order: the order of each paragraph's first run, which is not reading order.
+
+        Inferred, not stated by the PDF: `thresholds` steers the guess, `None`
+        meaning `Thresholds()`. Blank lines are left out: they are in no paragraph.
+        Each call reads the page again.
+
+        Raises `livre.Error` if the page cannot be read, with no partial result,
+        and `TypeError` unless `thresholds` is a `livre.Thresholds` or `None`.
+        """
+
+    def text(self, thresholds: Thresholds | None = None) -> str:
+        """The text of the page: the texts of `paragraphs(thresholds)`, in that
+        order, separated by a blank line, `"\\n\\n"`; within a paragraph, lines are
+        separated by a line feed, `"\\n"`. Nothing follows the last paragraph, and a
+        page without text gives `""`. Inferred, like the paragraphs. Each call
+        reads the page again.
+
+        Raises `livre.Error` if the page cannot be read, with no partial result,
+        and `TypeError` unless `thresholds` is a `livre.Thresholds` or `None`.
+        """
+
 @final
 class Thresholds:
     """The values that steer how `livre-layout` infers lines and paragraphs.
@@ -238,6 +262,34 @@ class Line:
     @property
     def is_blank(self) -> bool:
         """Whether the text is empty or whitespace only."""
+
+    def __eq__(self, value: object, /) -> bool: ...
+
+@final
+class Paragraph:
+    """Consecutive lines that `livre-layout` infers to be stacked one under the
+    other and aligned on their start. Inferred, not stated by the PDF.
+
+    Positions are in default user space.
+    """
+
+    @property
+    def lines(self) -> tuple[Line, ...]:
+        """The paragraph's lines, in content stream order; never empty, and none
+        blank."""
+
+    @property
+    def text(self) -> str:
+        """The texts of the lines, joined by a line feed."""
+
+    @property
+    def bounds(self) -> Rect:
+        """The smallest upright rectangle containing every line's `bounds`.
+
+        The glyphs are not measured: descenders hang below it and its top sits
+        above the capitals. A box from pdfminer includes the descent and sits
+        lower.
+        """
 
     def __eq__(self, value: object, /) -> bool: ...
 

@@ -12,6 +12,7 @@ use crate::{
     font::Font,
     geometry::Rect,
     line::Line,
+    paragraph::Paragraph,
     run::Run,
     thresholds::Thresholds,
 };
@@ -188,7 +189,7 @@ impl Page {
         py: Python<'py>,
         thresholds: Option<PyRef<'py, Thresholds>>,
     ) -> PyResult<Bound<'py, PyTuple>> {
-        let thresholds = thresholds.map(|t| t.0).unwrap_or_default();
+        let thresholds = resolve(thresholds);
         let (runs, fonts, lines) = self.read(py, |runs, fonts| {
             livre_layout::lines(runs, fonts, &thresholds)
         })?;
@@ -200,6 +201,47 @@ impl Page {
         PyTuple::new(py, lines)
     }
 
+    /// The paragraphs `livre-layout` infers from the lines, in content stream order: the
+    /// order of each paragraph's first run, which is not reading order. Inferred, not
+    /// stated by the PDF: `thresholds` steers the guess, `None` meaning `Thresholds()`.
+    /// Blank lines are left out: they are in no paragraph. Each call reads the page again.
+    ///
+    /// Raises `livre.Error` if the page cannot be read, with no partial result, and
+    /// `TypeError` unless `thresholds` is a `livre.Thresholds` or `None`.
+    #[pyo3(signature = (thresholds=None))]
+    fn paragraphs<'py>(
+        &self,
+        py: Python<'py>,
+        thresholds: Option<PyRef<'py, Thresholds>>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let thresholds = resolve(thresholds);
+        let (runs, fonts, paragraphs) = self.read(py, |runs, fonts| {
+            livre_layout::group(runs, fonts, &thresholds)
+        })?;
+        let runs = self.to_python(py, &runs, &fonts)?;
+        let paragraphs = paragraphs
+            .iter()
+            .map(|paragraph| Paragraph::new(py, paragraph, &runs))
+            .collect::<PyResult<Vec<_>>>()?;
+        PyTuple::new(py, paragraphs)
+    }
+
+    /// The text of the page: the texts of `paragraphs(thresholds)`, in that order,
+    /// separated by a blank line, `"\n\n"`; within a paragraph, lines are separated by a
+    /// line feed, `"\n"`. Nothing follows the last paragraph, and a page without text gives
+    /// `""`. Inferred, like the paragraphs. Each call reads the page again.
+    ///
+    /// Raises `livre.Error` if the page cannot be read, with no partial result, and
+    /// `TypeError` unless `thresholds` is a `livre.Thresholds` or `None`.
+    #[pyo3(signature = (thresholds=None))]
+    fn text(&self, py: Python<'_>, thresholds: Option<PyRef<'_, Thresholds>>) -> PyResult<String> {
+        let thresholds = resolve(thresholds);
+        let (_, _, text) = self.read(py, |runs, fonts| {
+            livre_layout::join(&livre_layout::group(runs, fonts, &thresholds))
+        })?;
+        Ok(text)
+    }
+
     fn __repr__(&self) -> String {
         match self.page.display() {
             Some(PageDisplay { width, height, .. }) => {
@@ -208,4 +250,9 @@ impl Page {
             None => format!("<livre.Page {}>", self.index),
         }
     }
+}
+
+/// The thresholds a page-level call was given, `None` meaning `livre-layout`'s defaults.
+fn resolve(thresholds: Option<PyRef<'_, Thresholds>>) -> livre_layout::Thresholds {
+    thresholds.map(|t| t.0).unwrap_or_default()
 }
