@@ -1,0 +1,9 @@
+"""Read the text of PDF documents.
+
+A mirror of the Rust crates ``livre``, which reads what a PDF states, and
+``livre-layout``, which infers lines and paragraphs from it.
+"""
+
+from livre._livre import Document, EncryptedError, Error
+
+__all__ = ["Document", "EncryptedError", "Error"]

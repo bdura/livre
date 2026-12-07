@@ -6,6 +6,13 @@ release = false
 # refuses to run when its own setting is left to default to true.
 publish = false
 
+# The Python bindings ship as a wheel, not a crate. Held back until a release
+# workflow builds and publishes that wheel.
+[[package]]
+name = "livre-python"
+release = false
+publish = false
+
 # The changelogs are written from the squashed commits' subjects. Migration
 # notes for breaking changes are added by hand under `[Unreleased]`, as
 # `### Changed` and `### Removed`: the next version's heading lands above them.

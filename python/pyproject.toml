@@ -1,0 +1,44 @@
+# A local loop, from the dev shell:
+#
+#   cd python
+#   python -m venv --system-site-packages .venv
+#   source .venv/bin/activate
+#   maturin develop
+#   python -m pytest
+#
+# A bare `pytest` is the dev shell's, whose interpreter does not see the venv.
+
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "livre"
+requires-python = ">=3.11"
+dynamic = ["version"]
+description = "Read the text of PDF documents, as stated and as laid out"
+license = "MIT"
+classifiers = [
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/bdura/livre"
+
+[tool.maturin]
+manifest-path = "../crates/livre-python/Cargo.toml"
+module-name = "livre._livre"
+python-source = "."
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

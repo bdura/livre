@@ -33,6 +33,11 @@
     inherit (craneLib.crateNameFromCargoToml {cargoToml = root + "/crates/livre/Cargo.toml";}) pname version;
     strictDeps = true;
     cargoExtraArgs = "--locked --workspace --all-features";
+    # The build script of `pyo3-ffi`, pulled in by the Python bindings, fails
+    # without an interpreter of at least their `abi3` floor, 3.11. Every
+    # derivation sharing these arguments, the MSRV ones included, builds the
+    # whole workspace.
+    nativeBuildInputs = [pkgs.python3];
   };
 
   cargoArtifacts = craneLib.buildDepsOnly commonArgs;

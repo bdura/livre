@@ -107,6 +107,11 @@
           pkgs.alejandra
           pkgs.nixd
           pkgs.gh
+          # The Python bindings' `abi3` floor, 3.11, is above the macOS system
+          # Python; pytest runs their tests.
+          (pkgs.python3.withPackages (ps: [ps.pytest]))
+          # Builds the Python bindings, run as `maturin develop` from `python/`.
+          pkgs.maturin
         ];
 
         RUST_BACKTRACE = "1";
