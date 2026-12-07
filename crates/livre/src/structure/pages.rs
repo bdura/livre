@@ -1,4 +1,7 @@
-use std::{borrow::Cow, collections::HashMap};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
 
 use winnow::{
     error::{ContextError, ErrMode},
@@ -125,7 +128,14 @@ pub struct PageTreeNode {
 build_via_extract!(PageTreeNode);
 
 impl PageTreeNode {
-    /// Flatten the tree into its pages, in document order.
+    /// Flatten the tree into its pages, in document order, depth first. Each kid gets the
+    /// inheritable properties of its parent before it is used.
+    ///
+    /// The walk keeps its path on the heap rather than recursing: the depth of the tree is
+    /// the input's choice, and a long chain of nested `/Pages` nodes would otherwise
+    /// overflow the stack. The references on the current path are also kept in a set, so a
+    /// loop back to one is caught at a cost that does not grow with the depth. A node shared
+    /// by two siblings is not a loop, and is listed once per occurrence.
     ///
     /// # Errors
     ///
@@ -134,41 +144,51 @@ impl PageTreeNode {
     where
         B: Builder,
     {
-        let mut result = Vec::new();
-        self.collect_pages(builder, &mut Vec::new(), &mut result)?;
-        Ok(result)
-    }
+        /// A node on the current path, and the position of its next kid to visit. `id` is
+        /// `None` for the root, which no reference led to.
+        struct Frame<'a> {
+            node: Cow<'a, PageTreeNode>,
+            next: usize,
+            id: Option<ReferenceId>,
+        }
 
-    /// `ancestors` holds the nodes on the path from the root, so a loop back to one is caught
-    /// before it recurses forever. A node shared by two siblings is not a loop, and is listed
-    /// once per occurrence.
-    fn collect_pages<B>(
-        &self,
-        builder: &B,
-        ancestors: &mut Vec<ReferenceId>,
-        result: &mut Vec<Page>,
-    ) -> ModalResult<()>
-    where
-        B: Builder,
-    {
-        for &kid in &self.kids {
+        let mut result = Vec::new();
+        let mut path = HashSet::new();
+        let mut stack = vec![Frame {
+            node: Cow::Borrowed(self),
+            next: 0,
+            id: None,
+        }];
+
+        while let Some(frame) = stack.last_mut() {
+            let Some(&kid) = frame.node.kids.get(frame.next) else {
+                if let Some(id) = frame.id {
+                    path.remove(&id);
+                }
+                stack.pop();
+                continue;
+            };
+            frame.next += 1;
+
             let mut element = builder.build_reference(kid)?;
-            element.merge_props(&self.props);
+            element.merge_props(&frame.node.props);
 
             match element {
                 PageElement::Page(p) => result.push(p),
                 PageElement::Node(n) => {
-                    if ancestors.contains(&kid.id) {
+                    if !path.insert(kid.id) {
                         return Err(ErrMode::Cut(ContextError::new()));
                     }
-                    ancestors.push(kid.id);
-                    n.collect_pages(builder, ancestors, result)?;
-                    ancestors.pop();
+                    stack.push(Frame {
+                        node: Cow::Owned(n),
+                        next: 0,
+                        id: Some(kid.id),
+                    });
                 }
             }
         }
 
-        Ok(())
+        Ok(result)
     }
 }
 
@@ -653,6 +673,133 @@ mod tests {
             PageTreeNode::extract(&mut b"<</Kids[2 0 R 2 0 R]>>".as_slice().as_ref()).unwrap();
 
         assert_eq!(root.list_pages(&objects).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn page_tree_lists_pages_depth_first_in_document_order() {
+        let objects: HashMap<ReferenceId, &BStr> = [
+            (
+                (2, 0).into(),
+                b"2 0 obj\n<</Type/Pages/Kids[3 0 R 4 0 R]>>\nendobj"
+                    .as_slice()
+                    .as_ref(),
+            ),
+            (
+                (3, 0).into(),
+                b"3 0 obj\n<</Type/Page/UserUnit 1>>\nendobj"
+                    .as_slice()
+                    .as_ref(),
+            ),
+            (
+                (4, 0).into(),
+                b"4 0 obj\n<</Type/Page/UserUnit 2>>\nendobj"
+                    .as_slice()
+                    .as_ref(),
+            ),
+            (
+                (5, 0).into(),
+                b"5 0 obj\n<</Type/Page/UserUnit 3>>\nendobj"
+                    .as_slice()
+                    .as_ref(),
+            ),
+        ]
+        .into();
+        let root =
+            PageTreeNode::extract(&mut b"<</Kids[2 0 R 5 0 R]>>".as_slice().as_ref()).unwrap();
+
+        let units: Vec<f32> = root
+            .list_pages(&objects)
+            .unwrap()
+            .iter()
+            .map(|page| page.user_unit)
+            .collect();
+
+        assert_eq!(units, [1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn page_tree_properties_reach_the_bottom_and_the_nearest_wins() {
+        let objects: HashMap<ReferenceId, &BStr> = [
+            (
+                (2, 0).into(),
+                b"2 0 obj\n<</Type/Pages/MediaBox[0 0 20 20]/Kids[3 0 R]>>\nendobj"
+                    .as_slice()
+                    .as_ref(),
+            ),
+            (
+                (3, 0).into(),
+                b"3 0 obj\n<</Type/Pages/Kids[4 0 R]>>\nendobj"
+                    .as_slice()
+                    .as_ref(),
+            ),
+            (
+                (4, 0).into(),
+                b"4 0 obj\n<</Type/Page>>\nendobj".as_slice().as_ref(),
+            ),
+        ]
+        .into();
+        let root = PageTreeNode::extract(
+            &mut b"<</Rotate 90/MediaBox[0 0 10 10]/Kids[2 0 R]>>"
+                .as_slice()
+                .as_ref(),
+        )
+        .unwrap();
+
+        let pages = root.list_pages(&objects).unwrap();
+
+        let [page] = pages.as_slice() else {
+            panic!("expected one page, got {}", pages.len());
+        };
+        assert_eq!(page.inheritable_props.rotate, Some(RotationAngle::Quarter));
+        assert_eq!(
+            page.inheritable_props.media_box,
+            Some(Rectangle::from((0.0, 0.0, 20.0, 20.0)))
+        );
+    }
+
+    const CHAIN_DEPTH: usize = 100_000;
+
+    /// `/Pages` nodes 1 to [`CHAIN_DEPTH`], each the only kid of the previous one. The last
+    /// one's only kid is `bottom`.
+    fn chain(bottom: &str) -> Vec<Vec<u8>> {
+        (1..=CHAIN_DEPTH)
+            .map(|i| {
+                let kid = if i == CHAIN_DEPTH {
+                    bottom.to_string()
+                } else {
+                    format!("{} 0 R", i + 1)
+                };
+                format!("{i} 0 obj\n<</Type/Pages/Kids[{kid}]>>\nendobj").into_bytes()
+            })
+            .collect()
+    }
+
+    fn chain_objects(chain: &[Vec<u8>]) -> HashMap<ReferenceId, &BStr> {
+        chain
+            .iter()
+            .enumerate()
+            .map(|(i, object)| ((i + 1, 0).into(), object.as_slice().as_ref()))
+            .collect()
+    }
+
+    #[test]
+    fn page_tree_lists_the_page_at_the_bottom_of_a_deep_chain() {
+        let page = format!("{} 0 obj\n<</Type/Page>>\nendobj", CHAIN_DEPTH + 1).into_bytes();
+        let chain = chain(&format!("{} 0 R", CHAIN_DEPTH + 1));
+        let mut objects = chain_objects(&chain);
+        objects.insert((CHAIN_DEPTH + 1, 0).into(), page.as_slice().as_ref());
+        let root = PageTreeNode::extract(&mut b"<</Kids[1 0 R]>>".as_slice().as_ref()).unwrap();
+
+        assert_eq!(root.list_pages(&objects).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn page_tree_deep_chain_closed_into_a_loop_is_an_error() {
+        let chain = chain("1 0 R");
+        let objects = chain_objects(&chain);
+        let root = PageTreeNode::extract(&mut b"<</Kids[1 0 R]>>".as_slice().as_ref()).unwrap();
+
+        assert!(root.list_pages(&objects).is_err());
     }
 
     #[test]
