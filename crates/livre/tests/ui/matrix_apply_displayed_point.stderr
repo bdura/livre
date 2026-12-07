@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui/matrix_apply_displayed_point.rs:8:30
+  |
+8 |     let _ = to_display.apply(point);
+  |                        ----- ^^^^^ expected `Point<DefaultUser>`, found `Point<Displayed>`
+  |                        |
+  |                        arguments to this method are incorrect
+  |
+  = note: expected struct `Point<DefaultUser>`
+             found struct `Point<Displayed>`
+note: method defined here
+ --> src/content/state/matrix.rs
+  |
+  |     pub fn apply(&self, point: Point<From>) -> Point<To> {
+  |            ^^^^^

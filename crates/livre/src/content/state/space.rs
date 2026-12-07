@@ -4,6 +4,10 @@
 //! The markers carry no data. A [`Matrix<From, To>`](super::Matrix) maps points of `From`
 //! into `To`; composing two matrices whose inner spaces differ, or applying a matrix to a
 //! point of another space, does not compile.
+//!
+//! A content stream's spaces nest from [`Glyph`] out to [`DefaultUser`], where run
+//! positions are reported. [`Displayed`] is the page as a viewer shows it, reached from
+//! [`DefaultUser`] through [`Page::display`](crate::structure::Page::display).
 
 use std::{
     fmt,
@@ -32,10 +36,17 @@ pub struct Text;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct User;
 
-/// Default user space: the page's own space, that of the `MediaBox`. Run positions are
-/// reported in it.
+/// Default user space: the page's own space, that of the `MediaBox`, origin bottom left and
+/// `y` up, before the page's `/CropBox`, `/Rotate` and `/UserUnit` apply. Run positions are
+/// reported in it. For the page as shown, see [`Displayed`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DefaultUser;
+
+/// Display space: the page as a viewer shows it, cropped, rotated and scaled by the user
+/// unit, with its origin at the top left corner and `y` down, in units of 1/72 inch.
+/// [`Page::display`](crate::structure::Page::display) gives the matrix from [`DefaultUser`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Displayed;
 
 /// A location in the coordinate space `S`, such as the start of a run in [`DefaultUser`] space.
 ///

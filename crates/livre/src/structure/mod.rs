@@ -51,5 +51,5 @@ pub use crate::encryption::{CryptFilterDictionary, CryptFilterMethod, Encryption
 pub use catalog::{Catalog, PageLayout, PageMode};
 pub use content::ContentStream;
 pub use object_stream::ObjectStream;
-pub use pages::{InheritablePageProperties, Page, PageTreeNode, Resources};
+pub use pages::{InheritablePageProperties, Page, PageDisplay, PageTreeNode, Resources};
 pub use trailer_block::{RefLocation, StartXRef, Trailer, XRefTrailerBlock};
