@@ -3,7 +3,17 @@ from typing import Literal, TypeAlias, final
 # `collections.abc.Buffer` is new in 3.12. A stub costs no runtime dependency.
 from typing_extensions import Buffer
 
-__all__ = ["Document", "EncryptedError", "Error", "Font", "Page", "Rect", "Run"]
+__all__ = [
+    "Document",
+    "EncryptedError",
+    "Error",
+    "Font",
+    "Line",
+    "Page",
+    "Rect",
+    "Run",
+    "Thresholds",
+]
 
 _Point: TypeAlias = tuple[float, float]
 """A point `(x, y)`, or a vector `(dx, dy)`, in default user space."""
@@ -121,6 +131,115 @@ class Page:
 
         Raises `livre.Error` if the page cannot be read, with no partial result.
         """
+
+    def lines(self, thresholds: Thresholds | None = None) -> tuple[Line, ...]:
+        """The lines `livre-layout` infers from the runs, in content stream order.
+
+        Inferred, not stated by the PDF: `thresholds` steers the guess, `None`
+        meaning `Thresholds()`. Blank lines are included; skip them with
+        `is_blank`. Each call reads the page again.
+
+        Raises `livre.Error` if the page cannot be read, with no partial result,
+        and `TypeError` unless `thresholds` is a `livre.Thresholds` or `None`.
+        """
+
+@final
+class Thresholds:
+    """The values that steer how `livre-layout` infers lines and paragraphs.
+
+    Each argument is keyword-only; `None`, the default, takes `livre-layout`'s
+    value. Every attribute reads as a float, the value resolved. All but
+    `size_tolerance` are fractions of the drawn font size.
+    """
+
+    def __new__(
+        cls,
+        *,
+        baseline_tolerance: float | None = None,
+        space_gap: float | None = None,
+        column_gap: float | None = None,
+        alignment_tolerance: float | None = None,
+        max_leading: float | None = None,
+        size_tolerance: float | None = None,
+    ) -> Thresholds: ...
+    @property
+    def baseline_tolerance(self) -> float:
+        """How far a run's start may lie from the line's baseline, across it, for
+        the run to join the line."""
+
+    @property
+    def space_gap(self) -> float:
+        """The gap along the baseline, from one run's end to the next one's start,
+        above which a space is inserted; a smaller gap is kerning. A gap backwards
+        by more than this starts a new line."""
+
+    @property
+    def column_gap(self) -> float:
+        """The gap along the baseline above which the next run starts a new line:
+        a gutter between cells or columns, not a word space. Above `space_gap`."""
+
+    @property
+    def alignment_tolerance(self) -> float:
+        """How far a line's start may lie from the previous line's start, along the
+        baseline, for the line to join its paragraph."""
+
+    @property
+    def max_leading(self) -> float:
+        """How far below the previous line a line may lie, across the baseline, for
+        the line to join its paragraph."""
+
+    @property
+    def size_tolerance(self) -> float:
+        """How much two consecutive lines' drawn font sizes may differ, as a
+        relative difference, for them to share a paragraph."""
+
+    def __eq__(self, value: object, /) -> bool: ...
+
+@final
+class Line:
+    """Consecutive runs that `livre-layout` infers to sit on one baseline, with no
+    gutter between them. Inferred, not stated by the PDF.
+
+    Positions and vectors are in default user space.
+    """
+
+    @property
+    def text(self) -> str:
+        """The texts of the runs, in order, with a space where two runs are a word
+        gap apart. The spaces are inferred: no run holds them."""
+
+    @property
+    def runs(self) -> tuple[Run, ...]:
+        """The line's runs, in content stream order."""
+
+    @property
+    def start(self) -> _Point:
+        """The start of the line's first run, `(x, y)`."""
+
+    @property
+    def end(self) -> _Point:
+        """The end of the line's last run, `(x, y)`."""
+
+    @property
+    def up(self) -> _Point:
+        """The `up` of the line's run with the largest drawn size, the first of
+        them on a tie, `(dx, dy)`."""
+
+    @property
+    def bounds(self) -> Rect:
+        """The upright rectangle around the line's baseline, from `start` to `end`,
+        raised by `up`, the drawn font size.
+
+        The glyphs are not measured: descenders hang below it and its top sits
+        above the capitals. A box from pdfminer includes the descent and sits
+        lower.
+        """
+
+    @property
+    def is_blank(self) -> bool:
+        """Whether the text is empty or whitespace only."""
+
+    def __eq__(self, value: object, /) -> bool: ...
 
 @final
 class Font:

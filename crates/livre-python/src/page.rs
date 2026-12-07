@@ -11,7 +11,9 @@ use crate::{
     error::{to_py_err, Error},
     font::Font,
     geometry::Rect,
+    line::Line,
     run::Run,
+    thresholds::Thresholds,
 };
 
 // A frozen class is shared across threads: what it holds must be `Send + Sync`.
@@ -43,15 +45,51 @@ impl Page {
         }
     }
 
-    /// Every run of the page in content stream order, with the fonts they select, read
-    /// with the GIL released. The first error drops the runs read before it.
-    fn read(&self, py: Python<'_>) -> PyResult<(Vec<LivreRun>, Fonts)> {
+    /// Every run of the page in content stream order, the fonts they select, and what
+    /// `infer` makes of them, all with the GIL released. The first error drops the runs
+    /// read before it.
+    fn read<T: Send>(
+        &self,
+        py: Python<'_>,
+        infer: impl FnOnce(&[LivreRun], &Fonts) -> T + Send,
+    ) -> PyResult<(Vec<LivreRun>, Fonts, T)> {
         py.detach(|| {
             let text = self.page.text(self.document.as_ref())?;
             let runs = text.runs().collect::<Result<Vec<_>, _>>()?;
-            Ok::<_, livre::Error>((runs, text.fonts().clone()))
+            let inferred = infer(&runs, text.fonts());
+            Ok::<_, livre::Error>((runs, text.fonts().clone(), inferred))
         })
         .map_err(to_py_err)
+    }
+
+    /// The Python values of `runs`, each with its font; the runs of one font share it.
+    fn to_python(
+        &self,
+        py: Python<'_>,
+        runs: &[LivreRun],
+        fonts: &Fonts,
+    ) -> PyResult<Vec<Py<Run>>> {
+        let mut shared: HashMap<_, Py<Font>> = HashMap::new();
+        let mut out = Vec::with_capacity(runs.len());
+        for run in runs {
+            let id = run.font();
+            let font = match shared.get(&id) {
+                Some(font) => font.clone_ref(py),
+                None => {
+                    let font = fonts.font(id).ok_or_else(|| {
+                        Error::new_err(format!(
+                            "page {}: a run selects a font livre did not read",
+                            self.index
+                        ))
+                    })?;
+                    let font = Py::new(py, Font::new(id, font))?;
+                    shared.insert(id, font.clone_ref(py));
+                    font
+                }
+            };
+            out.push(Py::new(py, Run::new(run, font))?);
+        }
+        Ok(out)
     }
 
     fn display(&self) -> PyResult<PageDisplay> {
@@ -134,29 +172,32 @@ impl Page {
     ///
     /// Raises `livre.Error` if the page cannot be read, with no partial result.
     fn runs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        let (runs, fonts) = self.read(py)?;
-        // One value per font, so that the runs of one font share it.
-        let mut shared: HashMap<_, Py<Font>> = HashMap::new();
-        let mut out = Vec::with_capacity(runs.len());
-        for run in &runs {
-            let id = run.font();
-            let font = match shared.get(&id) {
-                Some(font) => font.clone_ref(py),
-                None => {
-                    let font = fonts.font(id).ok_or_else(|| {
-                        Error::new_err(format!(
-                            "page {}: a run selects a font livre did not read",
-                            self.index
-                        ))
-                    })?;
-                    let font = Py::new(py, Font::new(id, font))?;
-                    shared.insert(id, font.clone_ref(py));
-                    font
-                }
-            };
-            out.push(Run::new(run, font));
-        }
-        PyTuple::new(py, out)
+        let (runs, fonts, ()) = self.read(py, |_, _| ())?;
+        PyTuple::new(py, self.to_python(py, &runs, &fonts)?)
+    }
+
+    /// The lines `livre-layout` infers from the runs, in content stream order. Inferred,
+    /// not stated by the PDF: `thresholds` steers the guess, `None` meaning `Thresholds()`.
+    /// Blank lines are included; skip them with `is_blank`. Each call reads the page again.
+    ///
+    /// Raises `livre.Error` if the page cannot be read, with no partial result, and
+    /// `TypeError` unless `thresholds` is a `livre.Thresholds` or `None`.
+    #[pyo3(signature = (thresholds=None))]
+    fn lines<'py>(
+        &self,
+        py: Python<'py>,
+        thresholds: Option<PyRef<'py, Thresholds>>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let thresholds = thresholds.map(|t| t.0).unwrap_or_default();
+        let (runs, fonts, lines) = self.read(py, |runs, fonts| {
+            livre_layout::lines(runs, fonts, &thresholds)
+        })?;
+        let runs = self.to_python(py, &runs, &fonts)?;
+        let lines = lines
+            .iter()
+            .map(|line| Line::new(py, line, &runs))
+            .collect::<PyResult<Vec<_>>>()?;
+        PyTuple::new(py, lines)
     }
 
     fn __repr__(&self) -> String {

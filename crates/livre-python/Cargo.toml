@@ -18,3 +18,6 @@ livre = { path = "../livre" }
 livre-layout = { path = "../livre-layout" }
 # Python 3.11 is where the stable ABI gains the buffer protocol, which reads the bytes.
 pyo3 = { version = "0.30", features = ["abi3-py311"] }
+
+[dev-dependencies]
+rstest = "0.26"

@@ -7,8 +7,10 @@ mod document;
 mod error;
 mod font;
 mod geometry;
+mod line;
 mod page;
 mod run;
+mod thresholds;
 
 use pyo3::prelude::*;
 
@@ -16,11 +18,13 @@ pub use document::Document;
 pub use error::{EncryptedError, Error};
 pub use font::Font;
 pub use geometry::Rect;
+pub use line::Line;
 pub use page::Page;
 pub use run::Run;
+pub use thresholds::Thresholds;
 
 #[pymodule]
 mod _livre {
     #[pymodule_export]
-    use super::{Document, EncryptedError, Error, Font, Page, Rect, Run};
+    use super::{Document, EncryptedError, Error, Font, Line, Page, Rect, Run, Thresholds};
 }

@@ -525,6 +525,7 @@ dependencies = [
  "livre",
  "livre-layout",
  "pyo3",
+ "rstest",
 ]
 
 [[package]]

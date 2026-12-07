@@ -42,11 +42,11 @@ impl PartialEq for Run {
     }
 }
 
-fn point(point: Point<DefaultUser>) -> (f32, f32) {
+pub(crate) fn point(point: Point<DefaultUser>) -> (f32, f32) {
     (point.x, point.y)
 }
 
-fn vector(vector: Displacement<DefaultUser>) -> (f32, f32) {
+pub(crate) fn vector(vector: Displacement<DefaultUser>) -> (f32, f32) {
     (vector.dx, vector.dy)
 }
 

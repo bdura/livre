@@ -4,6 +4,26 @@ A mirror of the Rust crates ``livre``, which reads what a PDF states, and
 ``livre-layout``, which infers lines and paragraphs from it.
 """
 
-from livre._livre import Document, EncryptedError, Error, Font, Page, Rect, Run
+from livre._livre import (
+    Document,
+    EncryptedError,
+    Error,
+    Font,
+    Line,
+    Page,
+    Rect,
+    Run,
+    Thresholds,
+)
 
-__all__ = ["Document", "EncryptedError", "Error", "Font", "Page", "Rect", "Run"]
+__all__ = [
+    "Document",
+    "EncryptedError",
+    "Error",
+    "Font",
+    "Line",
+    "Page",
+    "Rect",
+    "Run",
+    "Thresholds",
+]
