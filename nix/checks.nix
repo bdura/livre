@@ -55,7 +55,7 @@ in {
   # the file system: the copy has no `.git`.
   formatting = let
     fs = pkgs.lib.fileset;
-    formatted = ["nix" "rs" "toml" "md" "ts" "mjs" "json" "html" "css" "yml" "typ"];
+    formatted = ["nix" "rs" "toml" "md" "ts" "mjs" "json" "html" "css" "yml" "typ" "py" "pyi"];
     source = fs.toSource {
       inherit root;
       fileset = fs.unions [
@@ -129,6 +129,37 @@ in {
   python-wheel = python.wheel;
   python-test-floor = python.test pkgs.python311;
   python-test-latest = python.test pkgs.python3;
+
+  # ruff reads its rules from `python/pyproject.toml`; the store copy is read-only.
+  python-lint = pkgs.runCommand "livre-python-lint" {} ''
+    cd ${python.source}
+    ${pkgs.lib.getExe pkgs.ruff} check --no-cache
+    touch $out
+  '';
+
+  # `ty` over the stub and the tests. It reads the stub from the source tree and
+  # needs no compiled module; pytest is there for the tests' imports. A warning
+  # fails the check, so that a stale `ty: ignore` does.
+  python-types = let
+    env = pkgs.python3.withPackages (ps: [ps.pytest]);
+  in
+    pkgs.runCommand "livre-python-types" {} ''
+      cd ${python.source}
+      ${pkgs.lib.getExe pkgs.ty} check --python ${env} --no-progress --error-on-warning
+      touch $out
+    '';
+
+  # The hand-written stub against the module the wheel compiled. stubtest ships
+  # inside mypy, which is here for it alone: `ty` does the type checking.
+  python-stubs = let
+    env = pkgs.python3.withPackages (ps: [ps.mypy]);
+  in
+    pkgs.runCommand "livre-python-stubs" {} ''
+      ${env.interpreter} -m zipfile -e ${python.wheel}/*.whl site
+      export PYTHONPATH="$NIX_BUILD_TOP/site"
+      ${env.interpreter} -m mypy.stubtest livre
+      touch $out
+    '';
 
   # livre, livre-layout and the wasm glue compile for the browser.
   livre-wasm32 = craneLib.mkCargoDerivation (

@@ -1,5 +1,6 @@
 # The Python package: an `abi3` wheel built by maturin over the shared
 # `cargoArtifacts`, and the pytest run against it, installed, on a given Python.
+# `source` is the package and its tests, for the static checks.
 {
   pkgs,
   craneLib,
@@ -15,21 +16,24 @@
   # Kept apart from the cargo sources, so that a Python edit rebuilds no cargo
   # check, and from the tests, so that a test edit does not rebuild the wheel.
   # Local `maturin develop` builds and bytecode are left out by extension.
-  package = fs.toSource {
-    root = root + "/python";
-    fileset = fs.unions [
-      (root + "/python/pyproject.toml")
-      (fs.fileFilter (file: lib.any file.hasExt ["py" "pyi" "typed"]) (root + "/python/livre"))
-    ];
-  };
+  packageFiles = fs.unions [
+    (root + "/python/pyproject.toml")
+    (fs.fileFilter (file: lib.any file.hasExt ["py" "pyi" "typed"]) (root + "/python/livre"))
+  ];
+  testFiles = fs.unions [
+    (root + "/python/pyproject.toml")
+    (fs.fileFilter (file: file.hasExt "py") (root + "/python/tests"))
+  ];
+  toSource = fileset:
+    fs.toSource {
+      root = root + "/python";
+      inherit fileset;
+    };
 
-  tests = fs.toSource {
-    root = root + "/python";
-    fileset = fs.unions [
-      (root + "/python/pyproject.toml")
-      (fs.fileFilter (file: file.hasExt "py") (root + "/python/tests"))
-    ];
-  };
+  package = toSource packageFiles;
+  tests = toSource testFiles;
+  # Both, for the static checks.
+  source = toSource (fs.union packageFiles testFiles);
 
   wheel = craneLib.mkCargoDerivation (
     commonArgs
@@ -77,5 +81,5 @@
       touch $out
     '';
 in {
-  inherit wheel test;
+  inherit source wheel test;
 }

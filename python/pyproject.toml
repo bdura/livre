@@ -38,7 +38,20 @@ module-name = "livre._livre"
 python-source = "."
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+  "pytest",
+  "ruff",
+  "ty",
+  # For its `stubtest`, which compares `livre/_livre.pyi` with the built module.
+  "mypy",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, pyupgrade and flake8-bugbear.
+select = ["E", "W", "F", "I", "UP", "B"]

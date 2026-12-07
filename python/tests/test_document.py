@@ -7,7 +7,9 @@ import livre
 
 
 @pytest.mark.parametrize("wrap", [bytes, bytearray, memoryview])
-def test_opens_any_bytes_like(resources: Path, wrap: Callable[[bytes], object]) -> None:
+def test_opens_any_bytes_like(
+    resources: Path, wrap: Callable[[bytes], bytes | bytearray | memoryview]
+) -> None:
     data = (resources / "text.pdf").read_bytes()
     document = livre.Document(wrap(data))
     assert repr(document).startswith("<livre.Document: ")

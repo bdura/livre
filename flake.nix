@@ -133,8 +133,13 @@
           pkgs.nixd
           pkgs.gh
           # The Python bindings' `abi3` floor, 3.11, is above the macOS system
-          # Python; pytest runs their tests.
-          (pkgs.python3.withPackages (ps: [ps.pytest]))
+          # Python; pytest runs their tests, and mypy is there for its
+          # `stubtest`, run as `python -m mypy.stubtest livre`.
+          (pkgs.python3.withPackages (ps: [ps.pytest ps.mypy]))
+          # Formats and lints the Python package.
+          pkgs.ruff
+          # Type-checks the stub and the tests, run as `ty check` from `python/`.
+          pkgs.ty
           # Builds the Python bindings, run as `maturin develop` from `python/`.
           pkgs.maturin
         ];
