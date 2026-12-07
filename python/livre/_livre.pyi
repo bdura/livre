@@ -3,7 +3,10 @@ from typing import Literal, TypeAlias, final
 # `collections.abc.Buffer` is new in 3.12. A stub costs no runtime dependency.
 from typing_extensions import Buffer
 
-__all__ = ["Document", "EncryptedError", "Error", "Page", "Rect"]
+__all__ = ["Document", "EncryptedError", "Error", "Font", "Page", "Rect", "Run"]
+
+_Point: TypeAlias = tuple[float, float]
+"""A point `(x, y)`, or a vector `(dx, dy)`, in default user space."""
 
 _Matrix: TypeAlias = tuple[float, float, float, float, float, float]
 """An affine map `(a, b, c, d, e, f)`, in PDF order: `(x, y)` goes to
@@ -111,3 +114,75 @@ class Page:
 
         Raises `livre.Error` when the page has no `/MediaBox`.
         """
+
+    def runs(self) -> tuple[Run, ...]:
+        """The runs of the page: what the PDF states, in content stream order, which
+        is not reading order. Each call reads the page again.
+
+        Raises `livre.Error` if the page cannot be read, with no partial result.
+        """
+
+@final
+class Font:
+    """A font of the document, as a run selects it.
+
+    Equal fonts are the same font object of the PDF. Different ones may still be
+    one typeface, written as several objects: a subset per page, or merged
+    documents. A comparison across two documents means nothing.
+    """
+
+    @property
+    def name(self) -> str | None:
+        """The `/BaseFont` as written, subset tag included, such as
+        `ABCDEF+Helvetica`. `None` for a `Type3` font, which has none."""
+
+    @property
+    def kind(self) -> Literal["simple", "type3", "composite"]:
+        """`"simple"` for `Type1`, `MMType1` and `TrueType`, `"type3"` for `Type3`,
+        `"composite"` for `Type0`."""
+
+    def __eq__(self, value: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
+
+@final
+class Run:
+    """A string shown on the page, as the PDF states it.
+
+    Positions and vectors are in default user space.
+    """
+
+    @property
+    def text(self) -> str:
+        """The text shown, as decoded through the font."""
+
+    @property
+    def start(self) -> _Point:
+        """Where the string starts, `(x, y)`."""
+
+    @property
+    def end(self) -> _Point:
+        """Where the string ends, after its last glyph, `(x, y)`."""
+
+    @property
+    def up(self) -> _Point:
+        """The glyphs' vertical axis, `(dx, dy)`: its length is the drawn size, its
+        direction follows rotated and skewed text."""
+
+    @property
+    def across(self) -> _Point:
+        """The glyphs' horizontal axis, `(dx, dy)`, the size across scaled by the
+        horizontal scaling. Not square with `up` under a skewed matrix."""
+
+    @property
+    def size(self) -> float:
+        """The drawn size: the length of `up`, after the text matrix and the CTM.
+
+        Not the operand of `Tf`, which producers often set to 1 and scale through
+        the matrix.
+        """
+
+    @property
+    def font(self) -> Font:
+        """The font the string is shown in."""
+
+    def __eq__(self, value: object, /) -> bool: ...

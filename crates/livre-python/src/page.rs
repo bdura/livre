@@ -1,12 +1,18 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use livre::{
+    content::{Fonts, Run as LivreRun},
     structure::{Page as LivrePage, PageDisplay, RotationAngle},
     InMemoryDocument,
 };
-use pyo3::prelude::*;
+use pyo3::{prelude::*, types::PyTuple};
 
-use crate::{error::Error, geometry::Rect};
+use crate::{
+    error::{to_py_err, Error},
+    font::Font,
+    geometry::Rect,
+    run::Run,
+};
 
 // A frozen class is shared across threads: what it holds must be `Send + Sync`.
 const _: () = {
@@ -23,7 +29,6 @@ const _: () = {
 /// to the media box, rotated by `rotate`, in points, origin top left and `y` down.
 #[pyclass(frozen, module = "livre")]
 pub struct Page {
-    #[expect(dead_code, reason = "the page's content is read from it")]
     document: Arc<InMemoryDocument>,
     page: LivrePage,
     index: usize,
@@ -36,6 +41,17 @@ impl Page {
             page,
             index,
         }
+    }
+
+    /// Every run of the page in content stream order, with the fonts they select, read
+    /// with the GIL released. The first error drops the runs read before it.
+    fn read(&self, py: Python<'_>) -> PyResult<(Vec<LivreRun>, Fonts)> {
+        py.detach(|| {
+            let text = self.page.text(self.document.as_ref())?;
+            let runs = text.runs().collect::<Result<Vec<_>, _>>()?;
+            Ok::<_, livre::Error>((runs, text.fonts().clone()))
+        })
+        .map_err(to_py_err)
     }
 
     fn display(&self) -> PyResult<PageDisplay> {
@@ -111,6 +127,36 @@ impl Page {
     fn to_display(&self) -> PyResult<(f32, f32, f32, f32, f32, f32)> {
         let m = self.display()?.matrix;
         Ok((m.a, m.b, m.c, m.d, m.e, m.f))
+    }
+
+    /// The runs of the page: what the PDF states, in content stream order, which is not
+    /// reading order. Each call reads the page again.
+    ///
+    /// Raises `livre.Error` if the page cannot be read, with no partial result.
+    fn runs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        let (runs, fonts) = self.read(py)?;
+        // One value per font, so that the runs of one font share it.
+        let mut shared: HashMap<_, Py<Font>> = HashMap::new();
+        let mut out = Vec::with_capacity(runs.len());
+        for run in &runs {
+            let id = run.font();
+            let font = match shared.get(&id) {
+                Some(font) => font.clone_ref(py),
+                None => {
+                    let font = fonts.font(id).ok_or_else(|| {
+                        Error::new_err(format!(
+                            "page {}: a run selects a font livre did not read",
+                            self.index
+                        ))
+                    })?;
+                    let font = Py::new(py, Font::new(id, font))?;
+                    shared.insert(id, font.clone_ref(py));
+                    font
+                }
+            };
+            out.push(Run::new(run, font));
+        }
+        PyTuple::new(py, out)
     }
 
     fn __repr__(&self) -> String {
