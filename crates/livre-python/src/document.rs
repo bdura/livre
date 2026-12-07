@@ -1,7 +1,14 @@
-use livre::InMemoryDocument;
-use pyo3::{buffer::PyBuffer, exceptions::PyTypeError, prelude::*, types::PyString};
+use std::sync::Arc;
 
-use crate::error::to_py_err;
+use livre::InMemoryDocument;
+use pyo3::{
+    buffer::PyBuffer,
+    exceptions::PyTypeError,
+    prelude::*,
+    types::{PyString, PyTuple},
+};
+
+use crate::{error::to_py_err, page::Page};
 
 // A frozen class is shared across threads: what it will hold must be `Send + Sync`.
 const _: () = {
@@ -12,7 +19,7 @@ const _: () = {
 /// A PDF document, opened from its bytes.
 #[pyclass(frozen, module = "livre")]
 pub struct Document {
-    page_count: usize,
+    pages: Py<PyTuple>,
 }
 
 #[pymethods]
@@ -33,17 +40,29 @@ impl Document {
             ));
         }
         let bytes = PyBuffer::<u8>::get(data)?.to_vec(py)?;
-        let page_count = py.detach(move || {
-            let document = InMemoryDocument::from_bytes(&bytes)?;
-            let pages = document.pages()?;
-            Ok::<_, livre::Error>(pages.len())
-        });
+        let (document, pages) = py
+            .detach(move || {
+                let document = InMemoryDocument::from_bytes(&bytes)?;
+                let pages = document.pages()?;
+                Ok::<_, livre::Error>((Arc::new(document), pages))
+            })
+            .map_err(to_py_err)?;
+        let pages = pages
+            .into_iter()
+            .enumerate()
+            .map(|(index, page)| Page::new(Arc::clone(&document), page, index));
         Ok(Self {
-            page_count: page_count.map_err(to_py_err)?,
+            pages: PyTuple::new(py, pages)?.unbind(),
         })
     }
 
-    fn __repr__(&self) -> String {
-        format!("<livre.Document: {} pages>", self.page_count)
+    /// The pages, in order: the same tuple on each read.
+    #[getter]
+    fn pages(&self, py: Python<'_>) -> Py<PyTuple> {
+        self.pages.clone_ref(py)
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> String {
+        format!("<livre.Document: {} pages>", self.pages.bind(py).len())
     }
 }

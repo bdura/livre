@@ -5,14 +5,18 @@
 
 mod document;
 mod error;
+mod geometry;
+mod page;
 
 use pyo3::prelude::*;
 
 pub use document::Document;
 pub use error::{EncryptedError, Error};
+pub use geometry::Rect;
+pub use page::Page;
 
 #[pymodule]
 mod _livre {
     #[pymodule_export]
-    use super::{Document, EncryptedError, Error};
+    use super::{Document, EncryptedError, Error, Page, Rect};
 }
