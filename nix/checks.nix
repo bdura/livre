@@ -1,12 +1,19 @@
 # The flake's checks, as crane derivations over one shared `cargoArtifacts`.
 #
-# Every check that inherits `cargoArtifacts` passes the same `cargoExtraArgs`:
-# a check selecting other packages or features would recompile, inside itself,
-# every dependency whose features change. `livre-wasm32` builds its own
-# `cargoArtifacts`: dependencies compiled for the host are useless to another
-# target.
+# `clippy`, `test` and `doctest` inherit `cargoArtifacts` and pass the same
+# `cargoExtraArgs`: a check selecting other packages or features would
+# recompile, inside itself, every dependency whose features change. The Python
+# wheel inherits it too and selects only the binding: it recompiles PyO3, and
+# what else changes features. `livre-wasm32` builds its own `cargoArtifacts`:
+# dependencies compiled for the host are useless to another target.
 {
   pkgs,
+  # The arguments every cargo derivation shares, from `flake.nix`.
+  commonArgs,
+  # The workspace's dependencies, compiled once from `commonArgs`.
+  cargoArtifacts,
+  # The Python wheel and its test environments, from `python.nix`.
+  python,
   fixtures,
   # The extraction benchmark's documents, from `corpus.nix`.
   corpus,
@@ -25,22 +32,6 @@
   ...
 }: let
   root = ../.;
-
-  # The root manifest is a virtual workspace: the derivations take their name
-  # from the main crate.
-  commonArgs = {
-    inherit src;
-    inherit (craneLib.crateNameFromCargoToml {cargoToml = root + "/crates/livre/Cargo.toml";}) pname version;
-    strictDeps = true;
-    cargoExtraArgs = "--locked --workspace --all-features";
-    # The build script of `pyo3-ffi`, pulled in by the Python bindings, fails
-    # without an interpreter of at least their `abi3` floor, 3.11. Every
-    # derivation sharing these arguments, the MSRV ones included, builds the
-    # whole workspace.
-    nativeBuildInputs = [pkgs.python3];
-  };
-
-  cargoArtifacts = craneLib.buildDepsOnly commonArgs;
 
   # The MSRV covers the libraries, not the dev-dependencies, so neither
   # derivation compiles test targets.
@@ -132,6 +123,12 @@ in {
   # The demo site builds, and its wasm bindings run under Node.
   inherit demo;
   demo-test = import ./demo-test.nix {inherit pkgs demo;};
+
+  # The Python wheel builds, and pytest passes against it, installed, on the
+  # `abi3` floor and on the newest Python.
+  python-wheel = python.wheel;
+  python-test-floor = python.test pkgs.python311;
+  python-test-latest = python.test pkgs.python3;
 
   # livre, livre-layout and the wasm glue compile for the browser.
   livre-wasm32 = craneLib.mkCargoDerivation (

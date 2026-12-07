@@ -20,7 +20,8 @@ hooks = [
 [[repos]]
 repo = "local"
 
-# Every flake check: formatting, clippy, tests, MSRV, wasm32, fixtures and demo.
+# Every flake check: formatting, clippy, tests, MSRV, wasm32, fixtures, demo, and
+# the Python wheel with pytest against it.
 # Nix reuses the checks whose inputs did not change, but a Rust edit rebuilds
 # most of them, which is slower than a commit should wait for, so it runs on
 # push. It sees the working tree, not the pushed commits.
