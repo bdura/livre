@@ -42,3 +42,29 @@ def build_pdf(objects: Sequence[bytes]) -> bytes:
 def make_pdf() -> Callable[[Sequence[bytes]], bytes]:
     """`build_pdf`, which writes a PDF from the bodies of its objects."""
     return build_pdf
+
+
+def build_pdf_with_a_failing_page() -> bytes:
+    """A two-page PDF whose second page cannot be read, though the document opens.
+
+    The first page shows `Hello world`. The second's `/Contents` refers to an object
+    that does not exist: the page tree is sound, its content stream is not.
+    """
+    content = b"BT /F1 12 Tf 72 700 Td (Hello world) Tj ET"
+    return build_pdf(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 612 792]"
+            b" /Resources << /Font << /F1 6 0 R >> >> >>",
+            b"<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
+            b"<< /Type /Page /Parent 2 0 R /Contents 99 0 R >>",
+            b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]
+    )
+
+
+@pytest.fixture
+def failing_page_pdf() -> bytes:
+    """`build_pdf_with_a_failing_page`: two pages, the second unreadable."""
+    return build_pdf_with_a_failing_page()

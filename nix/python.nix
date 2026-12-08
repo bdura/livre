@@ -22,7 +22,7 @@
   ];
   testFiles = fs.unions [
     (root + "/python/pyproject.toml")
-    (fs.fileFilter (file: file.hasExt "py") (root + "/python/tests"))
+    (fs.fileFilter (file: lib.any file.hasExt ["py" "json"]) (root + "/python/tests"))
   ];
   toSource = fileset:
     fs.toSource {
