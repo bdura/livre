@@ -57,7 +57,10 @@ not enforced. Unsupported documents fail with a typed reason.
 
 A browser demo, `crates/livre-wasm` and `demo/`, runs the crates compiled to
 WebAssembly. It is a harness built on their public APIs, not part of the library;
-see `demo/README.md`.
+see `demo/README.md`. The Python package, `crates/livre-python` and `python/`,
+is the second such binding, built with PyO3 and maturin into a wheel; see
+`python/README.md`. A binding mirrors the public APIs of `livre` and `livre-layout`
+and adds neither facts nor guesses: what it lacks is added to the crates first.
 
 ## Design
 
@@ -130,6 +133,12 @@ a page's decoded content and fonts into a `PageText`, whose `runs()` walks them.
 The intermediate stages (`Page::build_content`, `Page::fonts`, `Operators`,
 `TextObjects`) stay public for callers that want one stage only.
 
+Positions are reported in the page's default user space, which ignores its crop
+box, rotation and user unit. `Page::display` gives the page as a viewer shows it,
+the `Displayed` space, and the matrix into it; spaces are type markers on points
+and matrices (`content/state/space.rs`), so a position cannot be read in the
+wrong one.
+
 ## Code Map
 
 The repository is a virtual Cargo workspace: every crate lives under `crates/`.
@@ -140,8 +149,10 @@ The repository is a virtual Cargo workspace: every crate lives under `crates/`.
 │   ├── livre-derive/       # Derives for Extract, FromRawDict, BuildFromRawDict
 │   ├── livre-font-data/    # Glyph list and standard-14 widths, as committed blobs
 │   ├── livre-layout/       # Lines, paragraphs and plain text from runs: heuristic
+│   ├── livre-python/       # Unpublished PyO3 glue for the Python package
 │   └── livre-wasm/         # Unpublished wasm glue for the demo
 ├── demo/                   # The demo's static page (TypeScript, no bundler)
+├── python/                 # The Python package: maturin project, stub, pytest suite
 ├── assets/                 # Logo, favicon and banner
 └── nix/                    # Flake checks, apps, formatter, generated fixtures and corpus
 ```
@@ -240,9 +251,10 @@ hook. `nix fmt` formats every source file type (`nix/formatter.nix`).
 
 ### Releases
 
-release-plz publishes every crate but `livre-wasm` (`release-plz.toml`). Merging
-its `chore: release` pull request is the only manual step. A breaking commit marks
-its subject with `!` and gets hand-written migration notes under `[Unreleased]`.
+release-plz publishes every crate but the bindings' glue, `livre-wasm` and
+`livre-python` (`release-plz.toml`). Merging its `chore: release` pull request
+is the only manual step. A breaking commit marks its subject with `!` and gets
+hand-written migration notes under `[Unreleased]`.
 
 ### Invariants
 

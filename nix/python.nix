@@ -18,10 +18,14 @@
   # Local `maturin develop` builds and bytecode are left out by extension.
   packageFiles = fs.unions [
     (root + "/python/pyproject.toml")
+    # The wheel's long description.
+    (root + "/python/README.md")
     (fs.fileFilter (file: lib.any file.hasExt ["py" "pyi" "typed"]) (root + "/python/livre"))
   ];
   testFiles = fs.unions [
     (root + "/python/pyproject.toml")
+    # Its examples are run by `test_readme.py`.
+    (root + "/python/README.md")
     (fs.fileFilter (file: lib.any file.hasExt ["py" "json"]) (root + "/python/tests"))
   ];
   toSource = fileset:
