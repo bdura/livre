@@ -1,0 +1,31 @@
+# Expected display of text-display.pdf, one page per line:
+#
+#   rotate width height  first: xmin ymin xmax ymax  last: xmin ymin xmax ymax
+#
+# The four pages show the page of text.pdf (US Letter, 612 x 792) rotated by
+# /Rotate 0, 90, 180 and 270, under the /CropBox [36 54 560 760] they inherit
+# from the root /Pages node.
+#
+# width and height are the displayed size, written by hand: poppler reports
+# them unrotated. The crop box is 524 x 706; 90 and 270 swap the two.
+#
+# The two boxes are poppler's word boxes, in displayed space (origin top left,
+# y down), of the first and the last word of the first line: "Longtemps," and
+# "yeux". They span the glyphs' ascent to descent, not the baseline: compare
+# them along the baseline only, and check that the baseline falls inside them
+# across it.
+#
+# Produced with poppler 26.09.0 (pdftotext 26.09.0, nixpkgs of the flake):
+#
+#   nix shell --inputs-from . nixpkgs#poppler-utils -c \
+#     pdftotext -bbox -cropbox crates/livre/tests/resources/text-display.pdf -
+#
+# -cropbox makes poppler lay the page out over the crop box rather than the
+# media box. Without it, every box is offset by the crop box's margin on the
+# displayed top left: (36, 32) at 0, (54, 36) at 90, (52, 54) at 180 and
+# (32, 52) at 270.
+
+0 524 706 36.000000 40.359863 93.442791 52.648926 467.405775 40.359863 490.628531 52.648926
+90 706 524 653.351074 36.000000 665.640137 93.442791 653.351074 467.405775 665.640137 490.628531
+180 524 706 430.557209 653.351074 488.000000 665.640137 33.371469 653.351074 56.594225 665.640137
+270 706 524 40.359863 430.557209 52.648926 488.000000 40.359863 33.371469 52.648926 56.594225

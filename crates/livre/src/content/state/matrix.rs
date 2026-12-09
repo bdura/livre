@@ -7,7 +7,7 @@ use winnow::{combinator::trace, BStr, ModalResult, Parser};
 use super::space::{Displacement, Glyph, Point, Text};
 use crate::{
     content::font::GlyphWidth,
-    extraction::{extract, Extract},
+    extraction::{extract, Extract, Rectangle},
 };
 
 /// A transformation matrix from the space `From` to the space `To`, written `[a b c d e f]`
@@ -134,6 +134,33 @@ impl<From, To> Matrix<From, To> {
         Displacement::new(self.a * dx + self.c * dy, self.b * dx + self.d * dy)
     }
 
+    /// The upright rectangle around the images of the four corners of `rectangle`.
+    ///
+    /// [`Rectangle`] carries no space: the caller answers for `rectangle` being in `From`,
+    /// and the result is in `To`. Its corners come out ordered, `xmin ≤ xmax` and
+    /// `ymin ≤ ymax`, whatever the matrix's rotation or flip. Under a rotation that is not a
+    /// multiple of a quarter turn, it is larger than the transformed rectangle.
+    pub fn bounding_box(&self, rectangle: Rectangle) -> Rectangle {
+        let Rectangle {
+            xmin,
+            ymin,
+            xmax,
+            ymax,
+        } = rectangle;
+        let corners = [(xmin, ymin), (xmax, ymin), (xmin, ymax), (xmax, ymax)]
+            .map(|(x, y)| self.apply(Point::new(x, y)));
+
+        let mut bounds =
+            Rectangle::from((f32::INFINITY, f32::INFINITY, -f32::INFINITY, -f32::INFINITY));
+        for Point { x, y, .. } in corners {
+            bounds.xmin = bounds.xmin.min(x);
+            bounds.ymin = bounds.ymin.min(y);
+            bounds.xmax = bounds.xmax.max(x);
+            bounds.ymax = bounds.ymax.max(y);
+        }
+        bounds
+    }
+
     /// The translation components `(e, f)`: where the origin of `From` lands.
     pub fn translation(&self) -> Point<To> {
         Point::new(self.e, self.f)
@@ -248,6 +275,18 @@ mod tests {
 
         assert_eq!(m.translation(), Point::new(10.0, 14.0));
         assert_eq!(m, translation(5.0, 7.0).then(scale(2.0, 2.0)));
+    }
+
+    #[test]
+    fn a_bounding_box_through_a_quarter_turn_is_upright() {
+        // A quarter turn counterclockwise: (x, y) → (-y, x).
+        let m: UserMatrix = Matrix::new(0.0, 1.0, -1.0, 0.0, 0.0, 0.0);
+
+        let bounds = m.bounding_box(Rectangle::from((10.0, 20.0, 310.0, 420.0)));
+
+        assert_eq!(bounds, Rectangle::from((-420.0, 10.0, -20.0, 310.0)));
+        assert!(bounds.xmin < bounds.xmax);
+        assert!(bounds.ymin < bounds.ymax);
     }
 
     #[test]

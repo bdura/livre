@@ -48,6 +48,10 @@ Positions are in PDF points, in the page's default user space: the origin is at
 the bottom left and `y` grows upwards. Each string also lists its characters,
 each with its own start, end and text.
 
+That space ignores the page's crop box, rotation and user unit. `Page::display`
+gives the page as a viewer shows it: its size, and the matrix into a space whose
+origin is the top left corner of the displayed page, with `y` growing downwards.
+
 ### Plain text
 
 Livre gives the strings as the PDF shows them, with no space or line break added.

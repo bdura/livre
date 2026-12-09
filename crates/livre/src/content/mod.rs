@@ -30,7 +30,7 @@ pub use font::{
 };
 pub use page::{PageRuns, PageText, PageTextObjects};
 pub use state::{
-    Character, Characters, DefaultUser, Displacement, FontSize, Glyph, Length, Matrix, Point,
-    RenderingMode, Run, SelectedFont, Text, TextObject, TextObjectStream, TextObjects,
+    Character, Characters, DefaultUser, Displacement, Displayed, FontSize, Glyph, Length, Matrix,
+    Point, RenderingMode, Run, SelectedFont, Text, TextObject, TextObjectStream, TextObjects,
     TextStateParameters, User,
 };

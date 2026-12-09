@@ -9,7 +9,7 @@ use winnow::{
 };
 
 use crate::{
-    content::{Font, FontId, Fonts, PageText},
+    content::{DefaultUser, Displayed, Font, FontId, Fonts, Matrix, PageText},
     extraction::{
         extract, Extract, FromRawDict, MaybeArray, Name, OptRef, RawDict, Rectangle, Reference,
         ReferenceId, Stream,
@@ -285,6 +285,99 @@ impl Page {
             |reference| builder.build_reference(reference),
         )
     }
+
+    /// How the page is displayed: its size and the matrix from [`DefaultUser`] space to
+    /// [`Displayed`] space. This is what the PDF states about its display, from the page's
+    /// `/MediaBox`, `/CropBox`, `/Rotate` and `/UserUnit`, inherited or its own; nothing is
+    /// guessed.
+    ///
+    /// The displayed region is the `/CropBox` clipped to the `/MediaBox`, or the
+    /// `/MediaBox` when there is no `/CropBox`. One tolerance: a `/CropBox` that does not
+    /// meet the `/MediaBox`, or meets it on a line or a point, is ignored and the
+    /// `/MediaBox` is displayed whole.
+    ///
+    /// A point outside that region, such as a run drawn off the crop box, maps outside
+    /// `[0, width] × [0, height]`.
+    ///
+    /// `None` when the page has no `/MediaBox`.
+    pub fn display(&self) -> Option<PageDisplay> {
+        let props = &self.inheritable_props;
+        let Rectangle {
+            xmin: x0,
+            ymin: y0,
+            xmax: x1,
+            ymax: y1,
+        } = display_box(props.media_box?, props.crop_box);
+        let u = self.user_unit;
+        let (w, h) = ((x1 - x0) * u, (y1 - y0) * u);
+
+        // `/Rotate` turns the page clockwise (ISO 32000-2, 7.7.3.3, Table 31).
+        let (width, height, matrix) = match props.rotate.unwrap_or_default() {
+            RotationAngle::Zero => (w, h, Matrix::new(u, 0.0, 0.0, -u, -x0 * u, y1 * u)),
+            RotationAngle::Quarter => (h, w, Matrix::new(0.0, u, u, 0.0, -y0 * u, -x0 * u)),
+            RotationAngle::Half => (w, h, Matrix::new(-u, 0.0, 0.0, u, x1 * u, -y0 * u)),
+            RotationAngle::ThreeQuarters => (h, w, Matrix::new(0.0, -u, -u, 0.0, y1 * u, x1 * u)),
+        };
+
+        Some(PageDisplay {
+            width,
+            height,
+            matrix,
+        })
+    }
+}
+
+/// How a page is displayed, from [`Page::display`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageDisplay {
+    /// The displayed width, in units of 1/72 inch: after rotation and the user unit.
+    pub width: f32,
+    /// The displayed height, in units of 1/72 inch: after rotation and the user unit.
+    pub height: f32,
+    /// From default user space to the displayed page, origin top left and `y` down. The
+    /// displayed region maps onto `[0, width] × [0, height]`.
+    pub matrix: Matrix<DefaultUser, Displayed>,
+}
+
+/// The region of default user space a page displays: `crop_box` clipped to `media_box`,
+/// both normalised first since a PDF may write a rectangle's corners in any order.
+///
+/// `media_box` when there is no `crop_box`, or when the clipped region has no area.
+fn display_box(media_box: Rectangle, crop_box: Option<Rectangle>) -> Rectangle {
+    let media_box = normalise(media_box);
+    let Some(crop_box) = crop_box.map(normalise) else {
+        return media_box;
+    };
+
+    let clipped = Rectangle {
+        xmin: media_box.xmin.max(crop_box.xmin),
+        ymin: media_box.ymin.max(crop_box.ymin),
+        xmax: media_box.xmax.min(crop_box.xmax),
+        ymax: media_box.ymax.min(crop_box.ymax),
+    };
+
+    if clipped.xmin < clipped.xmax && clipped.ymin < clipped.ymax {
+        clipped
+    } else {
+        media_box
+    }
+}
+
+/// `rectangle` with its corners ordered: `xmin ≤ xmax` and `ymin ≤ ymax`.
+fn normalise(rectangle: Rectangle) -> Rectangle {
+    let Rectangle {
+        xmin,
+        ymin,
+        xmax,
+        ymax,
+    } = rectangle;
+    Rectangle {
+        xmin: xmin.min(xmax),
+        ymin: ymin.min(ymax),
+        xmax: xmin.max(xmax),
+        ymax: ymin.max(ymax),
+    }
 }
 
 /// The value `optref` holds, built through `builder` when it is a reference.
@@ -344,7 +437,7 @@ mod tests {
     use rstest::rstest;
 
     use crate::{
-        content::{Code, GlyphWidth},
+        content::{Code, GlyphWidth, Point},
         extraction::{Extract, ReferenceId},
     };
 
@@ -819,5 +912,130 @@ mod tests {
         page.inheritable_props.merge_with_parent(&parent);
 
         assert_eq!(page.inheritable_props.resources, parent.resources);
+    }
+
+    fn page_from(input: &[u8]) -> Page {
+        Page::extract(&mut input.as_ref()).unwrap()
+    }
+
+    #[rstest]
+    #[case::no_crop_box(b"<</MediaBox[10 20 310 420]>>", (10.0, 20.0, 310.0, 420.0))]
+    #[case::crop_box_inside(
+        b"<</MediaBox[0 0 612 792]/CropBox[10 20 310 420]>>",
+        (10.0, 20.0, 310.0, 420.0)
+    )]
+    #[case::crop_box_larger(
+        b"<</MediaBox[10 20 310 420]/CropBox[0 0 612 792]>>",
+        (10.0, 20.0, 310.0, 420.0)
+    )]
+    #[case::crop_box_overlapping(
+        b"<</MediaBox[10 20 310 420]/CropBox[100 0 612 300]>>",
+        (100.0, 20.0, 310.0, 300.0)
+    )]
+    #[case::crop_box_corners_swapped(
+        b"<</MediaBox[0 0 612 792]/CropBox[310 420 10 20]>>",
+        (10.0, 20.0, 310.0, 420.0)
+    )]
+    #[case::media_box_corners_swapped(
+        b"<</MediaBox[310 420 10 20]>>",
+        (10.0, 20.0, 310.0, 420.0)
+    )]
+    #[case::crop_box_apart(
+        b"<</MediaBox[10 20 310 420]/CropBox[400 500 600 700]>>",
+        (10.0, 20.0, 310.0, 420.0)
+    )]
+    #[case::crop_box_touching_on_an_edge(
+        b"<</MediaBox[10 20 310 420]/CropBox[310 20 400 420]>>",
+        (10.0, 20.0, 310.0, 420.0)
+    )]
+    fn display_box_rule(#[case] input: &[u8], #[case] expected: (f32, f32, f32, f32)) {
+        let props = page_from(input).inheritable_props;
+        let media_box = props.media_box.unwrap();
+
+        assert_eq!(
+            display_box(media_box, props.crop_box),
+            Rectangle::from(expected)
+        );
+    }
+
+    #[test]
+    fn a_page_without_media_box_has_no_display() {
+        let page = page_from(b"<</Type/Page/CropBox[10 20 310 420]>>");
+        assert_eq!(page.display(), None);
+    }
+
+    #[test]
+    fn display_reads_an_inherited_media_box() {
+        let parent = InheritablePageProperties::extract(
+            &mut b"<</MediaBox[10 20 310 420]>>".as_slice().as_ref(),
+        )
+        .unwrap();
+        let mut page = page_from(b"<</Type/Page>>");
+        page.inheritable_props.merge_with_parent(&parent);
+
+        let display = page.display().unwrap();
+        assert_eq!((display.width, display.height), (300.0, 400.0));
+    }
+
+    /// The corners of the box `[10 20 310 420]`, then the point one unit above its bottom
+    /// left corner.
+    const PROBES: [(f32, f32); 5] = [
+        (10.0, 20.0),
+        (310.0, 20.0),
+        (10.0, 420.0),
+        (310.0, 420.0),
+        (10.0, 21.0),
+    ];
+
+    /// Display `[10 20 310 420]`, cropped from a larger media box, rotated by `rotate`.
+    #[rstest]
+    #[case::rotate_0(
+        b"<</MediaBox[0 0 612 792]/CropBox[10 20 310 420]/Rotate 0>>",
+        (300.0, 400.0),
+        // Bottom left, bottom right, top left, top right; one unit up is one unit up.
+        [(0.0, 400.0), (300.0, 400.0), (0.0, 0.0), (300.0, 0.0), (0.0, 399.0)]
+    )]
+    #[case::rotate_90(
+        b"<</MediaBox[0 0 612 792]/CropBox[10 20 310 420]/Rotate 90>>",
+        (400.0, 300.0),
+        // Turned clockwise: the bottom left goes to the top left, up goes right.
+        [(0.0, 0.0), (0.0, 300.0), (400.0, 0.0), (400.0, 300.0), (1.0, 0.0)]
+    )]
+    #[case::rotate_180(
+        b"<</MediaBox[0 0 612 792]/CropBox[10 20 310 420]/Rotate 180>>",
+        (300.0, 400.0),
+        // Upside down: the bottom left goes to the top right, up goes down.
+        [(300.0, 0.0), (0.0, 0.0), (300.0, 400.0), (0.0, 400.0), (300.0, 1.0)]
+    )]
+    #[case::rotate_270(
+        b"<</MediaBox[0 0 612 792]/CropBox[10 20 310 420]/Rotate 270>>",
+        (400.0, 300.0),
+        // Turned counterclockwise: the bottom left goes to the bottom right, up goes left.
+        [(400.0, 300.0), (400.0, 0.0), (0.0, 300.0), (0.0, 0.0), (399.0, 300.0)]
+    )]
+    #[case::no_rotate(
+        b"<</MediaBox[0 0 612 792]/CropBox[10 20 310 420]>>",
+        (300.0, 400.0),
+        [(0.0, 400.0), (300.0, 400.0), (0.0, 0.0), (300.0, 0.0), (0.0, 399.0)]
+    )]
+    #[case::user_unit_2_rotate_0(
+        b"<</MediaBox[0 0 612 792]/CropBox[10 20 310 420]/UserUnit 2>>",
+        (600.0, 800.0),
+        [(0.0, 800.0), (600.0, 800.0), (0.0, 0.0), (600.0, 0.0), (0.0, 798.0)]
+    )]
+    #[case::user_unit_2_rotate_90(
+        b"<</MediaBox[0 0 612 792]/CropBox[10 20 310 420]/Rotate 90/UserUnit 2>>",
+        (800.0, 600.0),
+        [(0.0, 0.0), (0.0, 600.0), (800.0, 0.0), (800.0, 600.0), (2.0, 0.0)]
+    )]
+    fn display(#[case] input: &[u8], #[case] size: (f32, f32), #[case] expected: [(f32, f32); 5]) {
+        let display = page_from(input).display().unwrap();
+
+        assert_eq!((display.width, display.height), size);
+        let mapped = PROBES.map(|(x, y)| {
+            let Point { x, y, .. } = display.matrix.apply(Point::new(x, y));
+            (x, y)
+        });
+        assert_eq!(mapped, expected);
     }
 }
