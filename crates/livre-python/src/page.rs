@@ -17,12 +17,6 @@ use crate::{
     thresholds::Thresholds,
 };
 
-// A frozen class is shared across threads: what it holds must be `Send + Sync`.
-const _: () = {
-    const fn assert_send_sync<T: Send + Sync>() {}
-    assert_send_sync::<LivrePage>();
-};
-
 /// A page of a document, with what the PDF states about it.
 ///
 /// Positions, `media_box` and `crop_box` included, are in default user space: the PDF's

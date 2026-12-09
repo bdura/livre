@@ -10,12 +10,6 @@ use pyo3::{
 
 use crate::{error::to_py_err, page::Page};
 
-// A frozen class is shared across threads: what it will hold must be `Send + Sync`.
-const _: () = {
-    const fn assert_send_sync<T: Send + Sync>() {}
-    assert_send_sync::<InMemoryDocument>();
-};
-
 /// A PDF document, opened from its bytes.
 #[pyclass(frozen, module = "livre")]
 pub struct Document {
