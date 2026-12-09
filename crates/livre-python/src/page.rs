@@ -5,7 +5,7 @@ use livre::{
     structure::{Page as LivrePage, PageDisplay, RotationAngle},
     InMemoryDocument,
 };
-use pyo3::{prelude::*, types::PyTuple};
+use pyo3::prelude::*;
 
 use crate::{
     error::{to_py_err, Error},
@@ -15,6 +15,7 @@ use crate::{
     paragraph::Paragraph,
     run::Run,
     thresholds::Thresholds,
+    tuple::TupleOf,
 };
 
 /// A page of a document, with what the PDF states about it.
@@ -166,9 +167,9 @@ impl Page {
     /// reading order. Each call reads the page again.
     ///
     /// Raises `livre.Error` if the page cannot be read, with no partial result.
-    fn runs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+    fn runs(&self, py: Python<'_>) -> PyResult<TupleOf<Run>> {
         let (runs, fonts, ()) = self.read(py, |_, _| ())?;
-        PyTuple::new(py, self.to_python(py, &runs, &fonts)?)
+        TupleOf::new(py, self.to_python(py, &runs, &fonts)?)
     }
 
     /// The lines `livre-layout` infers from the runs, in content stream order. Inferred,
@@ -182,7 +183,7 @@ impl Page {
         &self,
         py: Python<'py>,
         thresholds: Option<PyRef<'py, Thresholds>>,
-    ) -> PyResult<Bound<'py, PyTuple>> {
+    ) -> PyResult<TupleOf<Line>> {
         let thresholds = resolve(thresholds);
         let (runs, fonts, lines) = self.read(py, |runs, fonts| {
             livre_layout::lines(runs, fonts, &thresholds)
@@ -192,7 +193,7 @@ impl Page {
             .iter()
             .map(|line| Line::new(py, line, &runs))
             .collect::<PyResult<Vec<_>>>()?;
-        PyTuple::new(py, lines)
+        TupleOf::new(py, lines)
     }
 
     /// The paragraphs `livre-layout` infers from the lines, in content stream order: the
@@ -207,7 +208,7 @@ impl Page {
         &self,
         py: Python<'py>,
         thresholds: Option<PyRef<'py, Thresholds>>,
-    ) -> PyResult<Bound<'py, PyTuple>> {
+    ) -> PyResult<TupleOf<Paragraph>> {
         let thresholds = resolve(thresholds);
         let (runs, fonts, paragraphs) = self.read(py, |runs, fonts| {
             livre_layout::group(runs, fonts, &thresholds)
@@ -217,7 +218,7 @@ impl Page {
             .iter()
             .map(|paragraph| Paragraph::new(py, paragraph, &runs))
             .collect::<PyResult<Vec<_>>>()?;
-        PyTuple::new(py, paragraphs)
+        TupleOf::new(py, paragraphs)
     }
 
     /// The text of the page: the texts of `paragraphs(thresholds)`, in that order,

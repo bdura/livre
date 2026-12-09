@@ -12,6 +12,7 @@ mod page;
 mod paragraph;
 mod run;
 mod thresholds;
+mod tuple;
 
 use pyo3::prelude::*;
 

@@ -1,19 +1,14 @@
 use std::sync::Arc;
 
 use livre::InMemoryDocument;
-use pyo3::{
-    buffer::PyBuffer,
-    exceptions::PyTypeError,
-    prelude::*,
-    types::{PyString, PyTuple},
-};
+use pyo3::{buffer::PyBuffer, exceptions::PyTypeError, prelude::*, types::PyString};
 
-use crate::{error::to_py_err, page::Page};
+use crate::{error::to_py_err, page::Page, tuple::TupleOf};
 
 /// A PDF document, opened from its bytes.
 #[pyclass(frozen, module = "livre")]
 pub struct Document {
-    pages: Py<PyTuple>,
+    pages: TupleOf<Page>,
 }
 
 #[pymethods]
@@ -46,17 +41,17 @@ impl Document {
             .enumerate()
             .map(|(index, page)| Page::new(Arc::clone(&document), page, index));
         Ok(Self {
-            pages: PyTuple::new(py, pages)?.unbind(),
+            pages: TupleOf::new(py, pages)?,
         })
     }
 
     /// The pages, in order: the same tuple on each read.
     #[getter]
-    fn pages(&self, py: Python<'_>) -> Py<PyTuple> {
-        self.pages.clone_ref(py)
+    fn pages(&self) -> &TupleOf<Page> {
+        &self.pages
     }
 
-    fn __repr__(&self, py: Python<'_>) -> String {
-        format!("<livre.Document: {} pages>", self.pages.bind(py).len())
+    fn __repr__(&self) -> String {
+        format!("<livre.Document: {} pages>", self.pages.len())
     }
 }

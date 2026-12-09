@@ -26,6 +26,12 @@ def test_default_thresholds(resources: Path) -> None:
     assert lines == page.lines(thresholds=livre.Thresholds())
 
 
+def test_runs_is_one_tuple(resources: Path) -> None:
+    line = page_of(resources / "text.pdf").lines()[0]
+    assert isinstance(line.runs, tuple)
+    assert line.runs is line.runs
+
+
 @pytest.mark.parametrize("name", ["text.pdf", "kerned.pdf", "letter.pdf"])
 def test_lines_hold_the_runs(resources: Path, name: str) -> None:
     page = page_of(resources / name)

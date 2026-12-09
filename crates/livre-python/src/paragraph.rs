@@ -1,9 +1,6 @@
-use pyo3::{
-    prelude::*,
-    types::{PyString, PyTuple},
-};
+use pyo3::{prelude::*, types::PyString};
 
-use crate::{geometry::Rect, line::Line, run::Run};
+use crate::{geometry::Rect, line::Line, run::Run, tuple::TupleOf};
 
 /// How many characters of its text a paragraph's `repr` shows.
 const REPR_TEXT: usize = 24;
@@ -13,8 +10,9 @@ const REPR_TEXT: usize = 24;
 ///
 /// Positions are in default user space.
 #[pyclass(frozen, eq, module = "livre")]
+#[derive(PartialEq)]
 pub struct Paragraph {
-    lines: Vec<Py<Line>>,
+    lines: TupleOf<Line>,
     text: String,
     bounds: Rect,
 }
@@ -34,28 +32,20 @@ impl Paragraph {
             .map(|line| Py::new(py, Line::new(py, line, runs)?))
             .collect::<PyResult<Vec<_>>>()?;
         Ok(Self {
-            lines,
+            lines: TupleOf::new(py, lines)?,
             text: paragraph.text(),
             bounds: Rect(paragraph.bounds()),
         })
     }
 }
 
-impl PartialEq for Paragraph {
-    fn eq(&self, other: &Self) -> bool {
-        self.text == other.text
-            && self.bounds == other.bounds
-            && self.lines.len() == other.lines.len()
-            && (self.lines.iter().zip(&other.lines)).all(|(a, b)| a.get() == b.get())
-    }
-}
-
 #[pymethods]
 impl Paragraph {
-    /// The paragraph's lines, in content stream order; never empty, and none blank.
+    /// The paragraph's lines, in content stream order; never empty, and none blank. The
+    /// same tuple on each read.
     #[getter]
-    fn lines<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        PyTuple::new(py, self.lines.iter().map(|line| line.clone_ref(py)))
+    fn lines(&self) -> &TupleOf<Line> {
+        &self.lines
     }
 
     /// The texts of the lines, joined by a line feed.

@@ -234,7 +234,7 @@ class Line:
 
     @property
     def runs(self) -> tuple[Run, ...]:
-        """The line's runs, in content stream order."""
+        """The line's runs, in content stream order: the same tuple on each read."""
 
     @property
     def start(self) -> _Point:
@@ -276,7 +276,7 @@ class Paragraph:
     @property
     def lines(self) -> tuple[Line, ...]:
         """The paragraph's lines, in content stream order; never empty, and none
-        blank."""
+        blank. The same tuple on each read."""
 
     @property
     def text(self) -> str:

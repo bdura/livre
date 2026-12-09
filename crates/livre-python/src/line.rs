@@ -1,11 +1,9 @@
-use pyo3::{
-    prelude::*,
-    types::{PyString, PyTuple},
-};
+use pyo3::{prelude::*, types::PyString};
 
 use crate::{
     geometry::Rect,
     run::{point, vector, Run},
+    tuple::TupleOf,
 };
 
 /// How many characters of its text a line's `repr` shows.
@@ -16,9 +14,10 @@ const REPR_TEXT: usize = 24;
 ///
 /// Positions and vectors are in default user space.
 #[pyclass(frozen, eq, module = "livre")]
+#[derive(PartialEq)]
 pub struct Line {
     text: String,
-    runs: Vec<Py<Run>>,
+    runs: TupleOf<Run>,
     start: (f32, f32),
     end: (f32, f32),
     up: (f32, f32),
@@ -46,24 +45,13 @@ impl Line {
             .collect::<PyResult<Vec<_>>>()?;
         Ok(Self {
             text: line.text.clone(),
-            runs: own,
+            runs: TupleOf::new(py, own)?,
             start: point(line.start),
             end: point(line.end),
             up: vector(line.up),
             bounds: Rect(line.bounds()),
             is_blank: line.is_blank(),
         })
-    }
-}
-
-impl PartialEq for Line {
-    fn eq(&self, other: &Self) -> bool {
-        (self.text == other.text)
-            && (self.start, self.end, self.up) == (other.start, other.end, other.up)
-            && self.bounds == other.bounds
-            && self.is_blank == other.is_blank
-            && self.runs.len() == other.runs.len()
-            && (self.runs.iter().zip(&other.runs)).all(|(a, b)| a.get() == b.get())
     }
 }
 
@@ -76,10 +64,10 @@ impl Line {
         &self.text
     }
 
-    /// The line's runs, in content stream order.
+    /// The line's runs, in content stream order: the same tuple on each read.
     #[getter]
-    fn runs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        PyTuple::new(py, self.runs.iter().map(|run| run.clone_ref(py)))
+    fn runs(&self) -> &TupleOf<Run> {
+        &self.runs
     }
 
     /// The start of the line's first run, `(x, y)`.

@@ -25,6 +25,11 @@ def test_text_pdf_paragraphs(text_page: livre.Page) -> None:
         assert paragraph.lines
 
 
+def test_lines_is_one_tuple(text_page: livre.Page) -> None:
+    paragraph = text_page.paragraphs()[0]
+    assert paragraph.lines is paragraph.lines
+
+
 @pytest.mark.parametrize("name", ["text.pdf", "letter.pdf"])
 def test_paragraphs_hold_the_non_blank_lines(resources: Path, name: str) -> None:
     page = page_of(resources / name)
