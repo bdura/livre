@@ -1,6 +1,6 @@
 [package]
 name = "livre-layout"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 authors.workspace = true
 rust-version.workspace = true
@@ -16,4 +16,4 @@ keywords.workspace = true
 exclude = ["/tests"]
 
 [dependencies]
-livre = { path = "../livre", version = "0.7.0" }
+livre = { path = "../livre", version = "0.7.1" }
