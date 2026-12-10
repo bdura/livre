@@ -78,6 +78,13 @@ fn page_texts(bytes: &[u8]) -> Result<Vec<String>, livre::Error> {
 }
 ```
 
+### Python
+
+The `livre` Python package mirrors livre and livre-layout:
+a page's runs, lines, paragraphs and plain text, and its display.
+It lives in [`python/`](https://github.com/bdura/livre/tree/main/python);
+see [its README](https://github.com/bdura/livre/blob/main/python/README.md).
+
 ## Demo
 
 The [browser demo](https://bdura.github.io/livre/) runs livre, compiled to

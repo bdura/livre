@@ -38,10 +38,31 @@
         inherit craneLib;
       };
 
+      # The root manifest is a virtual workspace: the derivations take their
+      # name from the main crate.
+      commonArgs = {
+        inherit src;
+        inherit (craneLib.crateNameFromCargoToml {cargoToml = ./crates/livre/Cargo.toml;}) pname version;
+        strictDeps = true;
+        cargoExtraArgs = "--locked --workspace --all-features";
+        # The build script of `pyo3-ffi`, pulled in by the Python bindings, fails
+        # without an interpreter of at least their `abi3` floor, 3.11. Every
+        # derivation sharing these arguments, the MSRV ones included, builds the
+        # whole workspace.
+        nativeBuildInputs = [pkgs.python3];
+      };
+
+      # Shared by the cargo checks and the Python wheel.
+      cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+
       # The demo offers it, the tests read it: built once for both.
       layoutSample = import ./nix/layout-sample.nix {inherit pkgs;};
     in {
-      inherit pkgs toolchain craneLib src layoutSample;
+      inherit pkgs toolchain craneLib src commonArgs cargoArtifacts layoutSample;
+
+      python = import ./nix/python.nix {
+        inherit pkgs craneLib commonArgs cargoArtifacts;
+      };
 
       craneLibMsrv = (crane.mkLib pkgs).overrideToolchain (_: toolchain.msrv);
 
@@ -73,10 +94,14 @@
     packages = forAllSystems ({
       demo,
       corpus,
+      python,
       ...
     }: {
       # The browser demo, deployed to GitHub Pages.
       inherit demo;
+
+      # The Python package, as an `abi3` wheel for this system.
+      python-wheel = python.wheel;
 
       # The extraction benchmark's documents, fetched by hash from `nix/corpus.toml`.
       bench-corpus = corpus;
@@ -107,6 +132,16 @@
           pkgs.alejandra
           pkgs.nixd
           pkgs.gh
+          # The Python bindings' `abi3` floor, 3.11, is above the macOS system
+          # Python; pytest runs their tests, and mypy is there for its
+          # `stubtest`, run as `python -m mypy.stubtest livre`.
+          (pkgs.python3.withPackages (ps: [ps.pytest ps.mypy]))
+          # Formats and lints the Python package.
+          pkgs.ruff
+          # Type-checks the stub and the tests, run as `ty check` from `python/`.
+          pkgs.ty
+          # Builds the Python bindings, run as `maturin develop` from `python/`.
+          pkgs.maturin
         ];
 
         RUST_BACKTRACE = "1";

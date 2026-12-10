@@ -11,3 +11,10 @@ demo/version.json
 demo/style.css
 # Compiled from `demo/*.ts` by `tsc`.
 demo/*.js
+# Left under `python/` by `maturin develop`, pytest and a local virtual environment.
+python/livre/*.so
+python/livre/*.pyd
+python/.venv/
+python/dist/
+__pycache__/
+.pytest_cache/

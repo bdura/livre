@@ -1,0 +1,23 @@
+[package]
+name = "livre-python"
+version = "0.1.0"
+description = "Python bindings for livre"
+publish = false
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lib]
+name = "_livre"
+crate-type = ["cdylib"]
+
+[dependencies]
+livre = { path = "../livre" }
+livre-layout = { path = "../livre-layout" }
+# Python 3.11 is where the stable ABI gains the buffer protocol, which reads the bytes.
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+
+[dev-dependencies]
+rstest = "0.26"

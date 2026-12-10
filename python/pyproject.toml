@@ -1,0 +1,39 @@
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "livre"
+requires-python = ">=3.11"
+dynamic = ["version"]
+description = "Read the text of PDF documents, as stated and as laid out"
+readme = "README.md"
+license = "MIT"
+classifiers = ["Typing :: Typed"]
+
+[project.urls]
+Repository = "https://github.com/bdura/livre"
+
+[tool.maturin]
+manifest-path = "../crates/livre-python/Cargo.toml"
+module-name = "livre._livre"
+python-source = "."
+
+[dependency-groups]
+dev = [
+  "pytest",
+  "ruff",
+  "ty",
+  # For its `stubtest`, which compares `livre/_livre.pyi` with the built module.
+  "mypy",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, pyupgrade and flake8-bugbear.
+select = ["E", "W", "F", "I", "UP", "B"]
