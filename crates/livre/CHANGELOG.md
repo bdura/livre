@@ -7,6 +7,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.7.1](https://github.com/bdura/livre/compare/livre-v0.7.0...livre-v0.7.1) - 2026-12-10
+
+### Added
+
+- add Python bindings ([#116](https://github.com/bdura/livre/pull/116))
+- add a display space and Page::display ([#115](https://github.com/bdura/livre/pull/115))
+
+### Fixed
+
+- bound the stack used by object parsing and the page tree walk ([#114](https://github.com/bdura/livre/pull/114))
+
 ## [0.7.0](https://github.com/bdura/livre/compare/livre-v0.6.0...livre-v0.7.0) - 2026-12-06
 
 ### Added
